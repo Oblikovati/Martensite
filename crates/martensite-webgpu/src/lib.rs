@@ -15,6 +15,8 @@ pub mod context;
 pub mod driver;
 /// GPU uniform, vertex, lighting, material, and raytrace buffer packing.
 pub mod gpu_types;
+/// The Vulkan reference's lighting record bound to the surface shader.
+pub(crate) mod lighting_record;
 /// WebGPU driver creation options and WebGPU Core capability floor.
 pub mod options;
 /// Pipeline caches for surfaces, backgrounds, wide lines, points, capping, text, grids, and OIT.

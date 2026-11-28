@@ -35,8 +35,30 @@ struct SceneLightsAndClips {
     clip_chains: array<vec4<u32>, 2>,
 };
 
+// The Vulkan reference's lighting record (`RenderLighting::encode_into`, std430): Vulkan is the
+// reference renderer, so Phong-family draws read the same record and evaluate the same equations
+// (martensite-vulkan/shaders/lighting.glsl, #649).
+struct RenderLight {
+    kind: vec4<u32>,
+    color: vec4<f32>,
+    position: vec4<f32>,
+    direction: vec4<f32>,
+    params: vec4<f32>,
+};
+
+struct SurfaceLighting {
+    world_from_object: mat4x4<f32>,
+    normal_from_object: mat4x4<f32>,
+    eye: vec4<f32>,
+    ambient: vec4<f32>,
+    materials: array<vec4<f32>, 8>,
+    settings: vec4<u32>,
+    sources: array<RenderLight>,
+};
+
 @group(0) @binding(0) var<uniform> draw_u: DrawUniforms;
 @group(0) @binding(1) var<uniform> scene_u: SceneLightsAndClips;
+@group(0) @binding(2) var<storage, read> lighting: SurfaceLighting;
 @group(1) @binding(0) var surface_tex: texture_2d<f32>;
 @group(1) @binding(1) var surface_sampler: sampler;
 @group(1) @binding(2) var shadow_tex: texture_depth_2d;
@@ -51,12 +73,15 @@ struct VsIn {
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
-    @location(0) world_pos: vec3<f32>,
+    @location(0) world_pos: vec4<f32>,
     @location(1) world_normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) bary: vec3<f32>,
     @location(5) shadow_coord: vec4<f32>,
+    @location(6) view_dir: vec3<f32>,
+    @location(7) front_color: vec4<f32>,
+    @location(8) back_color: vec4<f32>,
 };
 
 @vertex
@@ -64,16 +89,153 @@ fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
     out.clip_pos = draw_u.clip_matrix * input.position;
     let wp = draw_u.world_matrix * input.position;
-    out.world_pos = wp.xyz;
+    out.world_pos = wp;
     let wn = (draw_u.normal_matrix * vec4<f32>(input.normal_edge.xyz, 0.0)).xyz;
     out.world_normal = wn;
     out.color = input.color;
+    out.view_dir = vec3<f32>(0.0);
+    out.front_color = vec4<f32>(0.0);
+    out.back_color = vec4<f32>(0.0);
+    if SHADING_MODE == 1u {
+        reference_vertex(input, &out);
+    }
     out.uv = input.uv_bary.xy;
     let b0 = input.uv_bary.z;
     let b1 = input.uv_bary.w;
     out.bary = vec3<f32>(b0, b1, max(0.0, 1.0 - b0 - b1));
     out.shadow_coord = scene_u.shadow_matrix * vec4<f32>(wp.xyz, 1.0);
     return out;
+}
+
+// lighting.vert: world position, normal and view direction; Gouraud (settings.x == 1) lights here.
+fn reference_vertex(input: VsIn, out: ptr<function, VsOut>) {
+    let world = lighting.world_from_object * input.position;
+    (*out).world_pos = world;
+    let normal = glsl_normalize((lighting.normal_from_object * vec4<f32>(input.normal_edge.xyz, 0.0)).xyz);
+    (*out).world_normal = normal;
+    var view = lighting.eye.xyz;
+    if lighting.eye.w != 0.0 {
+        view = glsl_normalize(lighting.eye.xyz - world.xyz);
+    }
+    (*out).view_dir = view;
+    if lighting.settings.x == 1u {
+        (*out).front_color = reference_color(normal, view, world, true, input.color, vec4<f32>(1.0));
+        (*out).back_color = reference_color(normal, view, world, false, input.color, vec4<f32>(1.0));
+    }
+}
+
+// normalize() as the reference lowers it: x * inversesqrt(dot(x, x)).
+fn glsl_normalize(v: vec3<f32>) -> vec3<f32> {
+    return v * inverseSqrt(dot(v, v));
+}
+
+// dot() in the reference's operand order: (y0*y1 + z0*z1) + x0*x1.
+fn native_dot3(a: vec3<f32>, b: vec3<f32>) -> f32 {
+    return (a.y * b.y + a.z * b.z) + a.x * b.x;
+}
+
+fn point_attenuation(distance: f32, light: RenderLight) -> f32 {
+    let range = light.direction.w;
+    if range == 0.0 {
+        return 1.0 / (light.params.x + light.params.y * distance);
+    }
+    if distance > range {
+        return -1.0;
+    }
+    var ratio = distance / range;
+    ratio *= ratio;
+    ratio *= ratio;
+    return clamp(1.0 - ratio, 0.0, 1.0) / max(0.0001, distance * distance);
+}
+
+// A vertex at infinity sees every finite light at infinite distance (GL 2.1 §2.14.1).
+fn infinite_vertex_attenuation(light: RenderLight) -> f32 {
+    if light.direction.w != 0.0 {
+        return -1.0;
+    }
+    return select(1.0 / light.params.x, 0.0, light.params.y > 0.0);
+}
+
+fn spot_attenuation(direction: vec3<f32>, light: RenderLight) -> f32 {
+    let cosine = native_dot3(light.direction.xyz, -direction);
+    // The reference's exact-axis spot lights are dark; keep that observable behavior.
+    if cosine >= 1.0 || cosine < cos(light.params.z) {
+        return 0.0;
+    }
+    return select(1.0, pow(cosine, light.params.w * 128.0), light.params.w > 0.0);
+}
+
+// The light direction and attenuation of source `light` at `world`; attenuation <= 0 skips it.
+fn light_incidence(light: RenderLight, world: vec4<f32>) -> vec4<f32> {
+    var direction = light.position.xyz;
+    var attenuation = 1.0;
+    if light.kind.x != 1u && world.w == 0.0 {
+        direction = -glsl_normalize(world.xyz);
+        attenuation = infinite_vertex_attenuation(light);
+        if attenuation > 0.0 && light.kind.x == 3u {
+            attenuation *= spot_attenuation(direction, light);
+        }
+    } else if light.kind.x != 1u {
+        direction -= world.xyz / world.w;
+        let distance = sqrt(native_dot3(direction, direction));
+        attenuation = point_attenuation(distance, light);
+        direction /= distance;
+        if attenuation > 0.0 && light.kind.x == 3u {
+            attenuation *= spot_attenuation(direction, light);
+        }
+    }
+    return vec4<f32>(direction, attenuation);
+}
+
+// computeLighting of the reference Phong family; `texel` modulates the lit terms before emission.
+fn reference_color(
+    normal: vec3<f32>,
+    view: vec3<f32>,
+    world: vec4<f32>,
+    front: bool,
+    vertex_color: vec4<f32>,
+    texel: vec4<f32>,
+) -> vec4<f32> {
+    let face = select(4u, 0u, front);
+    var diffuse = vec3<f32>(0.0);
+    var specular = vec3<f32>(0.0);
+    let face_normal = select(-normal, normal, front);
+    for (var i = 0u; i < lighting.settings.y; i = i + 1u) {
+        let light = lighting.sources[i];
+        let incidence = light_incidence(light, world);
+        if incidence.w <= 0.0 {
+            continue;
+        }
+        let ndotl = max(0.0, native_dot3(face_normal, incidence.xyz));
+        let ndoth = max(0.0, native_dot3(face_normal, glsl_normalize(incidence.xyz + view)));
+        let shine = select(0.0, pow(ndoth, lighting.materials[face + 2u].w), ndotl > 0.0);
+        diffuse += light.color.rgb * ndotl * incidence.w;
+        specular += light.color.rgb * shine * incidence.w;
+    }
+    var result = vec4<f32>(
+        lighting.ambient.rgb * lighting.materials[face + 3u].rgb
+            + diffuse * lighting.materials[face].rgb
+            + specular * lighting.materials[face + 2u].rgb,
+        lighting.materials[face].a,
+    );
+    if lighting.settings.z != 0u && (front || lighting.settings.w == 0u) {
+        result *= vertex_color;
+    }
+    result *= texel;
+    return vec4<f32>(result.rgb + lighting.materials[face + 1u].rgb, result.a);
+}
+
+// lit_fragment.glsl: Gouraud colors, the flat facet normal, or the interpolated Phong normal.
+fn reference_fragment(in: VsOut, front: bool, facet: vec3<f32>, texel: vec4<f32>) -> vec4<f32> {
+    if lighting.settings.x == 1u {
+        return select(in.back_color, in.front_color, front) * texel;
+    }
+    var normal = glsl_normalize(in.world_normal);
+    if lighting.settings.x == 0u {
+        // The reference flat program normalizes its derived normal twice.
+        normal = glsl_normalize(select(-facet, facet, front));
+    }
+    return reference_color(normal, glsl_normalize(in.view_dir), in.world_pos, front, in.color, texel);
 }
 
 fn chain_id_at(idx: u32) -> u32 {
@@ -177,32 +339,6 @@ fn eval_lit(
     let light_count = min(draw_u.counts_flags.y, 16u);
     var accum = draw_u.emissive_metallic.xyz;
 
-    if SHADING_MODE == 1u {
-        // Blinn-Phong
-        accum += scene_u.ambient.xyz * base_rgb;
-        let shininess = max(draw_u.specular_params.w, 1.0);
-        for (var i: u32 = 0u; i < light_count; i = i + 1u) {
-            let light = scene_u.lights[i];
-            let kind = u32(light.position_kind.w + 0.5);
-            var l = normalize(light.position_kind.xyz);
-            var atten = light.color_intensity.w;
-            if kind != 0u {
-                let delta = light.position_kind.xyz - world_pos;
-                let dist = max(length(delta), 1e-4);
-                l = delta / dist;
-                atten = atten / max(light.attenuation.x + light.attenuation.y * dist, 1e-4);
-            }
-            let ndotl = max(dot(n, l), 0.0);
-            if ndotl > 0.0 {
-                let h = normalize(l + v);
-                let spec = pow(max(dot(n, h), 0.0), shininess);
-                let vis = select(1.0, shadow, i == 0u);
-                accum += vis * atten * light.color_intensity.xyz * (base_rgb * ndotl + draw_u.specular_params.xyz * spec);
-            }
-        }
-        return accum;
-    }
-
     // OpenPBR Surface v1.1 metallic-roughness + clearcoat
     let metallic = clamp(draw_u.emissive_metallic.w, 0.0, 1.0);
     let roughness = clamp(draw_u.pbr_params.x, 0.04, 1.0);
@@ -256,10 +392,20 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
     let texel = textureSample(surface_tex, surface_sampler, in.uv);
     let shadow = sample_shadow(in.shadow_coord);
     let fw = fwidth(in.bary);
-    if is_clipped(in.world_pos, draw_u.counts_flags.z) {
+    // The reference's facet normal under top-left logical coordinates: cross(dFdx, -dFdy).
+    let point = in.world_pos.xyz / in.world_pos.w;
+    let facet = glsl_normalize(cross(dpdx(point), -dpdy(point)));
+    if is_clipped(in.world_pos.xyz, draw_u.counts_flags.z) {
         discard;
     }
     let flags = draw_u.counts_flags.w;
+    if SHADING_MODE == 1u {
+        let reference = reference_fragment(in, front_facing, facet, select(vec4<f32>(1.0), texel, (flags & 1u) != 0u));
+        if (flags & 4u) != 0u && reference.a < draw_u.pbr_params.y {
+            discard;
+        }
+        return with_mesh_edges(in, fw, flags, reference);
+    }
     var base = select(in.color, draw_u.base_color * in.color, SHADING_MODE != 0u);
     if (flags & 1u) != 0u {
         base = base * texel;
@@ -269,14 +415,18 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
     }
     var rgb = base.rgb;
     if SHADING_MODE != 0u {
-        rgb = eval_lit(in.world_pos, in.world_normal, front_facing, base.rgb, shadow);
+        rgb = eval_lit(in.world_pos.xyz, in.world_normal, front_facing, base.rgb, shadow);
     }
-    if (flags & 2u) != 0u {
-        let edge_dist = min(min(in.bary.x / max(fw.x, 1e-5), in.bary.y / max(fw.y, 1e-5)), in.bary.z / max(fw.z, 1e-5));
-        let factor = 1.0 - smoothstep(0.0, max(draw_u.viewport_params.z, 1.0), edge_dist);
-        rgb = mix(rgb, draw_u.edge_color.rgb, factor * draw_u.edge_color.a);
+    return with_mesh_edges(in, fw, flags, vec4<f32>(rgb, base.a));
+}
+
+fn with_mesh_edges(in: VsOut, fw: vec3<f32>, flags: u32, color: vec4<f32>) -> vec4<f32> {
+    if (flags & 2u) == 0u {
+        return color;
     }
-    return vec4<f32>(rgb, base.a);
+    let edge_dist = min(min(in.bary.x / max(fw.x, 1e-5), in.bary.y / max(fw.y, 1e-5)), in.bary.z / max(fw.z, 1e-5));
+    let factor = 1.0 - smoothstep(0.0, max(draw_u.viewport_params.z, 1.0), edge_dist);
+    return vec4<f32>(mix(color.rgb, draw_u.edge_color.rgb, factor * draw_u.edge_color.a), color.a);
 }
 
 @fragment

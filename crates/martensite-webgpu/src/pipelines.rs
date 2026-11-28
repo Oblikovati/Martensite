@@ -29,6 +29,8 @@ pub(crate) struct SurfacePipelineKey {
     pub depth_test: bool,
     pub depth_write: bool,
     pub capping: u8, // 0=None, 1=Mask, 2=Surface
+    /// Polygon-offset `[units, factor]` as f32 bits, resolved per draw as the Vulkan reference does.
+    pub depth_bias: [u32; 2],
 }
 
 /// Cache key for auxiliary pipelines (lines, points, grids, backgrounds, OIT, stereo, display).
@@ -58,6 +60,7 @@ pub(crate) struct WebGpuPipelines {
     grid_module: wgpu::ShaderModule,
     raytrace_display_module: wgpu::ShaderModule,
     stereo_subview_module: wgpu::ShaderModule,
+    depth_reset_module: wgpu::ShaderModule,
 
     pub surface_uniform_bgl: wgpu::BindGroupLayout,
     pub surface_tex_bgl: wgpu::BindGroupLayout,
@@ -85,6 +88,7 @@ pub(crate) struct WebGpuPipelines {
     grid_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     raytrace_display_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     stereo_subview_pipelines: BTreeMap<(u32, bool), wgpu::RenderPipeline>,
+    depth_reset_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     user_wgsl_pipelines: BTreeMap<(UserProgramKey, u32, bool), wgpu::RenderPipeline>,
     texture_cache: BTreeMap<TextureCacheKey, wgpu::TextureView>,
     raster_images: RasterImageCache<wgpu::TextureView>,
@@ -109,6 +113,7 @@ impl WebGpuPipelines {
         let raytrace_display_module =
             mk_shader("raytrace_display.wgsl", shaders::RAYTRACE_DISPLAY_WGSL);
         let stereo_subview_module = mk_shader("stereo_subview.wgsl", shaders::STEREO_SUBVIEW_WGSL);
+        let depth_reset_module = mk_shader("depth_reset.wgsl", shaders::DEPTH_RESET_WGSL);
 
         let surface_uniform_bgl =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -116,6 +121,7 @@ impl WebGpuPipelines {
                 entries: &[
                     uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                     uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                    storage_ro_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 ],
             });
         let surface_tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -228,6 +234,7 @@ impl WebGpuPipelines {
             grid_module,
             raytrace_display_module,
             stereo_subview_module,
+            depth_reset_module,
             surface_uniform_bgl,
             surface_tex_bgl,
             background_bgl,
@@ -252,6 +259,7 @@ impl WebGpuPipelines {
             grid_pipelines: BTreeMap::new(),
             raytrace_display_pipelines: BTreeMap::new(),
             stereo_subview_pipelines: BTreeMap::new(),
+            depth_reset_pipelines: BTreeMap::new(),
             user_wgsl_pipelines: BTreeMap::new(),
             texture_cache: BTreeMap::new(),
             raster_images: RasterImageCache::default(),
@@ -337,7 +345,10 @@ impl WebGpuPipelines {
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                primitive: wgpu::PrimitiveState::default(),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::LineList,
+                    ..Default::default()
+                },
                 depth_stencil: Some(scene_depth_stencil(
                     depth_test,
                     depth_write,
@@ -354,6 +365,19 @@ impl WebGpuPipelines {
                 cache: None,
             })
         })
+    }
+
+    /// Get or lazily compile the mid-pass depth clear for an independent-depth layer.
+    pub fn depth_reset_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        sample_count: u32,
+    ) -> &wgpu::RenderPipeline {
+        self.depth_reset_pipelines
+            .entry(sample_count)
+            .or_insert_with(|| {
+                build_depth_reset_pipeline(device, &self.depth_reset_module, sample_count)
+            })
     }
 
     /// Get or lazily compile the instanced point/marker sprite pipeline.
@@ -780,11 +804,9 @@ fn build_surface_pipeline(
     let depth_stencil = if is_wboit {
         None
     } else {
-        Some(scene_depth_stencil(
-            key.depth_test,
-            key.depth_write,
-            capping,
-        ))
+        let mut state = scene_depth_stencil(key.depth_test, key.depth_write, capping);
+        state.bias = polygon_offset_bias(key.depth_bias);
+        Some(state)
     };
 
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -902,6 +924,61 @@ fn build_fullscreen_pipeline(
                 format: SCENE_COLOR_FORMAT,
                 blend,
                 write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The reference records `vkCmdSetDepthBias(units, 0, factor)` (HardwareFormatV1). WebGPU's
+/// constant term is an integer count of the same format-dependent units; the polygon offsets
+/// Martensite emits are whole units, so rounding keeps them exact.
+fn polygon_offset_bias([units, factor]: [u32; 2]) -> wgpu::DepthBiasState {
+    wgpu::DepthBiasState {
+        constant: f32::from_bits(units).round() as i32,
+        slope_scale: f32::from_bits(factor),
+        clamp: 0.0,
+    }
+}
+
+fn build_depth_reset_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    sample_count: u32,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("depth-reset-layout"),
+        bind_group_layouts: &[],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("depth-reset-pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: SCENE_DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            // Masks of zero leave the stencil plane, like a depth-only clear.
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: multisample_state(sample_count),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: SCENE_COLOR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
             })],
         }),
         multiview_mask: None,

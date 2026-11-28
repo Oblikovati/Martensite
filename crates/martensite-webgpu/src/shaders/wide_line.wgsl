@@ -1,5 +1,5 @@
-// Instanced screen-space quad expansion for wide and stippled CAD lines (#634).
-// Works identically across Chromium, Firefox, and macOS Safari without wide_lines.
+// One-pixel CAD lines drawn as device lines, as the Vulkan reference draws them (#650).
+// Wider lines are replayed one pixel at a time through shifted viewports (WideLineReplay).
 
 struct LineSegment {
     p0: vec4<f32>,
@@ -28,32 +28,14 @@ fn vs_main(
     @builtin(instance_index) iid: u32,
 ) -> VsOut {
     let seg = segments[iid];
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(0.0, -1.0),
-        vec2<f32>(1.0, -1.0),
-        vec2<f32>(1.0, 1.0),
-        vec2<f32>(0.0, -1.0),
-        vec2<f32>(1.0, 1.0),
-        vec2<f32>(0.0, 1.0),
-    );
-    let corner = corners[vid];
-    let ndc0 = seg.p0.xy / max(abs(seg.p0.w), 1e-6);
-    let ndc1 = seg.p1.xy / max(abs(seg.p1.w), 1e-6);
+    let end = f32(vid & 1u);
     let vp = max(line_u.params.xy, vec2<f32>(1.0, 1.0));
-    let s0 = ndc0 * vp * 0.5;
-    let s1 = ndc1 * vp * 0.5;
-    let delta = s1 - s0;
-    let seg_len = max(length(delta), 1e-4);
-    let dir = delta / seg_len;
-    let perp = vec2<f32>(-dir.y, dir.x);
-    let half_w = max(line_u.params.z, 1.0) * 0.5;
-
-    let clip_base = mix(seg.p0, seg.p1, corner.x);
-    let offset_ndc = (perp * (corner.y * half_w)) * (2.0 / vp);
+    let s0 = seg.p0.xy / max(abs(seg.p0.w), 1e-6) * vp * 0.5;
+    let s1 = seg.p1.xy / max(abs(seg.p1.w), 1e-6) * vp * 0.5;
     var out: VsOut;
-    out.pos = vec4<f32>(clip_base.xy + offset_ndc * clip_base.w, clip_base.z, clip_base.w);
-    out.color = mix(seg.c0, seg.c1, corner.x);
-    out.dist_px = corner.x * seg_len;
+    out.pos = mix(seg.p0, seg.p1, end);
+    out.color = mix(seg.c0, seg.c1, end);
+    out.dist_px = end * length(s1 - s0);
     return out;
 }
 

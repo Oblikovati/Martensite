@@ -7,7 +7,7 @@ pub const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
 /// Fullscreen background pass (corner gradient, 2D image, procedural skydome).
 pub const BACKGROUND_WGSL: &str = include_str!("shaders/background.wgsl");
 
-/// Instanced screen-space quad expansion for wide (`width > 1.0`) and stippled lines.
+/// One-pixel device lines with stipple; wider lines replay through shifted viewports.
 pub const WIDE_LINE_WGSL: &str = include_str!("shaders/wide_line.wgsl");
 
 /// Instanced screen-space quad expansion for large points and textured marker sprites.
@@ -34,6 +34,9 @@ pub const RAYTRACE_DISPLAY_WGSL: &str = include_str!("shaders/raytrace_display.w
 /// Stereo pair composition and subview blit fullscreen pass.
 pub const STEREO_SUBVIEW_WGSL: &str = include_str!("shaders/stereo_subview.wgsl");
 
+/// Fullscreen depth reset that clears depth inside a render pass for an independent-depth layer.
+pub const DEPTH_RESET_WGSL: &str = include_str!("shaders/depth_reset.wgsl");
+
 /// Total uncompressed WGSL source size across all built-in shaders in bytes.
 pub fn total_wgsl_bytes() -> usize {
     SURFACE_WGSL.len()
@@ -47,4 +50,5 @@ pub fn total_wgsl_bytes() -> usize {
         + RAYTRACE_RENDER_WGSL.len()
         + RAYTRACE_DISPLAY_WGSL.len()
         + STEREO_SUBVIEW_WGSL.len()
+        + DEPTH_RESET_WGSL.len()
 }

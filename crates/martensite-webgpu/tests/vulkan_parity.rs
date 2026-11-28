@@ -1,0 +1,329 @@
+//! Vulkan is the reference renderer; WebGPU must draw the same `V3dViewer` scene identically (#650).
+//!
+//! Each case builds one scene on both drivers, captures the RGB buffer through the shared
+//! `buffer_dump` path, and compares the images per pixel. Set `MARTENSITE_PARITY_DUMP_DIR` to
+//! write both images of every case as PPM files for inspection.
+use martensite_tkbrep::topods::Shape;
+use martensite_tkernel::quantity::{Color, NamedColor};
+use martensite_tkernel::standard::Handle;
+use martensite_tkernel::tcollection::ExtendedString;
+use martensite_tkmath::gp::Point3;
+use martensite_tkprim::brep_prim_api::{BRepPrimAPIMakeBox, BRepPrimAPIMakeSphere};
+use martensite_tkservice::aspect::{AspectNeutralWindow, AspectWindowMembers as _};
+use martensite_tkservice::graphic3d::{
+    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dGraphicDriver,
+    Graphic3dTypeOfShadingModel,
+};
+use martensite_tkservice::image::{ImageFormat, ImagePixMap};
+use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape as _;
+use martensite_tkv3d::ais::{AisInteractiveContext, AisInteractiveObject, AisShape, AisTextLabel};
+use martensite_tkv3d::prs_mgr::{PrsMgrDisplayStatus, PrsMgrPresentableObjectMembers as _};
+use martensite_tkv3d::v3d::{V3dTypeOfOrientation, V3dViewer};
+use martensite_vulkan::{
+    Graphic3dRenderDriver, RenderCoordinateConvention, RenderDeviceOptions, RenderLineWidthPolicy,
+    RenderPipelinePolicies, VulkanOptions,
+};
+use martensite_webgpu::WebGpuOptions;
+
+const SIZE: (usize, usize) = (160, 120);
+/// Largest channel difference still counted as equal.
+const CHANNEL_TOLERANCE: u8 = 2;
+
+/// One scene: a shape, its display mode, the shading model, the view direction and a decoration.
+#[derive(Clone, Copy, Debug)]
+struct ParityCase {
+    name: &'static str,
+    shape: Solid,
+    display_mode: i32,
+    shading: Graphic3dTypeOfShadingModel,
+    orientation: V3dTypeOfOrientation,
+    decoration: Decoration,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Solid {
+    Box,
+    Sphere,
+}
+
+/// What the case changes on the displayed shape, or the text label it adds beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Decoration {
+    Plain,
+    Width3,
+    FaceBoundaries,
+    Transparent,
+    Label,
+    /// A sphere in the Topmost Z layer, whose independent depth must not be hidden by the box.
+    TopmostSphere,
+}
+
+/// Pixels that differ by more than `CHANNEL_TOLERANCE` and the largest channel difference.
+#[derive(Debug, PartialEq)]
+struct ImageDifference {
+    pixels: usize,
+    max_channel: u8,
+}
+
+/// Both drivers draw aspect line widths, so wide-line cases exercise widths above one pixel.
+fn driver(options: impl RenderDeviceOptions) -> Handle<Graphic3dRenderDriver> {
+    Graphic3dRenderDriver::with_line_width_configuration(
+        options,
+        RenderPipelinePolicies::default(),
+        RenderCoordinateConvention::default(),
+        RenderLineWidthPolicy::AspectWidthsV1,
+    )
+    .expect("render driver")
+}
+
+fn vulkan_driver() -> Handle<Graphic3dRenderDriver> {
+    driver(VulkanOptions {
+        validation: true,
+        device_index: None,
+    })
+}
+
+fn webgpu_driver() -> Handle<Graphic3dRenderDriver> {
+    driver(WebGpuOptions {
+        validation: true,
+        ..WebGpuOptions::default()
+    })
+}
+
+fn shape_of(solid: Solid) -> Shape {
+    match solid {
+        Solid::Box => BRepPrimAPIMakeBox::from_sizes(3.0, 4.0, 0.8)
+            .expect("box")
+            .shape()
+            .expect("box shape")
+            .clone(),
+        Solid::Sphere => BRepPrimAPIMakeSphere::new(1.0)
+            .expect("sphere")
+            .shape()
+            .expect("sphere shape")
+            .clone(),
+    }
+}
+
+fn decorated_shape(case: ParityCase) -> Handle<dyn AisInteractiveObject> {
+    let shape: Handle<dyn AisInteractiveObject> = AisShape::new(&shape_of(case.shape)).cast();
+    let object = shape.get().expect("shape");
+    object.set_display_mode(case.display_mode);
+    match case.decoration {
+        Decoration::Width3 => object.set_width(3.0).expect("width"),
+        Decoration::FaceBoundaries => object.attributes().set_face_boundary_draw(true),
+        Decoration::Transparent => object.set_transparency(0.5).expect("transparency"),
+        Decoration::Plain | Decoration::Label | Decoration::TopmostSphere => {}
+    }
+    shape
+}
+
+fn label() -> Handle<dyn AisInteractiveObject> {
+    let label = AisTextLabel::new();
+    label.set_text(&ExtendedString::new("Parity 42"));
+    label.set_position(Point3::new(0.0, 0.0, 1.0));
+    label.cast()
+}
+
+/// Render `case` on `driver` and return its RGB rows, top row first.
+fn render(driver: &Handle<Graphic3dRenderDriver>, case: ParityCase) -> Vec<u8> {
+    let graphic: Handle<dyn Graphic3dGraphicDriver> = driver.clone().cast();
+    let viewer = V3dViewer::new(&graphic).expect("viewer");
+    viewer.set_default_background_color(Color::named(NamedColor::BLACK));
+    viewer.set_default_lights().expect("lights");
+    viewer.set_light_on().expect("light on");
+    let window = Handle::new(AspectNeutralWindow::default());
+    window.set_size(SIZE.0 as i32, SIZE.1 as i32);
+    window.set_virtual(true);
+    let view = viewer.create_view().expect("view");
+    view.set_window(&window.cast(), 0).expect("window");
+    let context = AisInteractiveContext::new(&viewer).expect("context");
+    let mut objects = vec![(decorated_shape(case), case.display_mode)];
+    if case.decoration == Decoration::Label {
+        objects.push((label(), 0));
+    }
+    let overlay = (case.decoration == Decoration::TopmostSphere).then(|| {
+        let sphere: Handle<dyn AisInteractiveObject> =
+            AisShape::new(&shape_of(Solid::Sphere)).cast();
+        sphere.get().expect("sphere").set_display_mode(1);
+        sphere
+    });
+    if let Some(sphere) = &overlay {
+        objects.push((sphere.clone(), 1));
+    }
+    for (object, mode) in &objects {
+        context
+            .display_with_modes(object, *mode, 0, false, PrsMgrDisplayStatus::None)
+            .expect("display");
+    }
+    if let Some(sphere) = &overlay {
+        context.set_z_layer(sphere, GRAPHIC3D_ZLAYER_ID_TOPMOST);
+    }
+    let v3d = view.get().expect("view").view_base();
+    v3d.set_proj_orientation(case.orientation, false)
+        .expect("orientation");
+    v3d.fit_all(0.05, false).expect("fit");
+    v3d.change_rendering_params(&mut |params| params.shading_model = case.shading);
+    view.redraw();
+    let image = ImagePixMap::default();
+    image.set_top_down(true);
+    assert!(image.init_zero(ImageFormat::Rgb, SIZE.0, SIZE.1, 0, 0));
+    assert!(
+        v3d.view().buffer_dump(&image, &Graphic3dBufferType::Rgb),
+        "{case:?}: buffer dump"
+    );
+    view.remove();
+    assert_eq!(
+        driver.validation_errors().expect("validation"),
+        Vec::<String>::new()
+    );
+    let storage = image.data();
+    (0..SIZE.1)
+        .flat_map(|y| storage.data.row(y).expect("dump row")[..SIZE.0 * 3].to_vec())
+        .collect()
+}
+
+fn difference(reference: &[u8], candidate: &[u8]) -> ImageDifference {
+    let mut result = ImageDifference {
+        pixels: 0,
+        max_channel: 0,
+    };
+    for (a, b) in reference
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(candidate.as_chunks::<3>().0)
+    {
+        let worst = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0);
+        result.max_channel = result.max_channel.max(worst);
+        result.pixels += usize::from(worst > CHANNEL_TOLERANCE);
+    }
+    result
+}
+
+fn write_dump(name: &str, backend: &str, rgb: &[u8]) {
+    let Some(directory) = std::env::var_os("MARTENSITE_PARITY_DUMP_DIR") else {
+        return;
+    };
+    let mut ppm = format!("P6\n{} {}\n255\n", SIZE.0, SIZE.1).into_bytes();
+    ppm.extend_from_slice(rgb);
+    let path = std::path::Path::new(&directory).join(format!("{name}-{backend}.ppm"));
+    std::fs::write(&path, ppm).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+}
+
+fn case(
+    name: &'static str,
+    shape: Solid,
+    display_mode: i32,
+    shading: Graphic3dTypeOfShadingModel,
+    decoration: Decoration,
+) -> ParityCase {
+    ParityCase {
+        name,
+        shape,
+        display_mode,
+        shading,
+        orientation: V3dTypeOfOrientation::XposYnegZpos,
+        decoration,
+    }
+}
+
+fn shading_cases() -> Vec<ParityCase> {
+    use Graphic3dTypeOfShadingModel as Model;
+    let mut cases = Vec::new();
+    for (shading, label) in [
+        (Model::Unlit, "unlit"),
+        (Model::Gouraud, "gouraud"),
+        (Model::Phong, "phong"),
+        (Model::PhongFacet, "phong-facet"),
+    ] {
+        for (shape, orientation, view) in [
+            (Solid::Box, V3dTypeOfOrientation::Zpos, "box-front"),
+            (Solid::Box, V3dTypeOfOrientation::XposYnegZpos, "box-iso"),
+            (
+                Solid::Sphere,
+                V3dTypeOfOrientation::XposYnegZpos,
+                "sphere-iso",
+            ),
+        ] {
+            let name = Box::leak(format!("{view}-{label}").into_boxed_str());
+            let mut entry = case(name, shape, 1, shading, Decoration::Plain);
+            entry.orientation = orientation;
+            cases.push(entry);
+        }
+    }
+    cases
+}
+
+fn cases() -> Vec<ParityCase> {
+    use Decoration as D;
+    use Graphic3dTypeOfShadingModel as Model;
+    let mut cases = shading_cases();
+    cases.extend([
+        case("box-iso-wireframe", Solid::Box, 0, Model::Phong, D::Plain),
+        case(
+            "box-iso-wireframe-width3",
+            Solid::Box,
+            0,
+            Model::Phong,
+            D::Width3,
+        ),
+        case(
+            "box-iso-face-boundaries",
+            Solid::Box,
+            1,
+            Model::Phong,
+            D::FaceBoundaries,
+        ),
+        case(
+            "box-iso-transparent",
+            Solid::Box,
+            1,
+            Model::Phong,
+            D::Transparent,
+        ),
+        case("box-iso-label", Solid::Box, 1, Model::Phong, D::Label),
+        case(
+            "box-iso-topmost-sphere",
+            Solid::Box,
+            1,
+            Model::Phong,
+            D::TopmostSphere,
+        ),
+    ]);
+    cases
+}
+
+#[test]
+fn webgpu_matches_the_vulkan_reference() {
+    let (reference, candidate) = (vulkan_driver(), webgpu_driver());
+    let mut failures = Vec::new();
+    for case in cases() {
+        let (expected, actual) = (render(&reference, case), render(&candidate, case));
+        write_dump(case.name, "vulkan", &expected);
+        write_dump(case.name, "webgpu", &actual);
+        let lit = expected
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|p| p.iter().any(|c| *c > 0))
+            .count();
+        assert!(
+            lit > 100,
+            "{}: reference drew only {lit} pixels; expected a visible scene",
+            case.name
+        );
+        let diff = difference(&expected, &actual);
+        println!(
+            "parity {:<26} differing pixels {:>6} max channel {:>3}",
+            case.name, diff.pixels, diff.max_channel
+        );
+        if diff.pixels > 0 {
+            failures.push(format!("{}: {diff:?}", case.name));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "WebGPU differs from the Vulkan reference: {failures:#?}"
+    );
+}

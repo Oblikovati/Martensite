@@ -17,6 +17,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed `martensite-webgpu` drawing differently from the Vulkan reference: lit surfaces now read the reference lighting record (`RenderLighting::encode_into`) and evaluate its Phong, Gouraud and flat equations (#649); lines are one-pixel device lines and wider lines replay through shifted viewports (`WideLineReplay`); draws take the ordered polygon offset (`PolygonOffsetState`) as depth bias; and layers with independent depth (Topmost, OSD) clear depth before they draw. A new Vulkan-vs-WebGPU parity test renders 18 scenes on both backends and requires identical pixels (#650).
 - Fixed `martensite-webgpu` converting and uploading every raster image (glyph atlas, marker sprite) again for each draw call, which cost about 115 ms per input event in the browser; each immutable image is now uploaded once and reused while its texels are shared (#648).
 - Fixed `martensite-webgpu` clipping every depth-tested draw (shaded solids, sketch lines, profiles) in the browser: clip positions keep the OpenGL depth range that the Vulkan backend accepts through `VK_EXT_depth_clip_control`, so WebGPU now remaps them to its 0..w range with the same window depth `(z + 1) / 2` (#647).
 - Fixed `install-macos.sh` stopping before the Rust toolchain when a Homebrew upgrade fails (such as `vulkan-tools`, whose source build needs full Xcode's `ibtool` on Intel Macs); the installed version is kept and the final verification still checks every tool.

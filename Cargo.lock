@@ -1590,6 +1590,7 @@ dependencies = [
  "martensite-tkservice",
  "martensite-tktopalgo",
  "martensite-tkv3d",
+ "martensite-vulkan",
  "send_wrapper",
  "wasm-bindgen",
  "wasm-bindgen-futures",

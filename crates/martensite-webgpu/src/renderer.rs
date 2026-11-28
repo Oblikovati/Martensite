@@ -26,7 +26,8 @@ use martensite_render_core::{
     RenderDeferredFrame, RenderDeviceBackend, RenderDeviceLimits, RenderDeviceMemoryReport,
     RenderDriverIdentity, RenderError, RenderFaceCulling, RenderFrame, RenderGuiSurfacePolicy,
     RenderImageMemory, RenderLineClippingBehavior, RenderMemoryQueryError, RenderRasterPolicy,
-    RenderTransparency, RenderValidationObservationFailure, RenderWindowPresenter, RenderedFrame,
+    RenderTransparency, RenderValidationObservationFailure, RenderVertex, RenderWindowPresenter,
+    RenderedFrame, polygon_offset::PolygonOffsetState, wide_line::WideLineReplay,
 };
 use martensite_tkernel::standard::Handle;
 use martensite_tkservice::aspect::AspectWindow;
@@ -354,8 +355,22 @@ fn record_main_pass<'a>(
         {
             draw_shader_grid(grid, sample_count, device, pipelines, &mut pass);
         }
-        let (depth_test, depth_write, _clear_depth) = span.depth_policy();
+        let (depth_test, depth_write, clear_depth) = span.depth_policy();
+        if clear_depth {
+            pass.set_pipeline(pipelines.depth_reset_pipeline(device, sample_count));
+            pass.draw(0..3, 0..1);
+        }
+        // Ordered polygon-offset state per layer, advanced for every draw as the reference does.
+        let mut offsets = PolygonOffsetState::new(span.polygon_offset);
         for draw in &frame.draws[span.draw_range.clone()] {
+            let depth_bias = if draw.polygon_edge_style.is_some() {
+                offsets.advance_polygon_line(draw.polygon_offset)
+            } else {
+                offsets.advance(
+                    draw.polygon_offset,
+                    draw.topology() == PrimitiveTopology::Triangles,
+                )
+            };
             if draw.vertices.is_empty() || draw.indices.is_empty() {
                 continue;
             }
@@ -365,7 +380,7 @@ fn record_main_pass<'a>(
             }
             match draw.topology() {
                 PrimitiveTopology::Lines => {
-                    draw_wide_lines(
+                    draw_lines(
                         draw,
                         extent,
                         sample_count,
@@ -399,6 +414,7 @@ fn record_main_pass<'a>(
                         has_shadow,
                         shadow_matrix,
                         SurfaceBlendMode::Opaque,
+                        depth_bias,
                         device,
                         queue,
                         targets,
@@ -500,6 +516,7 @@ fn draw_surface(
     has_shadow: bool,
     shadow_matrix: [[f32; 4]; 4],
     override_blend: SurfaceBlendMode,
+    depth_bias: [f32; 2],
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     targets: &WebGpuTargets,
@@ -527,6 +544,11 @@ fn draw_surface(
         contents: bytes_of(&scene),
         usage: wgpu::BufferUsages::UNIFORM,
     });
+    let l_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("surface-lighting-record"),
+        contents: &crate::lighting_record::lighting_record_bytes(draw.lighting.as_ref()),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
     let u_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("surface-u-bg"),
         layout: &pipelines.surface_uniform_bgl,
@@ -538,6 +560,10 @@ fn draw_surface(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: s_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: l_buf.as_entire_binding(),
             },
         ],
     });
@@ -621,6 +647,7 @@ fn draw_surface(
             depth_test,
             depth_write,
             capping,
+            depth_bias: depth_bias.map(f32::to_bits),
         };
         pipelines.surface_pipeline(device, key)
     };
@@ -638,7 +665,7 @@ fn draw_surface(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_wide_lines(
+fn draw_lines(
     draw: &PrimitiveDraw,
     extent: [u32; 2],
     sample_count: u32,
@@ -648,13 +675,22 @@ fn draw_wide_lines(
     pipelines: &mut WebGpuPipelines,
     pass: &mut wgpu::RenderPass<'_>,
 ) {
-    let m = mat4_from_slice(draw.clip_transform);
-    let mut segments = Vec::with_capacity(draw.indices.len() / 2);
-    for pair in draw.indices.as_chunks::<2>().0 {
-        let Some(&v0) = draw.vertices.get(pair[0] as usize) else {
+    let style = draw.line_style;
+    let width = style.map_or(1.0, |s| s.raster_width());
+    // WebGPU has only one-pixel device lines; every wider line takes the reference's replay.
+    let replay = (width > 1.0 && draw.polygon_edge_style.is_none())
+        .then(|| WideLineReplay::new(draw, extent, style.map_or(1.0, |s| s.width)));
+    let (vertices, indices): (&[RenderVertex], &[u32]) = match &replay {
+        Some(replay) => (&replay.vertices, &replay.indices),
+        None => (&draw.vertices, &draw.indices),
+    };
+    let m = webgpu_clip_matrix(mat4_from_slice(draw.clip_transform));
+    let mut segments = Vec::with_capacity(indices.len() / 2);
+    for pair in indices.as_chunks::<2>().0 {
+        let Some(&v0) = vertices.get(pair[0] as usize) else {
             continue;
         };
-        let Some(&v1) = draw.vertices.get(pair[1] as usize) else {
+        let Some(&v1) = vertices.get(pair[1] as usize) else {
             continue;
         };
         segments.push(GpuLineSegment {
@@ -673,8 +709,6 @@ fn draw_wide_lines(
     if segments.is_empty() {
         return;
     }
-    let style = draw.line_style;
-    let width = style.map_or(1.0, |s| s.raster_width());
     let pattern = style.map_or(0xffffu32, |s| u32::from(s.pattern));
     let factor = style.map_or(1.0, |s| f32::from(s.factor));
     let blend = style.is_some_and(|s| s.alpha_blend);
@@ -710,7 +744,33 @@ fn draw_wide_lines(
         pipelines.wide_line_pipeline(device, sample_count, depth_test, depth_write, blend);
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &bg, &[]);
-    pass.draw(0..6, 0..segments.len() as u32);
+    let Some(replay) = replay else {
+        pass.draw(0..2, 0..segments.len() as u32);
+        return;
+    };
+    draw_line_replicas(pass, extent, &replay, segments.len() as u32);
+}
+
+/// Draw each one-pixel replica of a wide line: x-major segments shifted towards GL up (WebGPU's
+/// -y), then y-major ones shifted right, as `record_wide_line` does in the Vulkan reference.
+fn draw_line_replicas(
+    pass: &mut wgpu::RenderPass<'_>,
+    extent: [u32; 2],
+    replay: &WideLineReplay,
+    segments: u32,
+) {
+    let [width, height] = extent.map(|e| e as f32);
+    let x_major = (replay.x_major / 2) as u32;
+    for (instances, axis) in [(0..x_major, [0.0, -1.0]), (x_major..segments, [1.0, 0.0])] {
+        if instances.is_empty() {
+            continue;
+        }
+        for offset in replay.offsets() {
+            pass.set_viewport(offset * axis[0], offset * axis[1], width, height, 0.0, 1.0);
+            pass.draw(0..2, instances.clone());
+        }
+    }
+    pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1032,6 +1092,8 @@ fn record_wboit_passes(
                 has_shadow,
                 shadow_matrix,
                 SurfaceBlendMode::Wboit,
+                // The accumulation pass has no depth attachment, so no depth bias applies.
+                [0.0, 0.0],
                 device,
                 queue,
                 targets,
