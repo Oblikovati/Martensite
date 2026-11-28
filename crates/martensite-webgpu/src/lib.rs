@@ -15,6 +15,8 @@ pub mod context;
 pub mod driver;
 /// GPU uniform, vertex, lighting, material, and raytrace buffer packing.
 pub mod gpu_types;
+/// Bind groups 2 and 3 (OpenPBR environment, shadow maps) of the generated reference lighting.
+pub(crate) mod lighting_bindings;
 /// The Vulkan reference's lighting record bound to the surface shader.
 pub(crate) mod lighting_record;
 /// WebGPU driver creation options and WebGPU Core capability floor.

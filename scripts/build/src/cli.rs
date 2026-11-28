@@ -208,7 +208,8 @@ fn dispatch(context: &BuildContext<'_>, command: BuildCommand) -> BuildResult<()
         BuildCommand::OcctParity(args) => {
             crate::occt_parity::run_occt_parity(context, &args.request())
         }
-        BuildCommand::Shaders { check } => crate::shaders::compile_shaders(context, check),
+        BuildCommand::Shaders { check } => crate::shaders::compile_shaders(context, check)
+            .and_then(|()| crate::wgsl_lighting::generate_wgsl_lighting(context, check)),
         BuildCommand::WasmCheck { clippy } => crate::wasm::run_wasm_check(context, clippy),
         BuildCommand::Ci(command) => dispatch_ci(context, command),
     }

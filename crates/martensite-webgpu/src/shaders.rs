@@ -4,6 +4,18 @@
 /// PCF shadows, and WBOIT dual-target output).
 pub const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
 
+/// Reference Phong-family lighting generated from martensite-vulkan/shaders/lighting.frag.
+pub const LIGHTING_PHONG_WGSL: &str = include_str!("shaders/generated/lighting_phong.wgsl");
+
+/// Reference OpenPBR lighting generated from martensite-vulkan/shaders/lighting.frag.
+pub const LIGHTING_PBR_WGSL: &str = include_str!("shaders/generated/lighting_pbr.wgsl");
+
+/// The surface shader joined with one generated lighting module; WGSL has no includes.
+/// Example: `surface_source(LIGHTING_PHONG_WGSL)`.
+pub fn surface_source(lighting: &str) -> String {
+    format!("{SURFACE_WGSL}\n{lighting}")
+}
+
 /// Fullscreen background pass (corner gradient, 2D image, procedural skydome).
 pub const BACKGROUND_WGSL: &str = include_str!("shaders/background.wgsl");
 
@@ -51,4 +63,6 @@ pub fn total_wgsl_bytes() -> usize {
         + RAYTRACE_DISPLAY_WGSL.len()
         + STEREO_SUBVIEW_WGSL.len()
         + DEPTH_RESET_WGSL.len()
+        + LIGHTING_PHONG_WGSL.len()
+        + LIGHTING_PBR_WGSL.len()
 }

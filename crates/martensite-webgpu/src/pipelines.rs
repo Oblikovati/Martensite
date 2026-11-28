@@ -1,5 +1,6 @@
 //! Lazy WebGPU Core pipeline caches, bind-group layouts, and texture uploads (#634, #635).
 use crate::gpu_types::GpuSurfaceVertex;
+use crate::lighting_bindings::LightingBindings;
 use crate::raster_image_cache::RasterImageCache;
 use crate::shaders;
 use crate::targets::{
@@ -52,7 +53,8 @@ struct TextureCacheKey {
 
 /// Owned `wgpu` shader modules, bind-group layouts, samplers, and lazy render pipelines.
 pub(crate) struct WebGpuPipelines {
-    surface_module: wgpu::ShaderModule,
+    surface_phong_module: wgpu::ShaderModule,
+    surface_pbr_module: wgpu::ShaderModule,
     background_module: wgpu::ShaderModule,
     wide_line_module: wgpu::ShaderModule,
     point_sprite_module: wgpu::ShaderModule,
@@ -92,6 +94,8 @@ pub(crate) struct WebGpuPipelines {
     user_wgsl_pipelines: BTreeMap<(UserProgramKey, u32, bool), wgpu::RenderPipeline>,
     texture_cache: BTreeMap<TextureCacheKey, wgpu::TextureView>,
     raster_images: RasterImageCache<wgpu::TextureView>,
+    /// Groups 2 and 3 of the generated reference lighting.
+    pub lighting: LightingBindings,
 }
 
 impl WebGpuPipelines {
@@ -103,7 +107,14 @@ impl WebGpuPipelines {
                 source: wgpu::ShaderSource::Wgsl(src.into()),
             })
         };
-        let surface_module = mk_shader("surface.wgsl", shaders::SURFACE_WGSL);
+        let surface_phong_module = mk_shader(
+            "surface.wgsl + lighting_phong.wgsl",
+            &shaders::surface_source(shaders::LIGHTING_PHONG_WGSL),
+        );
+        let surface_pbr_module = mk_shader(
+            "surface.wgsl + lighting_pbr.wgsl",
+            &shaders::surface_source(shaders::LIGHTING_PBR_WGSL),
+        );
         let background_module = mk_shader("background.wgsl", shaders::BACKGROUND_WGSL);
         let wide_line_module = mk_shader("wide_line.wgsl", shaders::WIDE_LINE_WGSL);
         let point_sprite_module = mk_shader("point_sprite.wgsl", shaders::POINT_SPRITE_WGSL);
@@ -226,7 +237,9 @@ impl WebGpuPipelines {
         let shadow_pipeline = build_shadow_pipeline(device, &shadow_bgl, &shadow_depth_module);
 
         Self {
-            surface_module,
+            surface_phong_module,
+            surface_pbr_module,
+            lighting: LightingBindings::new(device),
             background_module,
             wide_line_module,
             point_sprite_module,
@@ -280,10 +293,21 @@ impl WebGpuPipelines {
         if !self.surface_pipelines.contains_key(&key) {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("surface-layout"),
-                bind_group_layouts: &[Some(&self.surface_uniform_bgl), Some(&self.surface_tex_bgl)],
+                bind_group_layouts: &[
+                    Some(&self.surface_uniform_bgl),
+                    Some(&self.surface_tex_bgl),
+                    Some(&self.lighting.env_layout),
+                    Some(&self.lighting.shadow_layout),
+                ],
                 immediate_size: 0,
             });
-            let pipeline = build_surface_pipeline(device, &layout, &self.surface_module, key);
+            // OpenPBR draws (shading mode 2) evaluate the generated PBR module.
+            let module = if key.shading_mode == 2 {
+                &self.surface_pbr_module
+            } else {
+                &self.surface_phong_module
+            };
+            let pipeline = build_surface_pipeline(device, &layout, module, key);
             self.surface_pipelines.insert(key, pipeline);
         }
         &self.surface_pipelines[&key]

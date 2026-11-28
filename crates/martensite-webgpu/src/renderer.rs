@@ -546,7 +546,7 @@ fn draw_surface(
     });
     let l_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("surface-lighting-record"),
-        contents: &crate::lighting_record::lighting_record_bytes(draw.lighting.as_ref()),
+        contents: &crate::lighting_record::lighting_record_bytes(draw.lighting.as_ref())?,
         usage: wgpu::BufferUsages::STORAGE,
     });
     let u_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -658,6 +658,8 @@ fn draw_surface(
     }
     pass.set_bind_group(0, &u_bg, &[]);
     pass.set_bind_group(1, &t_bg, &[]);
+    pass.set_bind_group(2, &pipelines.lighting.neutral_env, &[]);
+    pass.set_bind_group(3, &pipelines.lighting.no_shadows, &[]);
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
     pass.draw_indexed(0..inds.len() as u32, 0, 0..1);
