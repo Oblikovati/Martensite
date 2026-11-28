@@ -103,38 +103,38 @@ const OPENPBR_INV_PI: f32 = 0.31830987f;
 const OPENPBR_EPS: f32 = 0.00001f;
 
 var<private> martensiteSurfaceTexel: vec4<f32>;
-@group(0) @binding(2) 
+@group(0) @binding(2)
 var<storage> lighting: SurfaceLighting;
-@group(3) @binding(2) 
+@group(3) @binding(2)
 var<storage> occShadowMaps: ShadowMaps;
 var<private> PosLightSpace: array<vec4<f32>, 4>;
-@group(3) @binding(0) 
+@group(3) @binding(0)
 var occShadowMapSamplers_t: texture_2d_array<f32>;
-@group(3) @binding(1) 
+@group(3) @binding(1)
 var occShadowMapSamplers_s: sampler;
-@group(2) @binding(0) 
+@group(2) @binding(0)
 var openpbrGgxLut_t: texture_2d<f32>;
-@group(2) @binding(8) 
+@group(2) @binding(8)
 var openpbrGgxLut_s: sampler;
-@group(2) @binding(1) 
+@group(2) @binding(1)
 var pbrDiffuseSH_t: texture_2d<f32>;
-@group(2) @binding(9) 
+@group(2) @binding(9)
 var pbrDiffuseSH_s: sampler;
-@group(2) @binding(2) 
+@group(2) @binding(2)
 var pbrSpecularMap_t: texture_cube<f32>;
-@group(2) @binding(10) 
+@group(2) @binding(10)
 var pbrSpecularMap_s: sampler;
-@group(2) @binding(3) 
+@group(2) @binding(3)
 var openpbrDielectricLut_t: texture_3d<f32>;
-@group(2) @binding(11) 
+@group(2) @binding(11)
 var openpbrDielectricLut_s: sampler;
-@group(2) @binding(4) 
+@group(2) @binding(4)
 var openpbrSheenLut_t: texture_2d<f32>;
-@group(2) @binding(12) 
+@group(2) @binding(12)
 var openpbrSheenLut_s: sampler;
-@group(2) @binding(5) 
+@group(2) @binding(5)
 var openpbrThinFilmLut_t: texture_2d<f32>;
-@group(2) @binding(13) 
+@group(2) @binding(13)
 var openpbrThinFilmLut_s: sampler;
 var<private> vertexColor_6: vec4<f32>;
 var<private> worldNormal: vec3<f32>;
@@ -2698,4 +2698,3 @@ fn main() {
     fragmentColor = _e22;
     return;
 }
-

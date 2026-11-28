@@ -6320,6 +6320,8 @@ martensite-render-core	RenderShaderGrid	shareable	immutable value or Send + Sync
 martensite-render-core	RenderShaderGridBlock	shareable	immutable value or Send + Sync handle/builder contract
 martensite-render-core	RenderShading	shareable	immutable value or Send + Sync handle/builder contract
 martensite-render-core	RenderShadowMap	shareable	immutable value or Send + Sync handle/builder contract
+martensite-render-core	GpuShadowMaps	shareable	immutable Send + Sync Arc wrapper around backend-owned GPU shadow maps (#650)
+martensite-render-core	RenderShadowMapPass	shareable	immutable value or Send + Sync handle/builder contract (#650)
 martensite-render-core	RenderShadowMaps	shareable	immutable value or Send + Sync handle/builder contract
 martensite-render-core	RenderStencilState	shareable	immutable value or Send + Sync handle/builder contract
 martensite-render-core	RenderSubviewBlit	shareable	immutable or internally synchronized render-core type (#633)
@@ -6428,7 +6430,7 @@ martensite-webgpu	GpuRayBvhNode	shareable	POD GPU raytrace BVH node struct (#635
 martensite-webgpu	GpuRayMaterial	shareable	POD GPU raytrace OpenPBR material struct (#635)
 martensite-webgpu	GpuRayTriangle	shareable	POD GPU raytrace triangle struct (#635)
 martensite-webgpu	GpuRaytraceUniforms	shareable	POD GPU raytrace uniform struct (#635)
-martensite-webgpu	GpuSceneLightsAndClips	shareable	POD GPU lights and clip planes struct (#634)
+martensite-webgpu	GpuSurfaceClips	shareable	POD GPU surface clip planes and chains struct (#650)
 martensite-webgpu	GpuStereoSubviewUniforms	shareable	POD GPU stereo/subview uniform struct (#635)
 martensite-webgpu	GpuSurfaceVertex	shareable	POD GPU surface vertex struct (#634)
 martensite-webgpu	WebGpuContext	shareable	realm-confined Send + Sync WebGPU device context (#634)

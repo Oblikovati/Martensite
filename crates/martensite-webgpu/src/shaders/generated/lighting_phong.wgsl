@@ -30,14 +30,14 @@ struct type_16 {
 const occPoissonDisk16_: array<vec2<f32>, 16> = array<vec2<f32>, 16>(vec2<f32>(-0.94201624f, -0.39906216f), vec2<f32>(0.9455861f, -0.76890725f), vec2<f32>(-0.0941841f, -0.9293887f), vec2<f32>(0.34495938f, 0.2938776f), vec2<f32>(-0.9158858f, 0.45771432f), vec2<f32>(-0.8154423f, -0.87912464f), vec2<f32>(-0.38277543f, 0.27676845f), vec2<f32>(0.974844f, 0.7564838f), vec2<f32>(0.44323325f, -0.97511554f), vec2<f32>(0.5374298f, -0.4737342f), vec2<f32>(-0.2649691f, -0.41893023f), vec2<f32>(0.79197514f, 0.19090188f), vec2<f32>(-0.2418884f, 0.99706507f), vec2<f32>(-0.81409955f, 0.9143759f), vec2<f32>(0.19984126f, 0.78641367f), vec2<f32>(0.14383161f, -0.1410079f));
 
 var<private> martensiteSurfaceTexel: vec4<f32>;
-@group(0) @binding(2) 
+@group(0) @binding(2)
 var<storage> lighting: SurfaceLighting;
-@group(3) @binding(2) 
+@group(3) @binding(2)
 var<storage> occShadowMaps: ShadowMaps;
 var<private> PosLightSpace: array<vec4<f32>, 4>;
-@group(3) @binding(0) 
+@group(3) @binding(0)
 var occShadowMapSamplers_t: texture_2d_array<f32>;
-@group(3) @binding(1) 
+@group(3) @binding(1)
 var occShadowMapSamplers_s: sampler;
 var<private> vertexColor_2: vec4<f32>;
 var<private> worldNormal: vec3<f32>;
@@ -596,4 +596,3 @@ fn main() {
     fragmentColor = _e22;
     return;
 }
-

@@ -17,8 +17,15 @@ pub(super) fn translate(glsl: &str) -> BuildResult<String> {
     let info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&module)
         .map_err(|error| failure("validate", format!("{error:?}")))?;
-    naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map_err(|error| failure("write", error.to_string()))
+    let raw =
+        naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+            .map_err(|error| failure("write", error.to_string()))?;
+    let cleaned: String = raw
+        .trim_end_matches('\n')
+        .lines()
+        .map(|line| format!("{}\n", line.trim_end()))
+        .collect();
+    Ok(cleaned)
 }
 
 fn rebind(module: &mut naga::Module) -> BuildResult<()> {
