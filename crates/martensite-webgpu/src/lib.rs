@@ -19,6 +19,8 @@ pub mod gpu_types;
 pub mod options;
 /// Pipeline caches for surfaces, backgrounds, wide lines, points, capping, text, grids, and OIT.
 pub mod pipelines;
+/// Uploaded textures of immutable raster images, reused while their texels are shared.
+pub(crate) mod raster_image_cache;
 /// Checked thread-affinity realm confinement and native blocking executor helpers.
 pub mod realm;
 /// `RenderDeviceBackend` implementation driving `RenderFrame` execution on `wgpu`.

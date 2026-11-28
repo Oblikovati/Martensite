@@ -1,5 +1,6 @@
 //! Lazy WebGPU Core pipeline caches, bind-group layouts, and texture uploads (#634, #635).
 use crate::gpu_types::GpuSurfaceVertex;
+use crate::raster_image_cache::RasterImageCache;
 use crate::shaders;
 use crate::targets::{
     OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT,
@@ -86,6 +87,7 @@ pub(crate) struct WebGpuPipelines {
     stereo_subview_pipelines: BTreeMap<(u32, bool), wgpu::RenderPipeline>,
     user_wgsl_pipelines: BTreeMap<(UserProgramKey, u32, bool), wgpu::RenderPipeline>,
     texture_cache: BTreeMap<TextureCacheKey, wgpu::TextureView>,
+    raster_images: RasterImageCache<wgpu::TextureView>,
 }
 
 impl WebGpuPipelines {
@@ -252,6 +254,7 @@ impl WebGpuPipelines {
             stereo_subview_pipelines: BTreeMap::new(),
             user_wgsl_pipelines: BTreeMap::new(),
             texture_cache: BTreeMap::new(),
+            raster_images: RasterImageCache::default(),
         }
     }
 
@@ -575,21 +578,31 @@ impl WebGpuPipelines {
         self.texture_cache[&key].clone()
     }
 
-    /// Upload a `RasterImage` (text glyph atlas or marker sprite) as an RGBA8 texture view.
+    /// The RGBA8 texture view of a `RasterImage` (text glyph atlas or marker sprite), uploaded
+    /// on its first use and reused while the image's texels are shared.
     pub fn upload_raster_image(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         image: &RasterImage,
     ) -> wgpu::TextureView {
-        let mut rgba = Vec::with_capacity(image.pixels().len() * 4);
-        for px in image.pixels() {
-            for c in px {
-                rgba.push((c.clamp(0.0, 1.0) * 255.0).round() as u8);
-            }
-        }
-        upload_rgba8_texture(device, queue, "raster-image", image.extent, &rgba)
+        self.raster_images
+            .view(image, |image| upload_raster_texels(device, queue, image))
     }
+}
+
+fn upload_raster_texels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &RasterImage,
+) -> wgpu::TextureView {
+    let mut rgba = Vec::with_capacity(image.pixels().len() * 4);
+    for px in image.pixels() {
+        for c in px {
+            rgba.push((c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+    }
+    upload_rgba8_texture(device, queue, "raster-image", image.extent, &rgba)
 }
 
 pub(crate) fn upload_rgba8_texture(
