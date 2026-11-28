@@ -710,11 +710,13 @@ fn draw_lines(
         return;
     }
     let pattern = style.map_or(0xffffu32, |s| u32::from(s.pattern));
-    let factor = style.map_or(1.0, |s| f32::from(s.factor));
+    // Factors occupy bits 0..=8; the high bits carry the owned stipple axis, as in the reference.
+    let axis = draw.projected_dash.map_or(0, |prepared| prepared.axis);
+    let factor = style.map_or(1, |s| u32::from(s.factor)) | (axis << 16);
     let blend = style.is_some_and(|s| s.alpha_blend);
     let u = GpuLineUniforms {
-        params: [extent[0] as f32, extent[1] as f32, width, factor],
-        stipple: [pattern, 0, 0, 0],
+        params: [extent[0] as f32, extent[1] as f32, width, 0.0],
+        stipple: [pattern, factor, 0, 0],
     };
     let u_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("line-u"),

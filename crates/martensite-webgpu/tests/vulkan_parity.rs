@@ -4,21 +4,25 @@
 //! `buffer_dump` path, and compares the images per pixel. Set `MARTENSITE_PARITY_DUMP_DIR` to
 //! write both images of every case as PPM files for inspection.
 use martensite_tkbrep::topods::Shape;
+use martensite_tkernel::ncollection::Vec4;
 use martensite_tkernel::quantity::{Color, NamedColor};
 use martensite_tkernel::standard::Handle;
 use martensite_tkernel::tcollection::ExtendedString;
 use martensite_tkmath::gp::Point3;
 use martensite_tkprim::brep_prim_api::{BRepPrimAPIMakeBox, BRepPrimAPIMakeSphere};
-use martensite_tkservice::aspect::{AspectNeutralWindow, AspectWindowMembers as _};
+use martensite_tkservice::aspect::{
+    AspectGradientFillMethod, AspectNeutralWindow, AspectTypeOfLine, AspectWindowMembers as _,
+};
 use martensite_tkservice::graphic3d::{
-    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dGraphicDriver,
-    Graphic3dTypeOfShadingModel,
+    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dClipPlane, Graphic3dGraphicDriver,
+    Graphic3dTypeOfLightSource, Graphic3dTypeOfShadingModel,
 };
 use martensite_tkservice::image::{ImageFormat, ImagePixMap};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape as _;
 use martensite_tkv3d::ais::{AisInteractiveContext, AisInteractiveObject, AisShape, AisTextLabel};
 use martensite_tkv3d::prs_mgr::{PrsMgrDisplayStatus, PrsMgrPresentableObjectMembers as _};
-use martensite_tkv3d::v3d::{V3dTypeOfOrientation, V3dViewer};
+use martensite_tkv3d::prs3d::{Prs3dLineAspect, Prs3dVertexDrawMode};
+use martensite_tkv3d::v3d::{V3dTypeOfOrientation, V3dView, V3dViewer};
 use martensite_vulkan::{
     Graphic3dRenderDriver, RenderCoordinateConvention, RenderDeviceOptions, RenderLineWidthPolicy,
     RenderPipelinePolicies, VulkanOptions,
@@ -56,6 +60,20 @@ enum Decoration {
     Label,
     /// A sphere in the Topmost Z layer, whose independent depth must not be hidden by the box.
     TopmostSphere,
+    /// Dashed shared edges (the unfree boundary aspect).
+    Dashed,
+    /// Every vertex drawn as a marker.
+    Vertices,
+    /// A view clip plane through the shape.
+    ClipPlane,
+    /// The same clip plane with a colored cap.
+    Capping,
+    /// The first light casts shadow maps.
+    Shadows,
+    /// Four-sample multisampling.
+    Msaa,
+    /// A vertical two-color background gradient.
+    Gradient,
 }
 
 /// Pixels that differ by more than `CHANNEL_TOLERANCE` and the largest channel difference.
@@ -113,7 +131,21 @@ fn decorated_shape(case: ParityCase) -> Handle<dyn AisInteractiveObject> {
         Decoration::Width3 => object.set_width(3.0).expect("width"),
         Decoration::FaceBoundaries => object.attributes().set_face_boundary_draw(true),
         Decoration::Transparent => object.set_transparency(0.5).expect("transparency"),
-        Decoration::Plain | Decoration::Label | Decoration::TopmostSphere => {}
+        Decoration::Dashed => {
+            let dashed = Prs3dLineAspect::new(
+                Color::named(NamedColor::YELLOW),
+                AspectTypeOfLine::Dash,
+                1.0,
+            )
+            .expect("dashed aspect");
+            object
+                .attributes()
+                .set_un_free_boundary_aspect(Handle::new(dashed));
+        }
+        Decoration::Vertices => object
+            .attributes()
+            .set_vertex_draw_mode(Prs3dVertexDrawMode::All),
+        _ => {}
     }
     shape
 }
@@ -123,6 +155,44 @@ fn label() -> Handle<dyn AisInteractiveObject> {
     label.set_text(&ExtendedString::new("Parity 42"));
     label.set_position(Point3::new(0.0, 0.0, 1.0));
     label.cast()
+}
+
+/// View-level decorations: clipping, capping, shadows, multisampling and background.
+fn decorate_view(view: &V3dView, viewer: &Handle<V3dViewer>, decoration: Decoration) {
+    match decoration {
+        Decoration::ClipPlane | Decoration::Capping => {
+            let plane = Graphic3dClipPlane::from_equation(Vec4::new(0.3, -1.0, 0.0, 0.5))
+                .expect("clip plane");
+            if decoration == Decoration::Capping {
+                plane.set_capping(true);
+                plane
+                    .set_capping_color(Color::named(NamedColor::GREEN))
+                    .expect("capping color");
+            }
+            view.add_clip_plane(&Handle::new(plane));
+        }
+        Decoration::Shadows => {
+            for light in viewer.active_lights() {
+                // Only directional lights cast shadow maps.
+                if let Some(light) = light
+                    .get()
+                    .filter(|light| light.light_type() == Graphic3dTypeOfLightSource::Directional)
+                {
+                    light.set_cast_shadows(true).expect("shadow caster");
+                }
+            }
+        }
+        Decoration::Msaa => {
+            view.change_rendering_params(&mut |params| params.nb_msaa_samples = 4);
+        }
+        Decoration::Gradient => view.set_bg_gradient_colors(
+            Color::named(NamedColor::BLUE),
+            Color::named(NamedColor::BLACK),
+            AspectGradientFillMethod::Vertical,
+            false,
+        ),
+        _ => {}
+    }
 }
 
 /// Render `case` on `driver` and return its RGB rows, top row first.
@@ -160,6 +230,7 @@ fn render(driver: &Handle<Graphic3dRenderDriver>, case: ParityCase) -> Vec<u8> {
         context.set_z_layer(sphere, GRAPHIC3D_ZLAYER_ID_TOPMOST);
     }
     let v3d = view.get().expect("view").view_base();
+    decorate_view(v3d, &viewer, case.decoration);
     v3d.set_proj_orientation(case.orientation, false)
         .expect("orientation");
     v3d.fit_all(0.05, false).expect("fit");
@@ -236,6 +307,8 @@ fn shading_cases() -> Vec<ParityCase> {
         (Model::Gouraud, "gouraud"),
         (Model::Phong, "phong"),
         (Model::PhongFacet, "phong-facet"),
+        (Model::Pbr, "pbr"),
+        (Model::PbrFacet, "pbr-facet"),
     ] {
         for (shape, orientation, view) in [
             (Solid::Box, V3dTypeOfOrientation::Zpos, "box-front"),
@@ -290,6 +363,25 @@ fn cases() -> Vec<ParityCase> {
             Model::Phong,
             D::TopmostSphere,
         ),
+        case("box-iso-dashed", Solid::Box, 0, Model::Phong, D::Dashed),
+        case("box-iso-vertices", Solid::Box, 0, Model::Phong, D::Vertices),
+        case(
+            "sphere-iso-clip-plane",
+            Solid::Sphere,
+            1,
+            Model::Phong,
+            D::ClipPlane,
+        ),
+        case(
+            "sphere-iso-capping",
+            Solid::Sphere,
+            1,
+            Model::Phong,
+            D::Capping,
+        ),
+        case("box-iso-shadows", Solid::Box, 1, Model::Phong, D::Shadows),
+        case("sphere-iso-msaa", Solid::Sphere, 1, Model::Phong, D::Msaa),
+        case("box-iso-gradient", Solid::Box, 1, Model::Phong, D::Gradient),
     ]);
     cases
 }

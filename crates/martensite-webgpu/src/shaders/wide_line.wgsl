@@ -9,8 +9,8 @@ struct LineSegment {
 };
 
 struct LineUniforms {
-    params: vec4<f32>,   // [viewport_w, viewport_h, width_px, stipple_factor]
-    stipple: vec4<u32>,  // [pattern_u16, 0, 0, 0]
+    params: vec4<f32>,   // [viewport_w, viewport_h, width_px, 0]
+    stipple: vec4<u32>,  // [pattern_u16, factor | axis << 16, 0, 0]
 };
 
 @group(0) @binding(0) var<uniform> line_u: LineUniforms;
@@ -19,7 +19,7 @@ struct LineUniforms {
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) color: vec4<f32>,
-    @location(1) dist_px: f32,
+    @location(1) screen: vec2<f32>,
 };
 
 @vertex
@@ -29,25 +29,29 @@ fn vs_main(
 ) -> VsOut {
     let seg = segments[iid];
     let end = f32(vid & 1u);
-    let vp = max(line_u.params.xy, vec2<f32>(1.0, 1.0));
-    let s0 = seg.p0.xy / max(abs(seg.p0.w), 1e-6) * vp * 0.5;
-    let s1 = seg.p1.xy / max(abs(seg.p1.w), 1e-6) * vp * 0.5;
     var out: VsOut;
     out.pos = mix(seg.p0, seg.p1, end);
     out.color = mix(seg.c0, seg.c1, end);
-    out.dist_px = end * length(s1 - s0);
+    out.screen = (out.pos.xy / out.pos.w * 0.5 + 0.5) * line_u.params.xy;
     return out;
 }
 
+// line.frag: the stipple phase follows the dominant screen axis of the fragment, not a counter
+// restarted at each segment; Y is the logical visual window row of the top-left convention.
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let x_major = abs(dpdx(in.screen.x)) - abs(dpdy(in.screen.y)) > 0.001;
     let pattern = line_u.stipple.x & 0xffffu;
-    if pattern != 0xffffu {
-        let factor = max(line_u.params.w, 1.0);
-        let bit = u32(floor(in.dist_px / factor)) % 16u;
-        if ((pattern >> bit) & 1u) == 0u {
-            discard;
-        }
+    let height = line_u.params.y;
+    var coordinate = height + (height % 2.0) - in.pos.y;
+    let axis = line_u.stipple.y >> 16u;
+    if axis == 1u || (axis == 0u && x_major) {
+        coordinate = in.pos.x;
+    }
+    let factor = f32(line_u.stipple.y & 65535u);
+    let bit = u32(floor(coordinate / factor + 0.5)) & 15u;
+    if (pattern & (1u << bit)) == 0u {
+        discard;
     }
     return in.color;
 }
