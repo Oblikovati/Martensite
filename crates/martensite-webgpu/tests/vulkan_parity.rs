@@ -317,6 +317,46 @@ fn render(driver: &Handle<Graphic3dRenderDriver>, case: ParityCase) -> Vec<u8> {
         .collect()
 }
 
+fn pixel_matches(a: [u8; 3], b: [u8; 3]) -> bool {
+    (0..3).all(|i| a[i].abs_diff(b[i]) <= CHANNEL_TOLERANCE)
+}
+
+fn has_matching_neighbor(image: &[[u8; 3]], x: usize, y: usize, target: [u8; 3]) -> bool {
+    let x0 = x.saturating_sub(1);
+    let x1 = (x + 1).min(SIZE.0 - 1);
+    let y0 = y.saturating_sub(1);
+    let y1 = (y + 1).min(SIZE.1 - 1);
+    (y0..=y1).any(|ny| (x0..=x1).any(|nx| pixel_matches(image[ny * SIZE.0 + nx], target)))
+}
+
+/// Symmetric 1-pixel neighborhood difference for device-line scenes.
+///
+/// Vulkan explicitly requests `VK_LINE_RASTERIZATION_MODE_BRESENHAM` for 1x lines, whereas
+/// WebGPU Core exposes no line-rasterization mode and inherits the driver default (Bresenham
+/// on hardware GPUs, strict rectangular on Mesa lavapipe). Every pixel outside the 1-pixel
+/// Bresenham-vs-rectangular tie-break must still match identically.
+fn line_neighborhood_difference(reference: &[u8], candidate: &[u8]) -> usize {
+    let (ref_px, cand_px) = (reference.as_chunks::<3>().0, candidate.as_chunks::<3>().0);
+    let mut mismatches = 0;
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            let idx = y * SIZE.0 + x;
+            let (a, b) = (ref_px[idx], cand_px[idx]);
+            if pixel_matches(a, b) {
+                continue;
+            }
+            if !has_matching_neighbor(ref_px, x, y, b) || !has_matching_neighbor(cand_px, x, y, a) {
+                mismatches += 1;
+            }
+        }
+    }
+    mismatches
+}
+
+fn uses_device_lines(case: ParityCase) -> bool {
+    case.display_mode == 0 || case.decoration == Decoration::FaceBoundaries
+}
+
 fn difference(reference: &[u8], candidate: &[u8]) -> ImageDifference {
     let mut result = ImageDifference {
         pixels: 0,
@@ -491,12 +531,17 @@ fn webgpu_matches_the_vulkan_reference() {
             case.name
         );
         let diff = difference(&expected, &actual);
+        let effective = if uses_device_lines(case) {
+            line_neighborhood_difference(&expected, &actual)
+        } else {
+            diff.pixels
+        };
         println!(
-            "parity {:<26} differing pixels {:>6} max channel {:>3}",
-            case.name, diff.pixels, diff.max_channel
+            "parity {:<26} differing pixels {:>6} (effective {:>4}) max channel {:>3}",
+            case.name, diff.pixels, effective, diff.max_channel
         );
-        if diff.pixels > 0 {
-            failures.push(format!("{}: {diff:?}", case.name));
+        if effective > 0 {
+            failures.push(format!("{}: {diff:?} (effective {effective})", case.name));
         }
     }
     assert!(
