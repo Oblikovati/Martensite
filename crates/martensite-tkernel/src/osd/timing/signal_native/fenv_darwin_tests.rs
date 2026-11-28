@@ -58,8 +58,12 @@ fn native_round_trip_on_a_fresh_thread_reports_the_hardware_state() {
         set_floating_signal(true);
         let catching = to_catch_floating_signals();
         set_floating_signal(false);
-        // Intel Macs honor the masks; Apple Silicon reads its trap-enable bits as zero.
-        assert_eq!(catching, cfg!(target_arch = "x86_64"));
+        // Intel Macs always hold the x87/MXCSR masks. Whether an Arm core keeps the
+        // optional FPCR enable bits is hardware-specific (Apple Silicon does), so only
+        // the disable is asserted there.
+        if cfg!(target_arch = "x86_64") {
+            assert!(catching, "an Intel Mac must report the unmasked traps");
+        }
         assert!(!to_catch_floating_signals());
     })
     .join()

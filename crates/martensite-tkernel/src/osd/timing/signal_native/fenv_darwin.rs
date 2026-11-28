@@ -3,8 +3,10 @@
 //! Darwin has no `feenableexcept`, so the trap bits are edited in the `fenv_t` image:
 //! on x86_64 a set x87 control-word or MXCSR mask bit *masks* the exception, so enabling
 //! clears it; on arm64 the FPCR trap-enable bits sit eight places above the `FE_*` flags.
-//! Apple Silicon cores implement those FPCR bits as read-as-zero, so there a request to
-//! enable is accepted and [`to_catch_floating_signals`] truthfully reads back `false`.
+//! [`to_catch_floating_signals`] reports the mask the thread holds. Arm makes trapped
+//! floating-point exceptions optional: Apple Silicon stores and reads back the FPCR enable
+//! bits (observed on the CI runner), but whether a trap then fires is up to the core, so the
+//! signal capabilities report no trap control there.
 //! Pending exception flags are cleared first, as glibc's `feclearexcept` path does, so
 //! enabling a trap never fires on a flag raised before the call.
 #![allow(unsafe_code)]

@@ -97,17 +97,17 @@ not shipped as stubs.
   glibc spelling of `%La` is implemented; those targets use the binary64 spelling.
   macOS needs nothing more: Apple Silicon's `long double` is binary64, and Apple's
   libc on Intel spells `%La` like glibc's x87 form (checked on the host).
+- Process CPU time (`src/osd/process/native.rs`): a host with neither the Unix
+  nor the Windows clock API has no implementation.
 
 ### macOS
 
 Every kernel test passes on an Intel Mac. Floating-point trap control
 (`src/osd/timing/signal_native/fenv_darwin.rs`) edits the `fenv_t` image through
 `fegetenv`/`fesetenv`. Intel Macs honor the x87 and MXCSR masks. Apple Silicon
-cores read the FPCR trap-enable bits as zero, so there a request is accepted,
-`to_catch_floating_signals` reads `false`, and the signal capabilities report no
-trap control.
-- Process CPU time (`src/osd/process/native.rs`): a host with neither the Unix
-  nor the Windows clock API has no implementation.
+stores and reads back the FPCR trap-enable bits, so `to_catch_floating_signals`
+reports the requested mask, but Arm makes trapped floating-point exceptions
+optional, so the signal capabilities report no trap control there.
 
 ### Release matrix
 
