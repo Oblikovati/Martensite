@@ -21,6 +21,8 @@ pub(crate) mod lighting_bindings;
 pub(crate) mod lighting_record;
 /// WebGPU driver creation options and WebGPU Core capability floor.
 pub mod options;
+/// The Vulkan reference's cleared OpenPBR environment (bind group 2 of the lit surfaces).
+pub(crate) mod pbr_environment;
 /// Pipeline caches for surfaces, backgrounds, wide lines, points, capping, text, grids, and OIT.
 pub mod pipelines;
 /// Uploaded textures of immutable raster images, reused while their texels are shared.

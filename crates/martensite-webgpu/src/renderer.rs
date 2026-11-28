@@ -658,7 +658,7 @@ fn draw_surface(
     }
     pass.set_bind_group(0, &u_bg, &[]);
     pass.set_bind_group(1, &t_bg, &[]);
-    pass.set_bind_group(2, &pipelines.lighting.neutral_env, &[]);
+    pass.set_bind_group(2, &pipelines.lighting.cleared_env, &[]);
     pass.set_bind_group(3, &pipelines.lighting.no_shadows, &[]);
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);

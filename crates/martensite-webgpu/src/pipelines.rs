@@ -239,7 +239,7 @@ impl WebGpuPipelines {
         Self {
             surface_phong_module,
             surface_pbr_module,
-            lighting: LightingBindings::new(device),
+            lighting: LightingBindings::new(device, queue),
             background_module,
             wide_line_module,
             point_sprite_module,

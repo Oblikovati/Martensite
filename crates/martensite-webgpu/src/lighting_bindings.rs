@@ -7,25 +7,30 @@
 /// Bytes of the reference's `ShadowMaps` block: `sizeBias` and eight light-space matrices.
 pub(crate) const SHADOW_MAPS_BYTES: u64 = 16 + 8 * 64;
 
-/// Layouts and neutral bind groups of the generated lighting's groups 2 and 3.
+/// Layouts and default bind groups of the generated lighting's groups 2 and 3.
 pub(crate) struct LightingBindings {
     pub env_layout: wgpu::BindGroupLayout,
     pub shadow_layout: wgpu::BindGroupLayout,
-    pub neutral_env: wgpu::BindGroup,
+    pub cleared_env: wgpu::BindGroup,
     pub no_shadows: wgpu::BindGroup,
 }
 
 impl LightingBindings {
-    /// Create the layouts and neutral groups; example: `LightingBindings::new(&device)`.
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// Create the layouts and default groups; example: `LightingBindings::new(&device, &queue)`.
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let env_layout = env_layout(device);
         let shadow_layout = shadow_layout(device);
-        let neutral_env = neutral_env(device, &env_layout);
+        let cleared_env = crate::pbr_environment::cleared_environment(
+            device,
+            queue,
+            &env_layout,
+            crate::pbr_environment::DEFAULT_SPEC_LEVELS,
+        );
         let no_shadows = no_shadows(device, &shadow_layout);
         Self {
             env_layout,
             shadow_layout,
-            neutral_env,
+            cleared_env,
             no_shadows,
         }
     }
@@ -170,33 +175,6 @@ fn sampler(device: &wgpu::Device, filtering: bool) -> wgpu::Sampler {
         mag_filter: filter,
         min_filter: filter,
         ..Default::default()
-    })
-}
-
-fn neutral_env(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
-    let views: Vec<_> = ENV_IMAGES
-        .iter()
-        .map(|(dimension, format, _)| neutral_view(device, *dimension, *format))
-        .collect();
-    let samplers: Vec<_> = ENV_IMAGES
-        .iter()
-        .map(|(_, _, filterable)| sampler(device, *filterable))
-        .collect();
-    let mut entries = Vec::new();
-    for (binding, (view, sampler)) in views.iter().zip(&samplers).enumerate() {
-        entries.push(wgpu::BindGroupEntry {
-            binding: binding as u32,
-            resource: wgpu::BindingResource::TextureView(view),
-        });
-        entries.push(wgpu::BindGroupEntry {
-            binding: binding as u32 + 8,
-            resource: wgpu::BindingResource::Sampler(sampler),
-        });
-    }
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("reference-lighting-neutral-env"),
-        layout,
-        entries: &entries,
     })
 }
 
