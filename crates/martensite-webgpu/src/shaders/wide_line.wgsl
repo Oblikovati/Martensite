@@ -1,6 +1,8 @@
 // One-pixel CAD lines drawn as device lines, as the Vulkan reference draws them (#650).
 // Wider lines are replayed one pixel at a time through shifted viewports (WideLineReplay).
 
+override FLIP_Y: bool = false;
+
 struct LineSegment {
     p0: vec4<f32>,
     p1: vec4<f32>,
@@ -31,6 +33,9 @@ fn vs_main(
     let end = f32(vid & 1u);
     var out: VsOut;
     out.pos = mix(seg.p0, seg.p1, end);
+    if FLIP_Y {
+        out.pos.y = -out.pos.y;
+    }
     out.color = mix(seg.c0, seg.c1, end);
     out.screen = (out.pos.xy / out.pos.w * 0.5 + 0.5) * line_u.params.xy;
     return out;
@@ -43,7 +48,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let x_major = abs(dpdx(in.screen.x)) - abs(dpdy(in.screen.y)) > 0.001;
     let pattern = line_u.stipple.x & 0xffffu;
     let height = line_u.params.y;
-    var coordinate = height + (height % 2.0) - in.pos.y;
+    let logical_y = select(in.pos.y, height - in.pos.y, FLIP_Y);
+    var coordinate = height + (height % 2.0) - logical_y;
     let axis = line_u.stipple.y >> 16u;
     if axis == 1u || (axis == 0u && x_major) {
         coordinate = in.pos.x;

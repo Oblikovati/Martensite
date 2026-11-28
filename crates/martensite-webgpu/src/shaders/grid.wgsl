@@ -1,5 +1,7 @@
 // Procedural RenderShaderGrid shader (#634).
 
+override FLIP_Y: bool = false;
+
 struct GridUniforms {
     inv_view_proj: mat4x4<f32>,
     view_proj: mat4x4<f32>,
@@ -31,8 +33,9 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
     let p = positions[vid];
     var out: VsOut;
     out.pos = vec4<f32>(p, 0.0, 1.0);
-    out.near_pt = unproject(vec3<f32>(p, 0.0));
-    out.far_pt = unproject(vec3<f32>(p, 1.0));
+    let ndc = vec2<f32>(p.x, select(p.y, -p.y, FLIP_Y));
+    out.near_pt = unproject(vec3<f32>(ndc, 0.0));
+    out.far_pt = unproject(vec3<f32>(ndc, 1.0));
     return out;
 }
 

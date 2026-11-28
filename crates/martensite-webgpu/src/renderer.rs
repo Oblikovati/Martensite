@@ -223,6 +223,17 @@ impl WebGpuRenderer {
             &mut wboit_draws,
         )?;
 
+        // 4b. Flip resolved MSAA attachment vertically into color_tex for mirrored-sample parity (#650)
+        if let Some(ref resolve_tex) = targets.msaa_resolve_tex {
+            record_msaa_flip(
+                &dev.device,
+                &mut encoder,
+                resolve_tex,
+                &targets.color_tex,
+                pipelines,
+            );
+        }
+
         // 5. Weighted Blended OIT pass + fullscreen composite (when active)
         if !wboit_draws.is_empty() {
             record_wboit_passes(
@@ -310,9 +321,10 @@ fn record_main_pass<'a>(
         }
     }
 
-    let (color_view, resolve_target) = match &targets.msaa_color_view {
-        Some(msaa) => (msaa, Some(&targets.color_view)),
-        None => (&targets.color_view, None),
+    let (color_view, resolve_target) = match (&targets.msaa_color_view, &targets.msaa_resolve_view)
+    {
+        (Some(msaa), Some(resolve)) => (msaa, Some(resolve)),
+        _ => (&targets.color_view, None),
     };
     let clear = frame.clear_color;
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -681,7 +693,13 @@ fn draw_lines(
         pass.draw(0..2, 0..segments.len() as u32);
         return;
     };
-    draw_line_replicas(pass, extent, &replay, segments.len() as u32);
+    draw_line_replicas(
+        pass,
+        extent,
+        &replay,
+        segments.len() as u32,
+        sample_count > 1,
+    );
 }
 
 /// Draw each one-pixel replica of a wide line: x-major segments shifted towards GL up (WebGPU's
@@ -691,6 +709,7 @@ fn draw_line_replicas(
     extent: [u32; 2],
     replay: &WideLineReplay,
     segments: u32,
+    flip_y: bool,
 ) {
     let [width, height] = extent.map(|e| e as f32);
     let x_major = (replay.x_major / 2) as u32;
@@ -699,7 +718,8 @@ fn draw_line_replicas(
             continue;
         }
         for offset in replay.offsets() {
-            pass.set_viewport(offset * axis[0], offset * axis[1], width, height, 0.0, 1.0);
+            let y_axis = if flip_y { -axis[1] } else { axis[1] };
+            pass.set_viewport(offset * axis[0], offset * y_axis, width, height, 0.0, 1.0);
             pass.draw(0..2, instances.clone());
         }
     }
@@ -1137,6 +1157,48 @@ fn record_subview_blits(
         pass.set_bind_group(0, &bg, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+fn record_msaa_flip(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    resolve_tex: &wgpu::Texture,
+    color_tex: &wgpu::Texture,
+    pipelines: &WebGpuPipelines,
+) {
+    let raw_view_desc = wgpu::TextureViewDescriptor {
+        format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        ..Default::default()
+    };
+    let src_view = resolve_tex.create_view(&raw_view_desc);
+    let dst_view = color_tex.create_view(&raw_view_desc);
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("msaa-flip-bg"),
+        layout: &pipelines.msaa_flip_bgl,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&src_view),
+        }],
+    });
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("martensite-msaa-flip"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &dst_view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(&pipelines.msaa_flip_pipeline);
+    pass.set_bind_group(0, &bg, &[]);
+    pass.draw(0..3, 0..1);
 }
 
 fn mul_mat4_vec4(m: [[f32; 4]; 4], v: [f32; 4]) -> [f32; 4] {

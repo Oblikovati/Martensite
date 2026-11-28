@@ -25,6 +25,8 @@ pub(crate) struct WebGpuTargets {
     pub color_tex: wgpu::Texture,
     pub color_view: wgpu::TextureView,
     pub msaa_color_view: Option<wgpu::TextureView>,
+    pub msaa_resolve_tex: Option<wgpu::Texture>,
+    pub msaa_resolve_view: Option<wgpu::TextureView>,
     pub depth_tex: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
     pub oit_accum_view: wgpu::TextureView,
@@ -55,7 +57,7 @@ impl WebGpuTargets {
         });
         let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let msaa_color_view = if samples > 1 {
+        let (msaa_color_view, msaa_resolve_tex, msaa_resolve_view) = if samples > 1 {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("martensite-scene-msaa-color"),
                 size,
@@ -66,9 +68,25 @@ impl WebGpuTargets {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
-            Some(tex.create_view(&wgpu::TextureViewDescriptor::default()))
+            let resolve = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("martensite-scene-msaa-resolve"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: SCENE_COLOR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            });
+            let resolve_view = resolve.create_view(&wgpu::TextureViewDescriptor::default());
+            (
+                Some(tex.create_view(&wgpu::TextureViewDescriptor::default())),
+                Some(resolve),
+                Some(resolve_view),
+            )
         } else {
-            None
+            (None, None, None)
         };
 
         let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -127,6 +145,8 @@ impl WebGpuTargets {
             color_tex,
             color_view,
             msaa_color_view,
+            msaa_resolve_tex,
+            msaa_resolve_view,
             depth_tex,
             depth_view,
             oit_accum_view,

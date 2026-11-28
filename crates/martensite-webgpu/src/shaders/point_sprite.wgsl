@@ -1,5 +1,7 @@
 // Instanced screen-space quad expansion for large points and textured marker sprites (#634).
 
+override FLIP_Y: bool = false;
+
 struct PointInstance {
     position: vec4<f32>,
     color: vec4<f32>,
@@ -40,7 +42,13 @@ fn vs_main(
     let half_px = max(pt_u.params.z, 1.0) * 0.5;
     let offset_ndc = c * half_px * (2.0 / vp);
     var out: VsOut;
-    out.pos = vec4<f32>(pt.position.xy + offset_ndc * pt.position.w, pt.position.z, pt.position.w);
+    let y_sign = select(1.0, -1.0, FLIP_Y);
+    out.pos = vec4<f32>(
+        pt.position.x + offset_ndc.x * pt.position.w,
+        (pt.position.y + offset_ndc.y * pt.position.w) * y_sign,
+        pt.position.z,
+        pt.position.w,
+    );
     out.color = pt.color;
     out.uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
     return out;

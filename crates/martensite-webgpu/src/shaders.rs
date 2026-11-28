@@ -49,6 +49,9 @@ pub const DEPTH_RESET_WGSL: &str = include_str!("shaders/depth_reset.wgsl");
 /// Fullscreen depth readback pass quantizing depth attachments to 24-bit unorm `R32Float` (#650).
 pub const DEPTH_READBACK_WGSL: &str = include_str!("shaders/depth_readback.wgsl");
 
+/// Bit-exact vertical flip of a resolved MSAA attachment for mirrored sample parity (#650).
+pub const MSAA_FLIP_WGSL: &str = include_str!("shaders/msaa_flip.wgsl");
+
 /// Total uncompressed WGSL source size across all built-in shaders in bytes.
 pub fn total_wgsl_bytes() -> usize {
     SURFACE_WGSL.len()
@@ -63,6 +66,7 @@ pub fn total_wgsl_bytes() -> usize {
         + STEREO_SUBVIEW_WGSL.len()
         + DEPTH_RESET_WGSL.len()
         + DEPTH_READBACK_WGSL.len()
+        + MSAA_FLIP_WGSL.len()
         + LIGHTING_PHONG_WGSL.len()
         + LIGHTING_PBR_WGSL.len()
 }

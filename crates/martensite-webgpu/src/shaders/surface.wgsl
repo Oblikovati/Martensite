@@ -6,6 +6,7 @@
 
 override SHADING_MODE: u32 = 0u; // 0 = Unlit, 1 = Phong family, 2 = OpenPBR v1.1
 override USE_WBOIT: bool = false;
+override FLIP_Y: bool = false;
 
 // GpuDrawUniforms: mode_clip_flags = [shading_mode, clip_count, flags, 0],
 // edge_alpha = [edge_width, alpha_cutoff, 0, 0].
@@ -53,6 +54,9 @@ struct VsOut {
 fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
     out.clip_pos = draw_u.clip_matrix * input.position;
+    if FLIP_Y {
+        out.clip_pos.y = -out.clip_pos.y;
+    }
     // Unlit draws carry no world transform: they clip in the coordinates of their vertices.
     out.world_pos = input.position;
     out.color = input.color;
@@ -152,9 +156,11 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
     // Evaluate all implicit-derivative builtins in uniform control flow before any discard.
     let texel = textureSample(surface_tex, surface_sampler, in.uv);
     let fw = fwidth(in.bary);
-    // The reference's facet normal under top-left logical coordinates: cross(dFdx, -dFdy).
+    // The reference's facet normal under top-left logical coordinates: cross(dFdx, -dFdy),
+    // inverted when FLIP_Y mirrors the MSAA attachment.
     let point = in.world_pos.xyz / in.world_pos.w;
-    let facet = martensiteNormalize(cross(dpdx(point), -dpdy(point)));
+    let dy = select(-dpdy(point), dpdy(point), FLIP_Y);
+    let facet = martensiteNormalize(cross(dpdx(point), dy));
     if is_clipped(in.world_pos.xyz, draw_u.mode_clip_flags.y) {
         discard;
     }

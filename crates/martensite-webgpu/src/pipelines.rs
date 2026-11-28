@@ -98,6 +98,9 @@ pub(crate) struct WebGpuPipelines {
     pub lighting: LightingBindings,
     /// Single- and multi-sampled depth readback passes (#650).
     pub depth_readback: DepthReadbackPipelines,
+    /// Bit-exact vertical flip pass for resolved MSAA attachments (#650).
+    pub msaa_flip_bgl: wgpu::BindGroupLayout,
+    pub msaa_flip_pipeline: wgpu::RenderPipeline,
 }
 
 impl WebGpuPipelines {
@@ -126,6 +129,7 @@ impl WebGpuPipelines {
             mk_shader("raytrace_display.wgsl", shaders::RAYTRACE_DISPLAY_WGSL);
         let stereo_subview_module = mk_shader("stereo_subview.wgsl", shaders::STEREO_SUBVIEW_WGSL);
         let depth_reset_module = mk_shader("depth_reset.wgsl", shaders::DEPTH_RESET_WGSL);
+        let msaa_flip_module = mk_shader("msaa_flip.wgsl", shaders::MSAA_FLIP_WGSL);
 
         let surface_uniform_bgl =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -198,6 +202,36 @@ impl WebGpuPipelines {
                     sampler_entry(3, wgpu::ShaderStages::FRAGMENT),
                 ],
             });
+        let msaa_flip_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("msaa-flip-bgl"),
+            entries: &[nonfilter_tex2d_entry(0, wgpu::ShaderStages::FRAGMENT)],
+        });
+        let msaa_flip_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("msaa-flip-layout"),
+            bind_group_layouts: &[Some(&msaa_flip_bgl)],
+            immediate_size: 0,
+        });
+        let msaa_flip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("msaa-flip-pipeline"),
+            layout: Some(&msaa_flip_layout),
+            vertex: wgpu::VertexState {
+                module: &msaa_flip_module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &msaa_flip_module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("martensite-linear-sampler"),
@@ -244,6 +278,8 @@ impl WebGpuPipelines {
             surface_pbr_module,
             lighting: LightingBindings::new(device, queue),
             depth_readback: DepthReadbackPipelines::new(device),
+            msaa_flip_bgl,
+            msaa_flip_pipeline,
             background_module,
             wide_line_module,
             point_sprite_module,
@@ -333,6 +369,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     true,
+                    sample_count > 1,
                 )
             })
     }
@@ -358,13 +395,17 @@ impl WebGpuPipelines {
                 bind_group_layouts: &[Some(&self.wide_line_bgl)],
                 immediate_size: 0,
             });
+            let flip_constants = [("FLIP_Y", if sample_count > 1 { 1.0 } else { 0.0 })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("wide-line-pipeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.wide_line_module,
                     entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState {
@@ -380,7 +421,10 @@ impl WebGpuPipelines {
                 fragment: Some(wgpu::FragmentState {
                     module: &self.wide_line_module,
                     entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     targets: &[Some(color_target(blend))],
                 }),
                 multiview_mask: None,
@@ -423,13 +467,17 @@ impl WebGpuPipelines {
                 bind_group_layouts: &[Some(&self.point_data_bgl), Some(&self.point_tex_bgl)],
                 immediate_size: 0,
             });
+            let flip_constants = [("FLIP_Y", if sample_count > 1 { 1.0 } else { 0.0 })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("point-sprite-pipeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.point_sprite_module,
                     entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState::default(),
@@ -473,6 +521,7 @@ impl WebGpuPipelines {
                     sample_count,
                     Some(wgpu::BlendState::ALPHA_BLENDING),
                     false,
+                    false,
                 )
             })
     }
@@ -497,6 +546,7 @@ impl WebGpuPipelines {
                 sample_count,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 true,
+                sample_count > 1,
             )
         })
     }
@@ -523,6 +573,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     true,
+                    false,
                 )
             })
     }
@@ -550,6 +601,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     has_depth_attachment,
+                    false,
                 )
             })
     }
@@ -812,9 +864,12 @@ fn build_surface_pipeline(
         _ => RenderCappingPass::None,
     };
     let is_wboit = key.blend_mode == SurfaceBlendMode::Wboit;
+    let samples = if is_wboit { 1 } else { key.sample_count };
+    let flip_y = samples > 1;
     let constants = [
         ("SHADING_MODE", f64::from(key.shading_mode)),
         ("USE_WBOIT", if is_wboit { 1.0 } else { 0.0 }),
+        ("FLIP_Y", if flip_y { 1.0 } else { 0.0 }),
     ];
     let wboit_targets = [
         Some(wgpu::ColorTargetState {
@@ -862,7 +917,6 @@ fn build_surface_pipeline(
         &single_target
     };
     let entry_point = if is_wboit { "fs_wboit" } else { "fs_main" };
-    let samples = if is_wboit { 1 } else { key.sample_count };
     let depth_stencil = if is_wboit {
         None
     } else {
@@ -886,7 +940,11 @@ fn build_surface_pipeline(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             cull_mode,
-            front_face: wgpu::FrontFace::Ccw,
+            front_face: if flip_y {
+                wgpu::FrontFace::Cw
+            } else {
+                wgpu::FrontFace::Ccw
+            },
             ..Default::default()
         },
         depth_stencil,
@@ -905,6 +963,7 @@ fn build_surface_pipeline(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_fullscreen_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -913,14 +972,20 @@ fn build_fullscreen_pipeline(
     sample_count: u32,
     blend: Option<wgpu::BlendState>,
     has_depth_attachment: bool,
+    flip_y: bool,
 ) -> wgpu::RenderPipeline {
+    let flip_constants = [("FLIP_Y", 1.0)];
+    let vertex_constants: &[(&str, f64)] = if flip_y { &flip_constants } else { &[] };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
             entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: vertex_constants,
+                ..Default::default()
+            },
             buffers: &[],
         },
         primitive: wgpu::PrimitiveState::default(),
