@@ -1,4 +1,5 @@
 //! `RenderDeviceBackend` implementation executing `RenderFrame` on WebGPU Core (#634, #635).
+use crate::clip_depth::webgpu_clip_matrix;
 use crate::compute_passes::WebGpuComputePasses;
 use crate::context::WebGpuContext;
 use crate::gpu_types::{
@@ -430,7 +431,8 @@ fn record_shadow_pass(
         return (false, identity_mat4());
     };
     targets.ensure_shadow_resolution(device, shadow_maps.resolution);
-    let light_mat = mat4_from_slice(first.light_matrix);
+    // The returned matrix also drives the surface shadow lookup, so both share WebGPU depth.
+    let light_mat = webgpu_clip_matrix(mat4_from_slice(first.light_matrix));
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("martensite-shadow-pass"),
         color_attachments: &[],
@@ -723,7 +725,7 @@ fn draw_points(
     pipelines: &mut WebGpuPipelines,
     pass: &mut wgpu::RenderPass<'_>,
 ) {
-    let m = mat4_from_slice(draw.clip_transform);
+    let m = webgpu_clip_matrix(mat4_from_slice(draw.clip_transform));
     let mut pts = Vec::with_capacity(draw.indices.len());
     for &idx in draw.indices.iter() {
         let Some(&v) = draw.vertices.get(idx as usize) else {

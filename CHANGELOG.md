@@ -17,6 +17,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed `martensite-webgpu` clipping every depth-tested draw (shaded solids, sketch lines, profiles) in the browser: clip positions keep the OpenGL depth range that the Vulkan backend accepts through `VK_EXT_depth_clip_control`, so WebGPU now remaps them to its 0..w range with the same window depth `(z + 1) / 2` (#647).
 - Fixed `install-macos.sh` stopping before the Rust toolchain when a Homebrew upgrade fails (such as `vulkan-tools`, whose source build needs full Xcode's `ibtool` on Intel Macs); the installed version is kept and the final verification still checks every tool.
 
 ## [0.16.1] - 2026-11-28

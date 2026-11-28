@@ -5,6 +5,8 @@
 //! GPU backends (Linux Vulkan/lavapipe, macOS Metal, Windows DX12/Vulkan), staying strictly
 //! within the WebGPU Core feature floor shared by Chromium, Firefox, and macOS Safari.
 
+/// OpenGL-depth clip matrices rewritten to the WebGPU depth range.
+pub(crate) mod clip_depth;
 /// Compute pipelines for HiZ/placement culling, OpenPBR ray/path tracing, stereo, and subviews.
 pub mod compute_passes;
 /// Initialized `wgpu` instance, adapter, device, queue, and validation-scope tracking.

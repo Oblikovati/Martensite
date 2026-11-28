@@ -346,7 +346,7 @@ pub fn pack_draw_state(
     shadow_matrix: [[f32; 4]; 4],
 ) -> (GpuDrawUniforms, GpuSceneLightsAndClips) {
     let mut u = GpuDrawUniforms {
-        clip_matrix: mat4_from_slice(draw.clip_transform),
+        clip_matrix: crate::clip_depth::webgpu_clip_matrix(mat4_from_slice(draw.clip_transform)),
         viewport_params: [extent[0] as f32, extent[1] as f32, 1.0, 1.0],
         ..Default::default()
     };
