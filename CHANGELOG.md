@@ -6,6 +6,21 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added WGSL lighting generation (`cargo xtask shaders [--check]`) that translates the Vulkan reference `lighting.frag` (Phong-family and OpenPBR v1.1 with `MARTENSITE_SURFACE_FAMILY`) through `naga` into `crates/martensite-webgpu/src/shaders/generated/lighting_{phong,pbr}.wgsl`, keeping one source of truth for lighting equations across Vulkan and WebGPU (#649, #650).
+- Added `RenderDeviceBackend::render_shadow_maps` and `GpuShadowMaps` in `martensite-render-core`, implemented by `WebGpuRenderer` to render and quantize shadow-map depth layers directly into a GPU-resident `R32Float` 2D array in one submission without CPU readback (enabling shadow maps on `wasm32` and removing host readback overhead on native) (#650).
+
+### Changed
+
+- Changed `martensite-webgpu` internal/public GPU layout types (`GpuDrawUniforms`, `GpuSceneLightsAndClips` → `GpuSurfaceClips`, removed `SHADOW_DEPTH_WGSL`, added `DEPTH_READBACK_WGSL` and `MSAA_FLIP_WGSL`) to bind the generated Vulkan reference lighting, cleared OpenPBR environment, and shadow-map array (#649, #650).
+
+### Fixed
+
+- Fixed `martensite-webgpu` drawing differently from the Vulkan reference across all 35 Vulkan parity cases (#649, #650): lit surfaces evaluate the generated Vulkan reference Phong, Gouraud, flat, and OpenPBR v1.1 modules with the cleared OpenPBR environment (`PbrEnvironment::cleared`); surface textures modulate before emission (Phong) and on base color/opacity (OpenPBR) with sRGB and `SurfaceSamplerPolicy` wrap/filter matching; lines draw as one-pixel device lines with window-axis stipple phase and `WideLineReplay` viewport shifts; draws apply ordered `PolygonOffsetState` depth bias; independent-depth layers reset depth mid-pass; `WebGpuDeferredFrame` reads back real 24-bit unorm depth for `CapturePlanes::ColorAndDepth`; and 4x MSAA emulates Vulkan's Y-mirrored sample positions via a Y-flipped render and bit-exact `Rgba8Unorm` flip pass.
+- Fixed `martensite-webgpu` converting and uploading every raster image (glyph atlas, marker sprite) again for each draw call, which cost about 115 ms per input event in the browser; each immutable image is now uploaded once and reused while its texels are shared (#648).
+- Fixed `martensite-webgpu` clipping every depth-tested draw (shaded solids, sketch lines, profiles) in the browser: clip positions keep the OpenGL depth range that the Vulkan backend accepts through `VK_EXT_depth_clip_control`, so WebGPU now remaps them to its 0..w range with the same window depth `(z + 1) / 2` (#647).
+
 ## [0.16.2] - 2026-11-28
 
 ### Added
@@ -17,9 +32,6 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Fixed `martensite-webgpu` drawing differently from the Vulkan reference: lit surfaces now read the reference lighting record (`RenderLighting::encode_into`) and evaluate its Phong, Gouraud and flat equations (#649); lines are one-pixel device lines and wider lines replay through shifted viewports (`WideLineReplay`); draws take the ordered polygon offset (`PolygonOffsetState`) as depth bias; and layers with independent depth (Topmost, OSD) clear depth before they draw. A new Vulkan-vs-WebGPU parity test renders 18 scenes on both backends and requires identical pixels (#650).
-- Fixed `martensite-webgpu` converting and uploading every raster image (glyph atlas, marker sprite) again for each draw call, which cost about 115 ms per input event in the browser; each immutable image is now uploaded once and reused while its texels are shared (#648).
-- Fixed `martensite-webgpu` clipping every depth-tested draw (shaded solids, sketch lines, profiles) in the browser: clip positions keep the OpenGL depth range that the Vulkan backend accepts through `VK_EXT_depth_clip_control`, so WebGPU now remaps them to its 0..w range with the same window depth `(z + 1) / 2` (#647).
 - Fixed `install-macos.sh` stopping before the Rust toolchain when a Homebrew upgrade fails (such as `vulkan-tools`, whose source build needs full Xcode's `ibtool` on Intel Macs); the installed version is kept and the final verification still checks every tool.
 
 ## [0.16.1] - 2026-11-28
