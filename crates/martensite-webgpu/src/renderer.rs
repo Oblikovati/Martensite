@@ -509,6 +509,11 @@ fn draw_surface(
         .or(surf_tex.as_ref())
         .unwrap_or(&pipelines.white_view);
 
+    let surf_sampler = draw
+        .surface_texture
+        .as_ref()
+        .map(|st| pipelines.surface_sampler(&st.sampler))
+        .unwrap_or(&pipelines.linear_sampler);
     let t_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("surface-t-bg"),
         layout: &pipelines.surface_tex_bgl,
@@ -519,7 +524,7 @@ fn draw_surface(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(&pipelines.linear_sampler),
+                resource: wgpu::BindingResource::Sampler(surf_sampler),
             },
         ],
     });

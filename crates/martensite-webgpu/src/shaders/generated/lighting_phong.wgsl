@@ -29,6 +29,7 @@ struct type_16 {
 
 const occPoissonDisk16_: array<vec2<f32>, 16> = array<vec2<f32>, 16>(vec2<f32>(-0.94201624f, -0.39906216f), vec2<f32>(0.9455861f, -0.76890725f), vec2<f32>(-0.0941841f, -0.9293887f), vec2<f32>(0.34495938f, 0.2938776f), vec2<f32>(-0.9158858f, 0.45771432f), vec2<f32>(-0.8154423f, -0.87912464f), vec2<f32>(-0.38277543f, 0.27676845f), vec2<f32>(0.974844f, 0.7564838f), vec2<f32>(0.44323325f, -0.97511554f), vec2<f32>(0.5374298f, -0.4737342f), vec2<f32>(-0.2649691f, -0.41893023f), vec2<f32>(0.79197514f, 0.19090188f), vec2<f32>(-0.2418884f, 0.99706507f), vec2<f32>(-0.81409955f, 0.9143759f), vec2<f32>(0.19984126f, 0.78641367f), vec2<f32>(0.14383161f, -0.1410079f));
 
+var<private> martensiteSurfaceTexel: vec4<f32>;
 @group(0) @binding(2) 
 var<storage> lighting: SurfaceLighting;
 @group(3) @binding(2) 
@@ -46,6 +47,11 @@ var<private> frontColor: vec4<f32>;
 var<private> backColor: vec4<f32>;
 var<private> fragmentColor: vec4<f32>;
 var<private> gl_FrontFacing: bool;
+
+fn surfaceTexel() -> vec4<f32> {
+    let _e1 = martensiteSurfaceTexel;
+    return _e1;
+}
 
 fn glslNormalize(theVec: vec3<f32>) -> vec3<f32> {
     var theVec_1: vec3<f32>;
@@ -486,14 +492,17 @@ fn computeLighting(normal: vec3<f32>, view: vec3<f32>, world: vec4<f32>, front: 
         result = (_e230 * _e231);
     }
     let _e233 = result;
-    let _e235 = face;
-    let _e240 = lighting.materials[(_e235 + 1u)];
-    let _e242 = (_e233.xyz + _e240.xyz);
-    result.x = _e242.x;
-    result.y = _e242.y;
-    result.z = _e242.z;
-    let _e249 = result;
-    return _e249;
+    let _e234 = surfaceTexel();
+    result = (_e233 * _e234);
+    let _e236 = result;
+    let _e238 = face;
+    let _e243 = lighting.materials[(_e238 + 1u)];
+    let _e245 = (_e236.xyz + _e243.xyz);
+    result.x = _e245.x;
+    result.y = _e245.y;
+    result.z = _e245.z;
+    let _e252 = result;
+    return _e252;
 }
 
 fn martensiteNormalize(vector: vec3<f32>) -> vec3<f32> {
@@ -526,12 +535,13 @@ fn martensiteShadowPosition(id: u32, world_2: vec4<f32>) -> vec4<f32> {
     return _e17;
 }
 
-fn martensiteLitColor(normal_2: vec3<f32>, view_2: vec3<f32>, world_4: vec4<f32>, front_2: bool, color: vec4<f32>, shadow0_: vec4<f32>, shadow1_: vec4<f32>, shadow2_: vec4<f32>, shadow3_: vec4<f32>) -> vec4<f32> {
+fn martensiteLitColor(normal_2: vec3<f32>, view_2: vec3<f32>, world_4: vec4<f32>, front_2: bool, color: vec4<f32>, texel: vec4<f32>, shadow0_: vec4<f32>, shadow1_: vec4<f32>, shadow2_: vec4<f32>, shadow3_: vec4<f32>) -> vec4<f32> {
     var normal_3: vec3<f32>;
     var view_3: vec3<f32>;
     var world_5: vec4<f32>;
     var front_3: bool;
     var color_1: vec4<f32>;
+    var texel_1: vec4<f32>;
     var shadow0_1: vec4<f32>;
     var shadow1_1: vec4<f32>;
     var shadow2_1: vec4<f32>;
@@ -542,25 +552,28 @@ fn martensiteLitColor(normal_2: vec3<f32>, view_2: vec3<f32>, world_4: vec4<f32>
     world_5 = world_4;
     front_3 = front_2;
     color_1 = color;
+    texel_1 = texel;
     shadow0_1 = shadow0_;
     shadow1_1 = shadow1_;
     shadow2_1 = shadow2_;
     shadow3_1 = shadow3_;
-    let _e21 = shadow0_1;
-    PosLightSpace[0i] = _e21;
-    let _e24 = shadow1_1;
-    PosLightSpace[1i] = _e24;
-    let _e27 = shadow2_1;
-    PosLightSpace[2i] = _e27;
-    let _e30 = shadow3_1;
-    PosLightSpace[3i] = _e30;
-    let _e31 = normal_3;
-    let _e32 = view_3;
-    let _e33 = world_5;
-    let _e34 = front_3;
-    let _e35 = color_1;
-    let _e36 = computeLighting(_e31, _e32, _e33, _e34, _e35);
-    return _e36;
+    let _e22 = texel_1;
+    martensiteSurfaceTexel = _e22;
+    let _e25 = shadow0_1;
+    PosLightSpace[0i] = _e25;
+    let _e28 = shadow1_1;
+    PosLightSpace[1i] = _e28;
+    let _e31 = shadow2_1;
+    PosLightSpace[2i] = _e31;
+    let _e34 = shadow3_1;
+    PosLightSpace[3i] = _e34;
+    let _e35 = normal_3;
+    let _e36 = view_3;
+    let _e37 = world_5;
+    let _e38 = front_3;
+    let _e39 = color_1;
+    let _e40 = computeLighting(_e35, _e36, _e37, _e38, _e39);
+    return _e40;
 }
 
 fn main() {
@@ -575,12 +588,12 @@ fn main() {
     let _e13 = worldPosition;
     let _e14 = gl_FrontFacing;
     let _e15 = vertexColor_2;
-    let _e16 = shadow_1;
-    let _e17 = shadow_1;
     let _e18 = shadow_1;
     let _e19 = shadow_1;
-    let _e20 = martensiteLitColor(_e11, _e12, _e13, _e14, _e15, _e16, _e17, _e18, _e19);
-    fragmentColor = _e20;
+    let _e20 = shadow_1;
+    let _e21 = shadow_1;
+    let _e22 = martensiteLitColor(_e11, _e12, _e13, _e14, _e15, vec4(1f), _e18, _e19, _e20, _e21);
+    fragmentColor = _e22;
     return;
 }
 

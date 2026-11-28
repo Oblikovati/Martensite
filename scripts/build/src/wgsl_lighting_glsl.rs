@@ -31,12 +31,26 @@ pub(super) fn prepare_glsl(preprocessed: &str) -> BuildResult<String> {
         .filter(|line| !line.starts_with("#extension") && !line.starts_with("#line"))
         .map(|line| format!("{line}\n"))
         .collect();
+    let source = declare_surface_texel(&source);
     let source = split_combined_samplers(&source);
     let source = inline_thin_film_lut(&source);
     let source = bound_runtime_arrays(&source)?;
     let source = explicit_level_zero(&source);
     let source = writable_shadow_positions(&source)?;
     replace_main(&source)
+}
+
+/// Declare `surfaceTexel()` backed by a module global that `martensiteLitColor` sets from the
+/// surface shader's sampled texel (matching `surface.frag`'s pre-emission Phong and OpenPBR order).
+fn declare_surface_texel(source: &str) -> String {
+    const DECL: &str =
+        "vec4 martensiteSurfaceTexel;\nvec4 surfaceTexel() { return martensiteSurfaceTexel; }\n";
+    if let Some(at) = source.find('\n')
+        && source[..at].starts_with("#version")
+    {
+        return format!("{}\n{DECL}{}", &source[..at], &source[at + 1..]);
+    }
+    format!("{DECL}{source}")
 }
 
 /// `uniform sampler2D x;` becomes a texture `x_t` and a sampler `x_s` (binding + 100), and
@@ -197,13 +211,14 @@ const WRAPPER: &str = "vec3 martensiteNormalize(vec3 vector) {\n    return glslN
 vec4 martensiteShadowPosition(uint id, vec4 world) {\n\
     return float(id) < occShadowMaps.sizeBias.z ? lightSpacePosition(id, world) : vec4(0.0);\n}\n\
 vec4 martensiteLitColor(vec3 normal, vec3 view, vec4 world, bool front,\n\
-    vec4 color, vec4 shadow0, vec4 shadow1, vec4 shadow2, vec4 shadow3) {\n\
+    vec4 color, vec4 texel, vec4 shadow0, vec4 shadow1, vec4 shadow2, vec4 shadow3) {\n\
+    martensiteSurfaceTexel = texel;\n\
     PosLightSpace[0] = shadow0;\n    PosLightSpace[1] = shadow1;\n\
     PosLightSpace[2] = shadow2;\n    PosLightSpace[3] = shadow3;\n\
     return computeLighting(normal, view, world, front, color);\n}\n\
 void main() {\n    vec4 shadow = martensiteShadowPosition(0u, worldPosition);\n\
     fragmentColor = martensiteLitColor(martensiteNormalize(worldNormal), viewDirection,\n\
-        worldPosition, gl_FrontFacing, vertexColor, shadow, shadow, shadow, shadow);\n}\n";
+        worldPosition, gl_FrontFacing, vertexColor, vec4(1.0), shadow, shadow, shadow, shadow);\n}\n";
 
 fn missing(what: &str) -> BuildError {
     BuildError::LintFailed(format!(

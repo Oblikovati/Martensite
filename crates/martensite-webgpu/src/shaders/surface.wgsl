@@ -85,15 +85,17 @@ fn reference_vertex(input: VsIn, out: ptr<function, VsOut>) {
     (*out).shadow3 = martensiteShadowPosition(3u, world);
     if lighting.settings.x == 1u {
         let none = vec4<f32>(0.0);
-        (*out).front_color = martensiteLitColor(normal, view, world, true, input.color, none, none, none, none);
-        (*out).back_color = martensiteLitColor(normal, view, world, false, input.color, none, none, none, none);
+        let one = vec4<f32>(1.0);
+        (*out).front_color = martensiteLitColor(normal, view, world, true, input.color, one, none, none, none, none);
+        (*out).back_color = martensiteLitColor(normal, view, world, false, input.color, one, none, none, none, none);
     }
 }
 
-// lit_fragment.glsl: Gouraud colors, the flat facet normal, or the interpolated Phong normal.
-fn reference_fragment(in: VsOut, front: bool, facet: vec3<f32>) -> vec4<f32> {
+// lit_fragment.glsl + surface.frag: Gouraud modulates after vertex lighting; Phong and OpenPBR
+// modulate inside martensiteLitColor before adding emission.
+fn reference_fragment(in: VsOut, front: bool, facet: vec3<f32>, texel: vec4<f32>) -> vec4<f32> {
     if lighting.settings.x == 1u {
-        return select(in.back_color, in.front_color, front);
+        return select(in.back_color, in.front_color, front) * texel;
     }
     var normal = martensiteNormalize(in.world_normal);
     if lighting.settings.x == 0u {
@@ -101,7 +103,7 @@ fn reference_fragment(in: VsOut, front: bool, facet: vec3<f32>) -> vec4<f32> {
         normal = martensiteNormalize(select(-facet, facet, front));
     }
     return martensiteLitColor(normal, martensiteNormalize(in.view_dir), in.world_pos, front, in.color,
-        in.shadow0, in.shadow1, in.shadow2, in.shadow3);
+        texel, in.shadow0, in.shadow1, in.shadow2, in.shadow3);
 }
 
 fn chain_id_at(idx: u32) -> u32 {
@@ -157,12 +159,10 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
         discard;
     }
     let flags = draw_u.mode_clip_flags.z;
-    var color = in.color;
+    let surf_texel = select(vec4<f32>(1.0), texel, (flags & 1u) != 0u);
+    var color = in.color * surf_texel;
     if SHADING_MODE != 0u {
-        color = reference_fragment(in, front_facing, facet);
-    }
-    if (flags & 1u) != 0u {
-        color = color * texel;
+        color = reference_fragment(in, front_facing, facet, surf_texel);
     }
     if (flags & 4u) != 0u && color.a < draw_u.edge_alpha.y {
         discard;

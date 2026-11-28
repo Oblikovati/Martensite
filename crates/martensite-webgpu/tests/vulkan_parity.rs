@@ -14,8 +14,9 @@ use martensite_tkservice::aspect::{
     AspectGradientFillMethod, AspectNeutralWindow, AspectTypeOfLine, AspectWindowMembers as _,
 };
 use martensite_tkservice::graphic3d::{
-    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dCLightSource, Graphic3dClipPlane,
-    Graphic3dGraphicDriver, Graphic3dTypeOfLightSource, Graphic3dTypeOfShadingModel,
+    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dAspectsMembers as _, Graphic3dAspectsRenderMembers as _,
+    Graphic3dBufferType, Graphic3dCLightSource, Graphic3dClipPlane, Graphic3dGraphicDriver,
+    Graphic3dTexture2D, Graphic3dTypeOfLightSource, Graphic3dTypeOfShadingModel,
 };
 use martensite_tkservice::image::{ImageFormat, ImagePixMap};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape as _;
@@ -76,6 +77,8 @@ enum Decoration {
     Msaa,
     /// A vertical two-color background gradient.
     Gradient,
+    /// A checkerboard 2D surface texture with emissive color (verifies pre-emission texture order).
+    Textured,
 }
 
 /// Pixels that differ by more than `CHANNEL_TOLERANCE` and the largest channel difference.
@@ -147,9 +150,41 @@ fn decorated_shape(case: ParityCase) -> Handle<dyn AisInteractiveObject> {
         Decoration::Vertices => object
             .attributes()
             .set_vertex_draw_mode(Prs3dVertexDrawMode::All),
+        Decoration::Textured => {
+            let drawer = object.attributes();
+            drawer
+                .setup_own_shading_aspect(&Handle::default())
+                .expect("shading aspect");
+            let aspect = drawer.shading_aspect().aspect();
+            let mut material = aspect.front_material();
+            material.set_emissive_color(Color::named(NamedColor::BLUE));
+            aspect.set_front_material(material);
+            aspect.set_texture_map_on(true);
+            aspect.set_texture_map(checker_texture().cast());
+        }
         _ => {}
     }
     shape
+}
+
+/// A 4x4 sRGB checkerboard texture so lit surfaces exercise sampling and pre-emission modulation.
+fn checker_texture() -> Handle<Graphic3dTexture2D> {
+    let mut rgba = Vec::with_capacity(4 * 4 * 4);
+    for y in 0..4 {
+        for x in 0..4 {
+            let dark = (x + y) % 2 == 0;
+            let px = if dark {
+                [40u8, 40, 40, 255]
+            } else {
+                [235u8, 190, 90, 255]
+            };
+            rgba.extend_from_slice(&px);
+        }
+    }
+    let image = Handle::new(ImagePixMap::default());
+    assert!(image.init_wrapper(ImageFormat::Rgba, Some(rgba), 4, 4, 16));
+    image.set_top_down(true);
+    Handle::new(Graphic3dTexture2D::from_pix_map(image.cast()))
 }
 
 /// A shaded slab below the unit sphere that receives its shadow.
@@ -424,6 +459,14 @@ fn cases() -> Vec<ParityCase> {
         ),
         case("sphere-iso-msaa", Solid::Sphere, 1, Model::Phong, D::Msaa),
         case("box-iso-gradient", Solid::Box, 1, Model::Phong, D::Gradient),
+        case("box-iso-textured", Solid::Box, 1, Model::Phong, D::Textured),
+        case(
+            "box-iso-textured-pbr",
+            Solid::Box,
+            1,
+            Model::Pbr,
+            D::Textured,
+        ),
     ]);
     cases
 }

@@ -5,9 +5,12 @@ use crate::lighting_bindings::LightingBindings;
 use crate::raster_image_cache::RasterImageCache;
 use crate::shaders;
 use crate::targets::{OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT};
-use martensite_render_core::surface_texture::{SurfaceImageEncoding, SurfaceTextureImage};
+use martensite_render_core::surface_texture::{
+    SurfaceImageEncoding, SurfaceSamplerPolicy, SurfaceTextureImage,
+};
 use martensite_render_core::user_program::{UserProgramKey, WgslUserProgram};
 use martensite_render_core::{RasterImage, RenderCappingPass, RenderError};
+use martensite_tkservice::graphic3d::Graphic3dTypeOfTextureFilter;
 use std::collections::BTreeMap;
 
 /// Surface blend destination selector.
@@ -75,6 +78,8 @@ pub(crate) struct WebGpuPipelines {
 
     pub linear_sampler: wgpu::Sampler,
     pub nearest_sampler: wgpu::Sampler,
+    linear_repeat_sampler: wgpu::Sampler,
+    nearest_repeat_sampler: wgpu::Sampler,
     pub white_view: wgpu::TextureView,
 
     surface_pipelines: BTreeMap<SurfacePipelineKey, wgpu::RenderPipeline>,
@@ -209,6 +214,23 @@ impl WebGpuPipelines {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+        let linear_repeat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("martensite-linear-repeat-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let nearest_repeat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("martensite-nearest-repeat-sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
         let white_view = upload_rgba8_texture(
             device,
             queue,
@@ -242,6 +264,8 @@ impl WebGpuPipelines {
             stereo_subview_bgl,
             linear_sampler,
             nearest_sampler,
+            linear_repeat_sampler,
+            nearest_repeat_sampler,
             white_view,
             surface_pipelines: BTreeMap::new(),
             background_pipelines: BTreeMap::new(),
@@ -580,6 +604,17 @@ impl WebGpuPipelines {
         Ok(&self.user_wgsl_pipelines[&cache_key])
     }
 
+    /// Select a cached surface sampler matching `policy` (`repeat` and `filter`).
+    pub fn surface_sampler(&self, policy: &SurfaceSamplerPolicy) -> &wgpu::Sampler {
+        let nearest = matches!(policy.filter, Graphic3dTypeOfTextureFilter::Nearest);
+        match (policy.repeat, nearest) {
+            (false, false) => &self.linear_sampler,
+            (false, true) => &self.nearest_sampler,
+            (true, false) => &self.linear_repeat_sampler,
+            (true, true) => &self.nearest_repeat_sampler,
+        }
+    }
+
     /// Upload or reuse a cached `SurfaceTextureImage` as an RGBA8 texture view.
     pub fn upload_surface_texture(
         &mut self,
@@ -594,7 +629,18 @@ impl WebGpuPipelines {
         };
         if !self.texture_cache.contains_key(&key) {
             let rgba = convert_surface_image_to_rgba8(image);
-            let view = upload_rgba8_texture(device, queue, "surface-texture", image.extent, &rgba);
+            let format = match image.encoding {
+                SurfaceImageEncoding::Srgb8 => wgpu::TextureFormat::Rgba8UnormSrgb,
+                _ => wgpu::TextureFormat::Rgba8Unorm,
+            };
+            let view = upload_rgba8_texture_format(
+                device,
+                queue,
+                "surface-texture",
+                image.extent,
+                format,
+                &rgba,
+            );
             self.texture_cache.insert(key.clone(), view);
         }
         self.texture_cache[&key].clone()
@@ -634,6 +680,24 @@ pub(crate) fn upload_rgba8_texture(
     extent: [u32; 2],
     rgba: &[u8],
 ) -> wgpu::TextureView {
+    upload_rgba8_texture_format(
+        device,
+        queue,
+        label,
+        extent,
+        wgpu::TextureFormat::Rgba8Unorm,
+        rgba,
+    )
+}
+
+fn upload_rgba8_texture_format(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    extent: [u32; 2],
+    format: wgpu::TextureFormat,
+    rgba: &[u8],
+) -> wgpu::TextureView {
     let w = extent[0].max(1);
     let h = extent[1].max(1);
     let expected = (w as usize) * (h as usize) * 4;
@@ -657,7 +721,7 @@ pub(crate) fn upload_rgba8_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });

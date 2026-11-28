@@ -20,11 +20,18 @@ struct WgslLightingJob {
 const JOBS: &[WgslLightingJob] = &[
     WgslLightingJob {
         output: "lighting_phong.wgsl",
-        defines: &["MARTENSITE_TOP_LEFT_LOGICAL_COORDINATES"],
+        defines: &[
+            "MARTENSITE_SURFACE_FAMILY",
+            "MARTENSITE_TOP_LEFT_LOGICAL_COORDINATES",
+        ],
     },
     WgslLightingJob {
         output: "lighting_pbr.wgsl",
-        defines: &["MARTENSITE_PBR", "MARTENSITE_TOP_LEFT_LOGICAL_COORDINATES"],
+        defines: &[
+            "MARTENSITE_PBR",
+            "MARTENSITE_SURFACE_FAMILY",
+            "MARTENSITE_TOP_LEFT_LOGICAL_COORDINATES",
+        ],
     },
 ];
 
