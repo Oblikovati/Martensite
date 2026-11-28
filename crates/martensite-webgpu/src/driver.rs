@@ -5,9 +5,9 @@ use crate::renderer::WebGpuRenderer;
 use crate::targets::WebGpuDeferredFrame;
 use martensite_render_core::redraw_capture::AsyncReadbackState;
 use martensite_render_core::{
-    FrameCapture, Graphic3dRenderDriver, Graphic3dRenderView, RenderBehaviorConfiguration,
-    RenderCoordinateConvention, RenderError, RenderLineClippingBehavior, RenderLineWidthPolicy,
-    RenderPipelinePolicies,
+    CapturePlanes, FrameCapture, Graphic3dRenderDriver, Graphic3dRenderView,
+    RenderBehaviorConfiguration, RenderCoordinateConvention, RenderError,
+    RenderLineClippingBehavior, RenderLineWidthPolicy, RenderPipelinePolicies,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use martensite_render_core::{RenderDeviceBackend, RenderDeviceOptions, RenderRasterPolicy};
@@ -208,10 +208,13 @@ impl WebGpuRenderViewExt for Graphic3dRenderView {
                 published.complete_async_readback(Err(err.clone()));
                 return Err(err);
             };
-            deferred.begin_map_async(webgpu.context())
+            deferred.begin_map_async(webgpu.context(), CapturePlanes::ColorAndDepth)
         };
         let read_result = match map_future {
-            Ok(future) => deferred.finish_map_capture(future.await),
+            Ok(pending) => {
+                let (color_res, depth_res) = pending.wait().await;
+                deferred.finish_map_capture(color_res, depth_res)
+            }
             Err(err) => Err(err),
         };
         match read_result {

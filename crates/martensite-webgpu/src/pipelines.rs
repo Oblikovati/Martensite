@@ -1,12 +1,10 @@
 //! Lazy WebGPU Core pipeline caches, bind-group layouts, and texture uploads (#634, #635).
+use crate::depth_readback::DepthReadbackPipelines;
 use crate::gpu_types::GpuSurfaceVertex;
 use crate::lighting_bindings::LightingBindings;
 use crate::raster_image_cache::RasterImageCache;
 use crate::shaders;
-use crate::targets::{
-    OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT,
-    SHADOW_DEPTH_FORMAT,
-};
+use crate::targets::{OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT};
 use martensite_render_core::surface_texture::{SurfaceImageEncoding, SurfaceTextureImage};
 use martensite_render_core::user_program::{UserProgramKey, WgslUserProgram};
 use martensite_render_core::{RasterImage, RenderCappingPass, RenderError};
@@ -71,14 +69,12 @@ pub(crate) struct WebGpuPipelines {
     pub point_data_bgl: wgpu::BindGroupLayout,
     pub point_tex_bgl: wgpu::BindGroupLayout,
     pub oit_composite_bgl: wgpu::BindGroupLayout,
-    pub shadow_bgl: wgpu::BindGroupLayout,
     pub grid_bgl: wgpu::BindGroupLayout,
     pub raytrace_display_bgl: wgpu::BindGroupLayout,
     pub stereo_subview_bgl: wgpu::BindGroupLayout,
 
     pub linear_sampler: wgpu::Sampler,
     pub nearest_sampler: wgpu::Sampler,
-    pub shadow_sampler: wgpu::Sampler,
     pub white_view: wgpu::TextureView,
 
     surface_pipelines: BTreeMap<SurfacePipelineKey, wgpu::RenderPipeline>,
@@ -86,7 +82,6 @@ pub(crate) struct WebGpuPipelines {
     wide_line_pipelines: BTreeMap<AuxKey, wgpu::RenderPipeline>,
     point_pipelines: BTreeMap<AuxKey, wgpu::RenderPipeline>,
     oit_composite_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
-    shadow_pipeline: wgpu::RenderPipeline,
     grid_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     raytrace_display_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     stereo_subview_pipelines: BTreeMap<(u32, bool), wgpu::RenderPipeline>,
@@ -96,6 +91,8 @@ pub(crate) struct WebGpuPipelines {
     raster_images: RasterImageCache<wgpu::TextureView>,
     /// Groups 2 and 3 of the generated reference lighting.
     pub lighting: LightingBindings,
+    /// Single- and multi-sampled depth readback passes (#650).
+    pub depth_readback: DepthReadbackPipelines,
 }
 
 impl WebGpuPipelines {
@@ -119,7 +116,6 @@ impl WebGpuPipelines {
         let wide_line_module = mk_shader("wide_line.wgsl", shaders::WIDE_LINE_WGSL);
         let point_sprite_module = mk_shader("point_sprite.wgsl", shaders::POINT_SPRITE_WGSL);
         let oit_composite_module = mk_shader("oit_composite.wgsl", shaders::OIT_COMPOSITE_WGSL);
-        let shadow_depth_module = mk_shader("shadow_depth.wgsl", shaders::SHADOW_DEPTH_WGSL);
         let grid_module = mk_shader("grid.wgsl", shaders::GRID_WGSL);
         let raytrace_display_module =
             mk_shader("raytrace_display.wgsl", shaders::RAYTRACE_DISPLAY_WGSL);
@@ -140,8 +136,6 @@ impl WebGpuPipelines {
             entries: &[
                 tex2d_entry(0, wgpu::ShaderStages::FRAGMENT),
                 sampler_entry(1, wgpu::ShaderStages::FRAGMENT),
-                depth_tex_entry(2, wgpu::ShaderStages::FRAGMENT),
-                cmp_sampler_entry(3, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         let background_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -180,10 +174,6 @@ impl WebGpuPipelines {
                 nonfilter_tex2d_entry(1, wgpu::ShaderStages::FRAGMENT),
             ],
         });
-        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow-bgl"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
-        });
         let grid_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grid-bgl"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
@@ -219,13 +209,6 @@ impl WebGpuPipelines {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("martensite-shadow-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
         let white_view = upload_rgba8_texture(
             device,
             queue,
@@ -234,12 +217,11 @@ impl WebGpuPipelines {
             &[255, 255, 255, 255],
         );
 
-        let shadow_pipeline = build_shadow_pipeline(device, &shadow_bgl, &shadow_depth_module);
-
         Self {
             surface_phong_module,
             surface_pbr_module,
             lighting: LightingBindings::new(device, queue),
+            depth_readback: DepthReadbackPipelines::new(device),
             background_module,
             wide_line_module,
             point_sprite_module,
@@ -255,20 +237,17 @@ impl WebGpuPipelines {
             point_data_bgl,
             point_tex_bgl,
             oit_composite_bgl,
-            shadow_bgl,
             grid_bgl,
             raytrace_display_bgl,
             stereo_subview_bgl,
             linear_sampler,
             nearest_sampler,
-            shadow_sampler,
             white_view,
             surface_pipelines: BTreeMap::new(),
             background_pipelines: BTreeMap::new(),
             wide_line_pipelines: BTreeMap::new(),
             point_pipelines: BTreeMap::new(),
             oit_composite_pipelines: BTreeMap::new(),
-            shadow_pipeline,
             grid_pipelines: BTreeMap::new(),
             raytrace_display_pipelines: BTreeMap::new(),
             stereo_subview_pipelines: BTreeMap::new(),
@@ -277,11 +256,6 @@ impl WebGpuPipelines {
             texture_cache: BTreeMap::new(),
             raster_images: RasterImageCache::default(),
         }
-    }
-
-    /// Return the depth-only shadow-map render pipeline.
-    pub fn shadow_pipeline(&self) -> &wgpu::RenderPipeline {
-        &self.shadow_pipeline
     }
 
     /// Get or lazily compile a `surface.wgsl` pipeline specialized for `key`.
@@ -867,52 +841,6 @@ fn build_surface_pipeline(
     })
 }
 
-fn build_shadow_pipeline(
-    device: &wgpu::Device,
-    bgl: &wgpu::BindGroupLayout,
-    module: &wgpu::ShaderModule,
-) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("shadow-layout"),
-        bind_group_layouts: &[Some(bgl)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("shadow-depth-pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<GpuSurfaceVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &[wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x4,
-                    offset: 0,
-                    shader_location: 0,
-                }],
-            })],
-        },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: SHADOW_DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState {
-                constant: 2,
-                slope_scale: 1.5,
-                clamp: 0.0,
-            },
-        }),
-        multisample: multisample_state(1),
-        fragment: None,
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
 fn build_fullscreen_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -1138,33 +1066,11 @@ fn nonfilter_tex2d_entry(
     }
 }
 
-fn depth_tex_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Depth,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
-}
-
 fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-        count: None,
-    }
-}
-
-fn cmp_sampler_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
         count: None,
     }
 }

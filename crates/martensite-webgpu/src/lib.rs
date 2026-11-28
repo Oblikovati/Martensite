@@ -11,6 +11,8 @@ pub(crate) mod clip_depth;
 pub mod compute_passes;
 /// Initialized `wgpu` instance, adapter, device, queue, and validation-scope tracking.
 pub mod context;
+/// Depth plane readback pass for `FrameCapture::depth` (#650).
+pub(crate) mod depth_readback;
 /// Public driver constructors (`WebGpuRenderDriver`, `WebGpuDriverFactory`) and `capture_async`.
 pub mod driver;
 /// GPU uniform, vertex, lighting, material, and raytrace buffer packing.
@@ -33,6 +35,8 @@ pub mod realm;
 pub mod renderer;
 /// Modular WGSL shader sources (< 150 KB total) compiled with `override` specialization.
 pub mod shaders;
+/// The frame's shadow maps as the reference uploads them (bind group 3 of the lit surfaces).
+pub(crate) mod shadow_maps;
 /// `RenderWindowPresenter` implementation for `WasmWindow` (`OffscreenCanvas` / `HtmlCanvasElement`).
 pub mod surface;
 /// Offscreen render targets, MSAA, WBOIT, shadow maps, and async/blocking host readback.

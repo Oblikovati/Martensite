@@ -2,9 +2,10 @@
 use crate::clip_depth::webgpu_clip_matrix;
 use crate::compute_passes::WebGpuComputePasses;
 use crate::context::WebGpuContext;
+use crate::depth_readback::DepthPlaneSource;
 use crate::gpu_types::{
     GpuBackgroundUniforms, GpuGridUniforms, GpuLineSegment, GpuLineUniforms, GpuPointInstance,
-    GpuPointUniforms, GpuStereoSubviewUniforms, identity_mat4, mat4_from_slice, pack_draw_state,
+    GpuPointUniforms, GpuStereoSubviewUniforms, mat4_from_slice, pack_draw_state,
     pack_surface_vertices,
 };
 use crate::options::{WebGpuOptions, validate_webgpu_policies};
@@ -178,9 +179,14 @@ impl WebGpuRenderer {
                 label: Some("martensite-frame-encoder"),
             });
 
-        // 1. Optional shadow-map depth pass
-        let (has_shadow, shadow_matrix) =
-            record_shadow_pass(frame, &dev.device, targets, pipelines, &mut encoder);
+        // 1. The frame's shadow maps, rendered by render-core and uploaded as the reference does.
+        let lighting = &mut pipelines.lighting;
+        let shadows = lighting.shadow_maps.group(
+            &dev.device,
+            &dev.queue,
+            &lighting.shadow_layout,
+            frame.shadow_maps.as_ref(),
+        )?;
 
         // 2. Optional compute placement culling for instanced batches
         for draw in &frame.draws {
@@ -207,8 +213,7 @@ impl WebGpuRenderer {
             frame,
             extent,
             sample_count,
-            has_shadow,
-            shadow_matrix,
+            &shadows,
             rt_slot,
             &dev.device,
             &dev.queue,
@@ -222,10 +227,8 @@ impl WebGpuRenderer {
         if !wboit_draws.is_empty() {
             record_wboit_passes(
                 &wboit_draws,
-                extent,
                 sample_count,
-                has_shadow,
-                shadow_matrix,
+                &shadows,
                 &dev.device,
                 &dev.queue,
                 targets,
@@ -258,8 +261,17 @@ impl WebGpuRenderer {
         let _ = present_to;
 
         // 8. Stage host readback copy
-        let deferred =
-            WebGpuDeferredFrame::stage_copy(&dev.device, &mut encoder, &targets.color_tex, extent);
+        let depth_source = DepthPlaneSource {
+            texture: targets.depth_tex.clone(),
+            pipelines: pipelines.depth_readback.clone(),
+        };
+        let deferred = WebGpuDeferredFrame::stage_copy(
+            &dev.device,
+            &mut encoder,
+            &targets.color_tex,
+            Some(depth_source),
+            extent,
+        );
         dev.queue.submit(std::iter::once(encoder.finish()));
 
         #[cfg(target_arch = "wasm32")]
@@ -276,8 +288,7 @@ fn record_main_pass<'a>(
     frame: &'a RenderFrame,
     extent: [u32; 2],
     sample_count: u32,
-    has_shadow: bool,
-    shadow_matrix: [[f32; 4]; 4],
+    shadows: &wgpu::BindGroup,
     rt_slot: Option<usize>,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -407,17 +418,14 @@ fn record_main_pass<'a>(
                 PrimitiveTopology::Triangles => {
                     draw_surface(
                         draw,
-                        extent,
                         sample_count,
                         depth_test,
                         depth_write,
-                        has_shadow,
-                        shadow_matrix,
+                        shadows,
                         SurfaceBlendMode::Opaque,
                         depth_bias,
                         device,
                         queue,
-                        targets,
                         pipelines,
                         &mut pass,
                     )?;
@@ -433,93 +441,17 @@ fn record_main_pass<'a>(
     Ok(())
 }
 
-fn record_shadow_pass(
-    frame: &RenderFrame,
-    device: &wgpu::Device,
-    targets: &mut WebGpuTargets,
-    pipelines: &WebGpuPipelines,
-    encoder: &mut wgpu::CommandEncoder,
-) -> (bool, [[f32; 4]; 4]) {
-    let Some(ref shadow_maps) = frame.shadow_maps else {
-        return (false, identity_mat4());
-    };
-    let Some(first) = shadow_maps.maps.first() else {
-        return (false, identity_mat4());
-    };
-    targets.ensure_shadow_resolution(device, shadow_maps.resolution);
-    // The returned matrix also drives the surface shadow lookup, so both share WebGPU depth.
-    let light_mat = webgpu_clip_matrix(mat4_from_slice(first.light_matrix));
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("martensite-shadow-pass"),
-        color_attachments: &[],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &targets.shadow_view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Store,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(pipelines.shadow_pipeline());
-    for draw in &frame.draws {
-        if draw.topology() != PrimitiveTopology::Triangles || draw.indices.is_empty() {
-            continue;
-        }
-        let world = draw
-            .lighting
-            .as_ref()
-            .map_or_else(identity_mat4, |l| mat4_from_slice(l.world));
-        let light_mvp = mul_mat4(light_mat, world);
-        let u_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow-mvp"),
-            contents: bytes_of(&light_mvp),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow-bg"),
-            layout: &pipelines.shadow_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: u_buf.as_entire_binding(),
-            }],
-        });
-        let (verts, inds) = pack_surface_vertices(draw);
-        let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow-vb"),
-            contents: cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow-ib"),
-            contents: cast_slice(&inds),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        pass.set_bind_group(0, &bg, &[]);
-        pass.set_vertex_buffer(0, vb.slice(..));
-        pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..inds.len() as u32, 0, 0..1);
-    }
-    (true, light_mat)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_surface(
     draw: &PrimitiveDraw,
-    extent: [u32; 2],
     sample_count: u32,
     depth_test: bool,
     depth_write: bool,
-    has_shadow: bool,
-    shadow_matrix: [[f32; 4]; 4],
+    shadows: &wgpu::BindGroup,
     override_blend: SurfaceBlendMode,
     depth_bias: [f32; 2],
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    targets: &WebGpuTargets,
     pipelines: &mut WebGpuPipelines,
     pass: &mut wgpu::RenderPass<'_>,
 ) -> Result<(), RenderError> {
@@ -532,7 +464,7 @@ fn draw_surface(
         .as_ref()
         .map(|ts| pipelines.upload_raster_image(device, queue, &ts.image));
     let has_tex = owned_tex.is_some() || draw.surface_texture.is_some();
-    let (uniforms, scene) = pack_draw_state(draw, extent, has_tex, has_shadow, shadow_matrix);
+    let (uniforms, clips) = pack_draw_state(draw, has_tex);
 
     let u_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("surface-draw-u"),
@@ -540,8 +472,8 @@ fn draw_surface(
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let s_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("surface-scene-u"),
-        contents: bytes_of(&scene),
+        label: Some("surface-clips-u"),
+        contents: bytes_of(&clips),
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let l_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -589,14 +521,6 @@ fn draw_surface(
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(&pipelines.linear_sampler),
             },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(&targets.shadow_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::Sampler(&pipelines.shadow_sampler),
-            },
         ],
     });
 
@@ -640,7 +564,7 @@ fn draw_surface(
             RenderCappingPass::None => 0,
         };
         let key = SurfacePipelineKey {
-            shading_mode: uniforms.counts_flags[0],
+            shading_mode: uniforms.mode_clip_flags[0],
             blend_mode,
             cull_mode,
             sample_count,
@@ -659,7 +583,7 @@ fn draw_surface(
     pass.set_bind_group(0, &u_bg, &[]);
     pass.set_bind_group(1, &t_bg, &[]);
     pass.set_bind_group(2, &pipelines.lighting.cleared_env, &[]);
-    pass.set_bind_group(3, &pipelines.lighting.no_shadows, &[]);
+    pass.set_bind_group(3, shadows, &[]);
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
     pass.draw_indexed(0..inds.len() as u32, 0, 0..1);
@@ -1048,10 +972,8 @@ fn draw_stereo_pair(
 #[allow(clippy::too_many_arguments)]
 fn record_wboit_passes(
     wboit_draws: &[&PrimitiveDraw],
-    extent: [u32; 2],
     sample_count: u32,
-    has_shadow: bool,
-    shadow_matrix: [[f32; 4]; 4],
+    shadows: &wgpu::BindGroup,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     targets: &WebGpuTargets,
@@ -1089,18 +1011,15 @@ fn record_wboit_passes(
         for draw in wboit_draws {
             let _ = draw_surface(
                 draw,
-                extent,
                 1,
                 false,
                 false,
-                has_shadow,
-                shadow_matrix,
+                shadows,
                 SurfaceBlendMode::Wboit,
                 // The accumulation pass has no depth attachment, so no depth bias applies.
                 [0.0, 0.0],
                 device,
                 queue,
-                targets,
                 pipelines,
                 &mut pass,
             );
@@ -1213,17 +1132,6 @@ fn record_subview_blits(
         pass.set_bind_group(0, &bg, &[]);
         pass.draw(0..3, 0..1);
     }
-}
-
-fn mul_mat4(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    let mut out = [[0.0_f32; 4]; 4];
-    for c in 0..4 {
-        for r in 0..4 {
-            out[c][r] =
-                a[0][r] * b[c][0] + a[1][r] * b[c][1] + a[2][r] * b[c][2] + a[3][r] * b[c][3];
-        }
-    }
-    out
 }
 
 fn mul_mat4_vec4(m: [[f32; 4]; 4], v: [f32; 4]) -> [f32; 4] {

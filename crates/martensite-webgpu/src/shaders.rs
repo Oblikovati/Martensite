@@ -1,7 +1,7 @@
 //! Modular WGSL shader library (< 150 KB total) using WebGPU Core only (#634, #635).
 
-/// Unified surface vertex + fragment shader (Unlit / Phong / OpenPBR v1.1, clipping, mesh edges,
-/// PCF shadows, and WBOIT dual-target output).
+/// Unified surface vertex + fragment shader (Unlit, or lit through a generated lighting module;
+/// clipping, mesh edges, and WBOIT dual-target output).
 pub const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
 
 /// Reference Phong-family lighting generated from martensite-vulkan/shaders/lighting.frag.
@@ -28,9 +28,6 @@ pub const POINT_SPRITE_WGSL: &str = include_str!("shaders/point_sprite.wgsl");
 /// Weighted Blended OIT fullscreen composite (`Rgba16Float` accum + `R16Float` revealage).
 pub const OIT_COMPOSITE_WGSL: &str = include_str!("shaders/oit_composite.wgsl");
 
-/// `Depth32Float` shadow-map depth-only pass.
-pub const SHADOW_DEPTH_WGSL: &str = include_str!("shaders/shadow_depth.wgsl");
-
 /// `RenderShaderGrid` procedural coordinate grid.
 pub const GRID_WGSL: &str = include_str!("shaders/grid.wgsl");
 
@@ -49,6 +46,9 @@ pub const STEREO_SUBVIEW_WGSL: &str = include_str!("shaders/stereo_subview.wgsl"
 /// Fullscreen depth reset that clears depth inside a render pass for an independent-depth layer.
 pub const DEPTH_RESET_WGSL: &str = include_str!("shaders/depth_reset.wgsl");
 
+/// Fullscreen depth readback pass quantizing depth attachments to 24-bit unorm `R32Float` (#650).
+pub const DEPTH_READBACK_WGSL: &str = include_str!("shaders/depth_readback.wgsl");
+
 /// Total uncompressed WGSL source size across all built-in shaders in bytes.
 pub fn total_wgsl_bytes() -> usize {
     SURFACE_WGSL.len()
@@ -56,13 +56,13 @@ pub fn total_wgsl_bytes() -> usize {
         + WIDE_LINE_WGSL.len()
         + POINT_SPRITE_WGSL.len()
         + OIT_COMPOSITE_WGSL.len()
-        + SHADOW_DEPTH_WGSL.len()
         + GRID_WGSL.len()
         + PLACEMENT_CULL_WGSL.len()
         + RAYTRACE_RENDER_WGSL.len()
         + RAYTRACE_DISPLAY_WGSL.len()
         + STEREO_SUBVIEW_WGSL.len()
         + DEPTH_RESET_WGSL.len()
+        + DEPTH_READBACK_WGSL.len()
         + LIGHTING_PHONG_WGSL.len()
         + LIGHTING_PBR_WGSL.len()
 }

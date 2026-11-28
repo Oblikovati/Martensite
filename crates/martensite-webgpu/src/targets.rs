@@ -1,9 +1,8 @@
-//! Offscreen render targets, MSAA, WBOIT, shadow maps, and async/blocking host readback (#634).
+//! Offscreen render targets, MSAA, WBOIT, and async/blocking host readback (#634).
 use crate::context::WebGpuContext;
+use crate::depth_readback::{DepthPlaneSource, unpack_depth_rows};
 use crate::realm::WebGpuRealm;
-#[cfg(not(target_arch = "wasm32"))]
-use martensite_render_core::CapturePlanes;
-use martensite_render_core::{FrameCapture, RenderDeferredFrame, RenderError};
+use martensite_render_core::{CapturePlanes, FrameCapture, RenderDeferredFrame, RenderError};
 use std::any::Any;
 use std::future::Future;
 use std::pin::Pin;
@@ -14,8 +13,6 @@ use std::task::{Context, Poll, Waker};
 pub const SCENE_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Standard depth-stencil format guaranteed in WebGPU Core.
 pub const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
-/// Standard shadow-map depth format guaranteed in WebGPU Core.
-pub const SHADOW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// WBOIT accumulation format guaranteed in WebGPU Core (`Rgba16Float`).
 pub const OIT_ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// WBOIT revealage format guaranteed in WebGPU Core (`R16Float`).
@@ -28,12 +25,10 @@ pub(crate) struct WebGpuTargets {
     pub color_tex: wgpu::Texture,
     pub color_view: wgpu::TextureView,
     pub msaa_color_view: Option<wgpu::TextureView>,
+    pub depth_tex: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
     pub oit_accum_view: wgpu::TextureView,
     pub oit_reveal_view: wgpu::TextureView,
-    pub shadow_resolution: u32,
-    pub shadow_tex: wgpu::Texture,
-    pub shadow_view: wgpu::TextureView,
     pub rt_accum_views: [wgpu::TextureView; 2],
 }
 
@@ -83,7 +78,7 @@ impl WebGpuTargets {
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: SCENE_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -105,8 +100,6 @@ impl WebGpuTargets {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let oit_reveal_view = oit_reveal_tex.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let (shadow_tex, shadow_view) = create_shadow_target(device, 1);
 
         let rt_usage = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING;
         let rt0 = create_2d_target(
@@ -134,26 +127,12 @@ impl WebGpuTargets {
             color_tex,
             color_view,
             msaa_color_view,
+            depth_tex,
             depth_view,
             oit_accum_view,
             oit_reveal_view,
-            shadow_resolution: 1,
-            shadow_tex,
-            shadow_view,
             rt_accum_views,
         }
-    }
-
-    /// Resize the `Depth32Float` shadow-map target when a shadow pass requests a different size.
-    pub fn ensure_shadow_resolution(&mut self, device: &wgpu::Device, resolution: u32) {
-        let res = resolution.max(1);
-        if self.shadow_resolution == res {
-            return;
-        }
-        let (tex, view) = create_shadow_target(device, res);
-        self.shadow_resolution = res;
-        self.shadow_tex = tex;
-        self.shadow_view = view;
     }
 }
 
@@ -176,30 +155,6 @@ fn create_2d_target(
     })
 }
 
-fn create_shadow_target(
-    device: &wgpu::Device,
-    resolution: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("martensite-shadow-depth"),
-        size: wgpu::Extent3d {
-            width: resolution,
-            height: resolution,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: SHADOW_DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-    (tex, view)
-}
-
 /// Compute WebGPU-aligned bytes per row (multiple of `wgpu::COPY_BYTES_PER_ROW_ALIGNMENT = 256`).
 pub fn aligned_bytes_per_row(width: u32) -> u32 {
     let unpadded = width.saturating_mul(4);
@@ -212,6 +167,33 @@ pub struct WebGpuDeferredFrame {
     extent: [u32; 2],
     padded_bytes_per_row: u32,
     staging: WebGpuRealm<wgpu::Buffer>,
+    depth: Option<WebGpuRealm<DepthPlaneSource>>,
+}
+
+/// In-flight async buffer mappings for color and optional depth readback (#650).
+pub(crate) struct PendingReadback {
+    color_future: MapFuture,
+    depth: Option<(WebGpuRealm<wgpu::Buffer>, MapFuture)>,
+}
+
+impl PendingReadback {
+    /// Await all mapped staging buffers to complete.
+    pub(crate) async fn wait(
+        self,
+    ) -> (
+        Result<(), wgpu::BufferAsyncError>,
+        Option<(
+            WebGpuRealm<wgpu::Buffer>,
+            Result<(), wgpu::BufferAsyncError>,
+        )>,
+    ) {
+        let color_res = self.color_future.await;
+        let depth_res = match self.depth {
+            Some((buf, fut)) => Some((buf, fut.await)),
+            None => None,
+        };
+        (color_res, depth_res)
+    }
 }
 
 impl WebGpuDeferredFrame {
@@ -220,6 +202,7 @@ impl WebGpuDeferredFrame {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         color_tex: &wgpu::Texture,
+        depth: Option<DepthPlaneSource>,
         extent: [u32; 2],
     ) -> Self {
         let padded_bytes_per_row = aligned_bytes_per_row(extent[0]);
@@ -255,40 +238,58 @@ impl WebGpuDeferredFrame {
             extent,
             padded_bytes_per_row,
             staging: WebGpuRealm::new(buffer),
+            depth: depth.map(WebGpuRealm::new),
         }
     }
 
     /// Initiate asynchronous buffer mapping without holding any external lock across `.await` (#634).
-    pub(crate) fn begin_map_async(&self, ctx: &WebGpuContext) -> Result<MapFuture, RenderError> {
-        let buffer = self.staging.get("WebGpuDeferredFrame")?;
-        let state = Arc::new(Mutex::new(MapSignal::default()));
-        let signal = Arc::clone(&state);
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                if let Ok(mut guard) = signal.lock() {
-                    guard.result = Some(result);
-                    if let Some(waker) = guard.waker.take() {
-                        waker.wake();
-                    }
-                }
-            });
+    pub(crate) fn begin_map_async(
+        &self,
+        ctx: &WebGpuContext,
+        planes: CapturePlanes,
+    ) -> Result<PendingReadback, RenderError> {
+        let color_future = map_buffer_async(self.staging.get("WebGpuDeferredFrame")?);
+        let depth = if planes == CapturePlanes::ColorAndDepth {
+            if let Some(ref source) = self.depth {
+                let dev = ctx.state()?;
+                let mut encoder =
+                    dev.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("martensite-depth-readback-encoder"),
+                        });
+                let depth_buf = source
+                    .get("WebGpuDeferredFrame")?
+                    .stage(&dev.device, &mut encoder);
+                dev.queue.submit(std::iter::once(encoder.finish()));
+                let depth_future = map_buffer_async(&depth_buf);
+                Some((WebGpuRealm::new(depth_buf), depth_future))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         #[cfg(not(target_arch = "wasm32"))]
         {
             let dev = ctx.state()?;
             let _ = dev.device.poll(wgpu::PollType::wait_indefinitely());
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = ctx;
-        Ok(MapFuture { state })
+        Ok(PendingReadback {
+            color_future,
+            depth,
+        })
     }
 
-    /// Finish unpacking mapped RGBA8 pixels once the `MapFuture` completes (#634).
+    /// Finish unpacking mapped RGBA8 pixels and optional depth once `PendingReadback` completes (#634, #650).
     pub(crate) fn finish_map_capture(
         &self,
-        map_result: Result<(), wgpu::BufferAsyncError>,
+        color_result: Result<(), wgpu::BufferAsyncError>,
+        depth_result: Option<(
+            WebGpuRealm<wgpu::Buffer>,
+            Result<(), wgpu::BufferAsyncError>,
+        )>,
     ) -> Result<FrameCapture, RenderError> {
-        map_result.map_err(|err| {
+        color_result.map_err(|err| {
             RenderError::rejected(
                 format!("WebGPU buffer map_async failed ({err})"),
                 "a mappable staging buffer",
@@ -305,7 +306,30 @@ impl WebGpuDeferredFrame {
         let rgba = unpack_rgba_rows(&mapped, self.extent, self.padded_bytes_per_row);
         drop(mapped);
         buffer.unmap();
-        let depth = vec![1.0_f32; (self.extent[0] as usize) * (self.extent[1] as usize)];
+        let depth = match depth_result {
+            Some((depth_realm, res)) => {
+                res.map_err(|err| {
+                    RenderError::rejected(
+                        format!("WebGPU depth buffer map_async failed ({err})"),
+                        "a mappable depth staging buffer",
+                    )
+                })?;
+                let depth_buf = depth_realm.get("WebGpuDeferredFrame")?;
+                let depth_slice = depth_buf.slice(..);
+                let depth_mapped = depth_slice.get_mapped_range().map_err(|err| {
+                    RenderError::rejected(
+                        format!("WebGPU depth buffer get_mapped_range failed ({err})"),
+                        "a mapped depth staging buffer slice",
+                    )
+                })?;
+                let values =
+                    unpack_depth_rows(&depth_mapped, self.extent, self.padded_bytes_per_row)?;
+                drop(depth_mapped);
+                depth_buf.unmap();
+                values
+            }
+            None => Vec::new(),
+        };
         Ok(FrameCapture {
             width: self.extent[0],
             height: self.extent[1],
@@ -314,31 +338,45 @@ impl WebGpuDeferredFrame {
         })
     }
 
-    /// Asynchronously map the staged color buffer and unpack tightly packed RGBA8 pixels (#634).
+    /// Asynchronously map the staged color and depth buffers and unpack pixels (#634, #650).
     ///
     /// Never blocks the browser event loop on `wasm32`.
     pub async fn read_capture_async(
         &self,
         ctx: &WebGpuContext,
     ) -> Result<FrameCapture, RenderError> {
-        let future = self.begin_map_async(ctx)?;
-        let res = future.await;
-        self.finish_map_capture(res)
+        let pending = self.begin_map_async(ctx, CapturePlanes::ColorAndDepth)?;
+        let (color_res, depth_res) = pending.wait().await;
+        self.finish_map_capture(color_res, depth_res)
     }
 
-    /// Synchronously map and unpack pixels on native desktop platforms (#634).
+    /// Synchronously map and unpack pixels on native desktop platforms (#634, #650).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read_capture_blocking(
         &self,
         ctx: &WebGpuContext,
         planes: CapturePlanes,
     ) -> Result<FrameCapture, RenderError> {
-        let mut capture = crate::realm::block_on(self.read_capture_async(ctx))?;
-        if planes == CapturePlanes::Color {
-            capture.depth.clear();
-        }
-        Ok(capture)
+        let pending = self.begin_map_async(ctx, planes)?;
+        let (color_res, depth_res) = crate::realm::block_on(pending.wait());
+        self.finish_map_capture(color_res, depth_res)
     }
+}
+
+fn map_buffer_async(buffer: &wgpu::Buffer) -> MapFuture {
+    let state = Arc::new(Mutex::new(MapSignal::default()));
+    let signal = Arc::clone(&state);
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            if let Ok(mut guard) = signal.lock() {
+                guard.result = Some(result);
+                if let Some(waker) = guard.waker.take() {
+                    waker.wake();
+                }
+            }
+        });
+    MapFuture { state }
 }
 
 impl RenderDeferredFrame for WebGpuDeferredFrame {

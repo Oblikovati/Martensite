@@ -14,15 +14,15 @@ use martensite_tkservice::aspect::{
     AspectGradientFillMethod, AspectNeutralWindow, AspectTypeOfLine, AspectWindowMembers as _,
 };
 use martensite_tkservice::graphic3d::{
-    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dClipPlane, Graphic3dGraphicDriver,
-    Graphic3dTypeOfLightSource, Graphic3dTypeOfShadingModel,
+    GRAPHIC3D_ZLAYER_ID_TOPMOST, Graphic3dBufferType, Graphic3dCLightSource, Graphic3dClipPlane,
+    Graphic3dGraphicDriver, Graphic3dTypeOfLightSource, Graphic3dTypeOfShadingModel,
 };
 use martensite_tkservice::image::{ImageFormat, ImagePixMap};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape as _;
 use martensite_tkv3d::ais::{AisInteractiveContext, AisInteractiveObject, AisShape, AisTextLabel};
 use martensite_tkv3d::prs_mgr::{PrsMgrDisplayStatus, PrsMgrPresentableObjectMembers as _};
 use martensite_tkv3d::prs3d::{Prs3dLineAspect, Prs3dVertexDrawMode};
-use martensite_tkv3d::v3d::{V3dTypeOfOrientation, V3dView, V3dViewer};
+use martensite_tkv3d::v3d::{V3dDirectionalLight, V3dTypeOfOrientation, V3dView, V3dViewer};
 use martensite_vulkan::{
     Graphic3dRenderDriver, RenderCoordinateConvention, RenderDeviceOptions, RenderLineWidthPolicy,
     RenderPipelinePolicies, VulkanOptions,
@@ -70,6 +70,8 @@ enum Decoration {
     Capping,
     /// The first light casts shadow maps.
     Shadows,
+    /// A slab under the shape and an oblique directional light, so cast shadows are visible.
+    CastShadow,
     /// Four-sample multisampling.
     Msaa,
     /// A vertical two-color background gradient.
@@ -150,6 +152,26 @@ fn decorated_shape(case: ParityCase) -> Handle<dyn AisInteractiveObject> {
     shape
 }
 
+/// A shaded slab below the unit sphere that receives its shadow.
+fn slab() -> Handle<dyn AisInteractiveObject> {
+    let slab = BRepPrimAPIMakeBox::at_point(Point3::new(-2.5, -2.5, -1.6), 5.0, 5.0, 0.3)
+        .expect("slab")
+        .shape()
+        .expect("slab shape")
+        .clone();
+    let slab: Handle<dyn AisInteractiveObject> = AisShape::new(&slab).cast();
+    slab.get().expect("slab").set_display_mode(1);
+    slab
+}
+
+/// A directional light from above at an angle, which is not a headlight.
+fn oblique_light() -> Handle<dyn Graphic3dCLightSource> {
+    let white = Color::named(NamedColor::WHITE);
+    let light = V3dDirectionalLight::new(V3dTypeOfOrientation::XposYnegZneg, white, false)
+        .expect("oblique light");
+    Handle::new(light).cast()
+}
+
 fn label() -> Handle<dyn AisInteractiveObject> {
     let label = AisTextLabel::new();
     label.set_text(&ExtendedString::new("Parity 42"));
@@ -171,7 +193,7 @@ fn decorate_view(view: &V3dView, viewer: &Handle<V3dViewer>, decoration: Decorat
             }
             view.add_clip_plane(&Handle::new(plane));
         }
-        Decoration::Shadows => {
+        Decoration::Shadows | Decoration::CastShadow => {
             for light in viewer.active_lights() {
                 // Only directional lights cast shadow maps.
                 if let Some(light) = light
@@ -201,6 +223,9 @@ fn render(driver: &Handle<Graphic3dRenderDriver>, case: ParityCase) -> Vec<u8> {
     let viewer = V3dViewer::new(&graphic).expect("viewer");
     viewer.set_default_background_color(Color::named(NamedColor::BLACK));
     viewer.set_default_lights().expect("lights");
+    if case.decoration == Decoration::CastShadow {
+        viewer.add_light(&oblique_light());
+    }
     viewer.set_light_on().expect("light on");
     let window = Handle::new(AspectNeutralWindow::default());
     window.set_size(SIZE.0 as i32, SIZE.1 as i32);
@@ -211,6 +236,9 @@ fn render(driver: &Handle<Graphic3dRenderDriver>, case: ParityCase) -> Vec<u8> {
     let mut objects = vec![(decorated_shape(case), case.display_mode)];
     if case.decoration == Decoration::Label {
         objects.push((label(), 0));
+    }
+    if case.decoration == Decoration::CastShadow {
+        objects.push((slab(), 1));
     }
     let overlay = (case.decoration == Decoration::TopmostSphere).then(|| {
         let sphere: Handle<dyn AisInteractiveObject> =
@@ -380,6 +408,20 @@ fn cases() -> Vec<ParityCase> {
             D::Capping,
         ),
         case("box-iso-shadows", Solid::Box, 1, Model::Phong, D::Shadows),
+        case(
+            "sphere-iso-cast-shadow",
+            Solid::Sphere,
+            1,
+            Model::Phong,
+            D::CastShadow,
+        ),
+        case(
+            "sphere-iso-cast-shadow-pbr",
+            Solid::Sphere,
+            1,
+            Model::Pbr,
+            D::CastShadow,
+        ),
         case("sphere-iso-msaa", Solid::Sphere, 1, Model::Phong, D::Msaa),
         case("box-iso-gradient", Solid::Box, 1, Model::Phong, D::Gradient),
     ]);

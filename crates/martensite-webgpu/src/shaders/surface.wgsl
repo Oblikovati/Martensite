@@ -7,38 +7,22 @@
 override SHADING_MODE: u32 = 0u; // 0 = Unlit, 1 = Phong family, 2 = OpenPBR v1.1
 override USE_WBOIT: bool = false;
 
+// GpuDrawUniforms: mode_clip_flags = [shading_mode, clip_count, flags, 0],
+// edge_alpha = [edge_width, alpha_cutoff, 0, 0].
 struct DrawUniforms {
     clip_matrix: mat4x4<f32>,
-    world_matrix: mat4x4<f32>,
-    normal_matrix: mat4x4<f32>,
-    eye_position: vec4<f32>,
-    base_color: vec4<f32>,
-    specular_params: vec4<f32>,
-    emissive_metallic: vec4<f32>,
-    pbr_params: vec4<f32>,
-    counts_flags: vec4<u32>,
+    mode_clip_flags: vec4<u32>,
     edge_color: vec4<f32>,
-    viewport_params: vec4<f32>,
+    edge_alpha: vec4<f32>,
 };
 
-struct GpuLight {
-    color_intensity: vec4<f32>,
-    position_kind: vec4<f32>,
-    direction_cutoff: vec4<f32>,
-    attenuation: vec4<f32>,
-};
-
-struct SceneLightsAndClips {
-    ambient: vec4<f32>,
-    shadow_matrix: mat4x4<f32>,
-    shadow_env: vec4<f32>,
-    lights: array<GpuLight, 16>,
+struct SurfaceClips {
     clip_planes: array<vec4<f32>, 8>,
     clip_chains: array<vec4<u32>, 2>,
 };
 
 @group(0) @binding(0) var<uniform> draw_u: DrawUniforms;
-@group(0) @binding(1) var<uniform> scene_u: SceneLightsAndClips;
+@group(0) @binding(1) var<uniform> clips_u: SurfaceClips;
 @group(1) @binding(0) var surface_tex: texture_2d<f32>;
 @group(1) @binding(1) var surface_sampler: sampler;
 
@@ -69,8 +53,8 @@ struct VsOut {
 fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
     out.clip_pos = draw_u.clip_matrix * input.position;
-    out.world_pos = draw_u.world_matrix * input.position;
-    out.world_normal = (draw_u.normal_matrix * vec4<f32>(input.normal_edge.xyz, 0.0)).xyz;
+    // Unlit draws carry no world transform: they clip in the coordinates of their vertices.
+    out.world_pos = input.position;
     out.color = input.color;
     if SHADING_MODE != 0u {
         reference_vertex(input, &out);
@@ -123,7 +107,7 @@ fn reference_fragment(in: VsOut, front: bool, facet: vec3<f32>) -> vec4<f32> {
 fn chain_id_at(idx: u32) -> u32 {
     let vec_i = idx / 4u;
     let comp = idx % 4u;
-    let v = scene_u.clip_chains[vec_i];
+    let v = clips_u.clip_chains[vec_i];
     if comp == 0u { return v.x; }
     if comp == 1u { return v.y; }
     if comp == 2u { return v.z; }
@@ -148,7 +132,7 @@ fn is_clipped(world_pos: vec3<f32>, clip_count: u32) -> bool {
             if j >= clip_count || chain_id_at(j) != cid {
                 break;
             }
-            let eq = scene_u.clip_planes[j];
+            let eq = clips_u.clip_planes[j];
             if dot(eq.xyz, world_pos) + eq.w >= 0.0 {
                 chain_all_outside = false;
             }
@@ -169,10 +153,10 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
     // The reference's facet normal under top-left logical coordinates: cross(dFdx, -dFdy).
     let point = in.world_pos.xyz / in.world_pos.w;
     let facet = martensiteNormalize(cross(dpdx(point), -dpdy(point)));
-    if is_clipped(in.world_pos.xyz, draw_u.counts_flags.z) {
+    if is_clipped(in.world_pos.xyz, draw_u.mode_clip_flags.y) {
         discard;
     }
-    let flags = draw_u.counts_flags.w;
+    let flags = draw_u.mode_clip_flags.z;
     var color = in.color;
     if SHADING_MODE != 0u {
         color = reference_fragment(in, front_facing, facet);
@@ -180,7 +164,7 @@ fn shade_fragment(in: VsOut, front_facing: bool) -> vec4<f32> {
     if (flags & 1u) != 0u {
         color = color * texel;
     }
-    if (flags & 4u) != 0u && color.a < draw_u.pbr_params.y {
+    if (flags & 4u) != 0u && color.a < draw_u.edge_alpha.y {
         discard;
     }
     return with_mesh_edges(in, fw, flags, color);
@@ -191,7 +175,7 @@ fn with_mesh_edges(in: VsOut, fw: vec3<f32>, flags: u32, color: vec4<f32>) -> ve
         return color;
     }
     let edge_dist = min(min(in.bary.x / max(fw.x, 1e-5), in.bary.y / max(fw.y, 1e-5)), in.bary.z / max(fw.z, 1e-5));
-    let factor = 1.0 - smoothstep(0.0, max(draw_u.viewport_params.z, 1.0), edge_dist);
+    let factor = 1.0 - smoothstep(0.0, max(draw_u.edge_alpha.x, 1.0), edge_dist);
     return vec4<f32>(mix(color.rgb, draw_u.edge_color.rgb, factor * draw_u.edge_color.a), color.a);
 }
 
