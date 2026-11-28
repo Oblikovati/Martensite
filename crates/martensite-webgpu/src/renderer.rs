@@ -8,11 +8,13 @@ use crate::gpu_types::{
     GpuPointUniforms, GpuStereoSubviewUniforms, mat4_from_slice, pack_draw_state,
     pack_surface_vertices,
 };
+use crate::lighting_record::MAX_LIGHTS;
 use crate::options::{WebGpuOptions, validate_webgpu_policies};
 use crate::pipelines::{
     SurfaceBlendMode, SurfacePipelineKey, WebGpuPipelines, upload_rgba8_texture,
 };
 use crate::realm::WebGpuRealm;
+use crate::shadow_maps::{WebGpuShadowMapResource, gpu_shadow_map_group};
 use crate::surface::WebGpuWindowPresenter;
 use crate::targets::{WebGpuDeferredFrame, WebGpuTargets};
 use bytemuck::{bytes_of, cast_slice};
@@ -1254,6 +1256,108 @@ impl RenderDeviceBackend for WebGpuRenderer {
 
     fn render_frame(&mut self, frame: &RenderFrame) -> Result<FrameCapture, RenderError> {
         <Self as RenderBackend>::render(self, frame)
+    }
+
+    fn render_shadow_maps(
+        &mut self,
+        resolution: u32,
+        bias: f32,
+        passes: &[martensite_render_core::RenderShadowMapPass],
+    ) -> Result<Option<Arc<dyn martensite_render_core::RenderShadowMapResource>>, RenderError> {
+        if passes.is_empty() {
+            return Ok(None);
+        }
+        if passes.len() > MAX_LIGHTS {
+            return Err(RenderError::rejected(
+                format!("{} shadow maps", passes.len()),
+                "at most 8 shadow maps (the driver's MaxNbLights)",
+            ));
+        }
+        let size = resolution.max(1);
+        let dev = self.context.state()?;
+        let pipelines = self.pipelines.get_mut("WebGpuPipelines")?;
+        let empty_shadows = pipelines.lighting.shadow_maps.empty_group();
+        let shadow_targets = WebGpuTargets::new(&dev.device, [size, size], 1);
+        let array_tex = dev.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gpu-shadow-maps-array"),
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: passes.len() as u32,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let mut encoder = dev
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("martensite-shadow-maps-encoder"),
+            });
+        for (layer, pass) in passes.iter().enumerate() {
+            let layer_view = array_tex.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            if let Some(ref frame) = pass.frame {
+                let mut wboit_draws = Vec::new();
+                record_main_pass(
+                    frame,
+                    [size, size],
+                    1,
+                    &empty_shadows,
+                    None,
+                    &dev.device,
+                    &dev.queue,
+                    &shadow_targets,
+                    pipelines,
+                    &mut encoder,
+                    &mut wboit_draws,
+                )?;
+                pipelines.depth_readback.record_flipped_layer(
+                    &dev.device,
+                    &mut encoder,
+                    &shadow_targets.depth_tex,
+                    &layer_view,
+                );
+            } else {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("martensite-shadow-clear-layer"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &layer_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
+        }
+        dev.queue.submit(std::iter::once(encoder.finish()));
+        let array_view = array_tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let bind_group = gpu_shadow_map_group(
+            &dev.device,
+            &pipelines.lighting.shadow_layout,
+            &array_view,
+            size,
+            bias,
+            passes,
+        );
+        Ok(Some(Arc::new(WebGpuShadowMapResource::new(bind_group))))
     }
 
     fn render_deferred(&mut self, frame: &RenderFrame) -> Result<RenderedFrame, RenderError> {

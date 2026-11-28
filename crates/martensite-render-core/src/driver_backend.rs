@@ -127,6 +127,19 @@ impl DriverBackend {
         }
     }
 
+    /// Render shadow-map depth passes into a GPU-resident resource when supported by the backend.
+    pub fn render_shadow_maps(
+        &mut self,
+        resolution: u32,
+        bias: f32,
+        passes: &[crate::shadow_maps::RenderShadowMapPass],
+    ) -> Result<Option<Arc<dyn crate::shadow_maps::RenderShadowMapResource>>, RenderError> {
+        match self {
+            Self::Device(device) => device.render_shadow_maps(resolution, bias, passes),
+            Self::Injected(_) => Ok(None),
+        }
+    }
+
     /// Render a view frame; GPU backends may keep images on the device until capture.
     pub fn render_view_frame(&mut self, frame: &RenderFrame) -> Result<RenderedFrame, RenderError> {
         match self {

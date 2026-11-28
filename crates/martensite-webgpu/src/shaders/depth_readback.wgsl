@@ -24,6 +24,14 @@ fn fs_single(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_single_flipped(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
+    // Bottom-up row order for GPU-resident shadow-map array layers (matching bottom_up_rows).
+    let dims = textureDimensions(single_depth, 0);
+    let coord = vec2<i32>(i32(pixel.x), i32(dims.y) - 1 - i32(pixel.y));
+    return unorm24(textureLoad(single_depth, coord, 0));
+}
+
+@fragment
 fn fs_multi(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     // Multisampled scenes render Y-flipped for mirrored sample parity, so flip back on readback.
     let dims = textureDimensions(multi_depth);

@@ -6,11 +6,38 @@
 //! (nearest, clamped), and the `occShadowMapSizeBias` / `occShadowMapMatrices` storage block
 //! (`ShadowMapContents` in martensite-vulkan). WebGPU uploads the same bytes, so both backends
 //! compare against identical depths.
+use std::any::Any;
 use std::sync::{Arc, Weak};
 
-use martensite_render_core::{RenderError, RenderShadowMaps};
+use martensite_render_core::{
+    RenderError, RenderShadowMapPass, RenderShadowMapResource, RenderShadowMaps,
+};
 
 use crate::lighting_record::MAX_LIGHTS;
+use crate::realm::WebGpuRealm;
+
+/// GPU-resident shadow-map bind group owned by WebGPU without host depth readback (#650).
+pub(crate) struct WebGpuShadowMapResource {
+    group: WebGpuRealm<wgpu::BindGroup>,
+}
+
+impl WebGpuShadowMapResource {
+    pub(crate) fn new(group: wgpu::BindGroup) -> Self {
+        Self {
+            group: WebGpuRealm::new(group),
+        }
+    }
+
+    pub(crate) fn bind_group(&self) -> Result<&wgpu::BindGroup, RenderError> {
+        self.group.get("WebGpuShadowMapResource")
+    }
+}
+
+impl RenderShadowMapResource for WebGpuShadowMapResource {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 /// Bytes of the `ShadowMaps` block the generated lighting declares: `sizeBias` and one
 /// light-space matrix per light the driver can shade (`MaxNbLights`).
@@ -123,6 +150,11 @@ impl ShadowMapGroups {
         let Some(maps) = maps.filter(|maps| !maps.maps.is_empty()) else {
             return Ok(self.empty.clone());
         };
+        if let Some(ref gpu) = maps.gpu_resource
+            && let Some(webgpu) = gpu.0.as_any().downcast_ref::<WebGpuShadowMapResource>()
+        {
+            return Ok(webgpu.bind_group()?.clone());
+        }
         // The weak reference keeps the allocation, so an equal pointer is the same maps.
         if let Some((source, group)) = &self.last
             && std::ptr::eq(source.as_ptr(), Arc::as_ptr(maps))
@@ -133,6 +165,56 @@ impl ShadowMapGroups {
         self.last = Some((Arc::downgrade(maps), group.clone()));
         Ok(group)
     }
+
+    /// Empty shadow-map bind group (zero casters, far depth 1.0).
+    pub(crate) fn empty_group(&self) -> wgpu::BindGroup {
+        self.empty.clone()
+    }
+}
+
+/// Build a bind group wrapping a GPU-rendered `R32Float` `2DArray` shadow-map texture (#650).
+pub(crate) fn gpu_shadow_map_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    array_view: &wgpu::TextureView,
+    resolution: u32,
+    bias: f32,
+    passes: &[RenderShadowMapPass],
+) -> wgpu::BindGroup {
+    let header = [1. / resolution as f32, bias, passes.len() as f32, 0.];
+    let matrices = passes.iter().flat_map(|pass| pass.light_matrix);
+    let mut parameters: Vec<u8> = header
+        .into_iter()
+        .chain(matrices)
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    parameters.resize(SHADOW_MAPS_BYTES, 0);
+    let buffer = wgpu::util::DeviceExt::create_buffer_init(
+        device,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("gpu-shadow-maps-params"),
+            contents: &parameters,
+            usage: wgpu::BufferUsages::STORAGE,
+        },
+    );
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("gpu-shadow-maps"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(array_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&depth_texture_sampler(device)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: buffer.as_entire_binding(),
+            },
+        ],
+    })
 }
 
 fn shadow_map_group(

@@ -9,6 +9,36 @@ use martensite_tkmath::bnd::BoundingBox3;
 use martensite_tkmath::gp::Direction3;
 use martensite_tkservice::graphic3d::*;
 
+/// Opaque backend-owned GPU-resident shadow-map array (zero host readback, #650).
+pub trait RenderShadowMapResource: std::any::Any + Send + Sync {
+    /// Downcast handle for the owning backend.
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+
+/// Shared handle to backend-owned GPU shadow maps.
+#[derive(Clone)]
+pub struct GpuShadowMaps(pub std::sync::Arc<dyn RenderShadowMapResource>);
+
+impl std::fmt::Debug for GpuShadowMaps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GpuShadowMaps(..)")
+    }
+}
+
+impl PartialEq for GpuShadowMaps {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Input for one caster passed to `RenderDeviceBackend::render_shadow_maps`.
+pub struct RenderShadowMapPass {
+    pub light: Handle<dyn Graphic3dCLightSource>,
+    pub light_matrix: [f32; 16],
+    /// `None` when the light type casts no depth map (cleared to far depth `1.0`).
+    pub frame: Option<crate::RenderFrame>,
+}
+
 /// One rendered shadow map (GlShadowMap): the light matrix (`ProjectionMatrixF *
 /// OrientationMatrixF` of the light camera) and the depth texels, bottom row first as an OpenGL
 /// texture.
@@ -37,6 +67,8 @@ pub struct RenderShadowMaps {
     pub resolution: u32,
     pub bias: f32,
     pub maps: Vec<RenderShadowMap>,
+    /// Optional GPU-resident shadow-map array owned by the backend (no host readback).
+    pub gpu_resource: Option<GpuShadowMaps>,
 }
 impl RenderShadowMaps {
     /// Texels per side of every map (`ShadowMapResolution`); `maps.resolution()`.
@@ -198,16 +230,16 @@ impl crate::Graphic3dRenderView {
         let params = self.rendering_params();
         let resolution = params.shadow_map_resolution as u32;
         let clipping = self.retained.render_clip_planes();
-        let mut maps = Vec::with_capacity(casters.len());
+        let limits = self.device.read().device_limits();
         let shift = cameras.raster_shift;
+        let mut passes = Vec::with_capacity(casters.len());
         for (light, camera) in casters.iter().zip(cameras.resize(casters.len())) {
-            let texels = resolution as usize * resolution as usize;
             let Some(matrix) = update_camera(self, camera, light)? else {
                 // Not rendered natively; never sampled (only directional and spot lights are).
-                maps.push(RenderShadowMap {
+                passes.push(RenderShadowMapPass {
                     light: light.clone(),
                     light_matrix: Mat4::<f32>::identity().data(),
-                    depth: vec![1.; texels],
+                    frame: None,
                 });
                 continue;
             };
@@ -216,20 +248,57 @@ impl crate::Graphic3dRenderView {
                 self,
                 (resolution, window),
                 raster.as_ref().unwrap_or(camera),
-                (clipping, self.device.read().device_limits()),
+                (clipping, limits),
             )?;
-            let capture = self.device.write().render(&frame)?;
-            maps.push(RenderShadowMap {
+            passes.push(RenderShadowMapPass {
                 light: light.clone(),
                 light_matrix: matrix.data(),
-                depth: bottom_up_rows(&capture.depth, resolution as usize),
+                frame: Some(frame),
             });
         }
-        let rendered = std::sync::Arc::new(RenderShadowMaps {
-            resolution,
-            bias: params.shadow_map_bias,
-            maps,
-        });
+        let rendered = if let Some(gpu_resource) =
+            self.device
+                .write()
+                .render_shadow_maps(resolution, params.shadow_map_bias, &passes)?
+        {
+            let maps = passes
+                .into_iter()
+                .map(|pass| RenderShadowMap {
+                    light: pass.light,
+                    light_matrix: pass.light_matrix,
+                    depth: Vec::new(),
+                })
+                .collect();
+            std::sync::Arc::new(RenderShadowMaps {
+                resolution,
+                bias: params.shadow_map_bias,
+                maps,
+                gpu_resource: Some(GpuShadowMaps(gpu_resource)),
+            })
+        } else {
+            let texels = resolution as usize * resolution as usize;
+            let mut maps = Vec::with_capacity(passes.len());
+            for pass in passes {
+                let depth = match pass.frame {
+                    Some(frame) => {
+                        let capture = self.device.write().render(&frame)?;
+                        bottom_up_rows(&capture.depth, resolution as usize)
+                    }
+                    None => vec![1.; texels],
+                };
+                maps.push(RenderShadowMap {
+                    light: pass.light,
+                    light_matrix: pass.light_matrix,
+                    depth,
+                });
+            }
+            std::sync::Arc::new(RenderShadowMaps {
+                resolution,
+                bias: params.shadow_map_bias,
+                maps,
+                gpu_resource: None,
+            })
+        };
         cameras.rendered = Some(rendered.clone());
         Ok(Some(rendered))
     }
@@ -322,6 +391,7 @@ mod tests {
             resolution: 2,
             bias: 0.005,
             maps: vec![map],
+            gpu_resource: None,
         };
         assert_eq!((maps.resolution(), maps.bias()), (2, 0.005));
         assert_eq!(maps.maps()[0].light_source_matrix(), [2.; 16]);

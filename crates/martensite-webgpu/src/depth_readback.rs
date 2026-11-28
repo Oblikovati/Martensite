@@ -9,24 +9,68 @@ use martensite_render_core::RenderError;
 /// The format the depth plane is copied through.
 const DEPTH_PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
-/// The two readback pipelines, for single-sampled and multisampled depth targets.
+/// The readback pipelines, for single-sampled (normal + bottom-up shadow layer) and multisampled depth targets.
 #[derive(Clone)]
 pub(crate) struct DepthReadbackPipelines {
     single: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    single_flipped: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     multi: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
 }
 
 impl DepthReadbackPipelines {
-    /// Compile both pipelines; example: `DepthReadbackPipelines::new(&device)`.
+    /// Compile all depth readback pipelines; example: `DepthReadbackPipelines::new(&device)`.
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("depth_readback.wgsl"),
             source: wgpu::ShaderSource::Wgsl(crate::shaders::DEPTH_READBACK_WGSL.into()),
         });
         Self {
-            single: readback_pipeline(device, &module, false),
-            multi: readback_pipeline(device, &module, true),
+            single: readback_pipeline(device, &module, false, "fs_single"),
+            single_flipped: readback_pipeline(device, &module, false, "fs_single_flipped"),
+            multi: readback_pipeline(device, &module, true, "fs_multi"),
         }
+    }
+
+    /// Quantize a single-sampled depth attachment into an `R32Float` shadow-map layer (bottom-up).
+    pub(crate) fn record_flipped_layer(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        depth_tex: &wgpu::Texture,
+        target_layer: &wgpu::TextureView,
+    ) {
+        let (layout, pipeline) = &self.single_flipped;
+        let depth = depth_tex.create_view(&wgpu::TextureViewDescriptor {
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow-depth-layer"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&depth),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("martensite-shadow-depth-layer"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_layer,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -34,6 +78,7 @@ fn readback_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     multisampled: bool,
+    entry: &str,
 ) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("depth-readback-bgl"),
@@ -53,11 +98,6 @@ fn readback_pipeline(
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
-    let entry = if multisampled {
-        "fs_multi"
-    } else {
-        "fs_single"
-    };
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("depth-readback-pipeline"),
         layout: Some(&pipeline_layout),

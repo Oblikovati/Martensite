@@ -42,6 +42,7 @@ fn maps_pack_layer_after_layer_with_size_bias_count_and_matrices() {
         resolution: 2,
         bias: 0.005,
         maps: vec![map(vec![0.1, 0.2, 0.3, 0.4], 7.), map(vec![0.5; 4], 9.)],
+        gpu_resource: None,
     };
     let contents = ShadowMapContents::of(Some(&maps)).unwrap();
     assert_eq!((contents.size, contents.layers), (2, 2));
@@ -62,6 +63,7 @@ fn a_map_with_the_wrong_texel_count_is_rejected() {
         resolution: 2,
         bias: 0.,
         maps: vec![map(vec![0.; 3], 1.)],
+        gpu_resource: None,
     };
     assert!(ShadowMapContents::of(Some(&maps)).is_err());
 }
@@ -72,6 +74,7 @@ fn more_maps_than_the_light_limit_are_rejected() {
         resolution: 1,
         bias: 0.,
         maps: (0..9).map(|_| map(vec![1.], 1.)).collect(),
+        gpu_resource: None,
     };
     assert!(ShadowMapContents::of(Some(&maps)).is_err());
 }

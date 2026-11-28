@@ -258,6 +258,17 @@ pub trait RenderDeviceBackend: Any + Send + Sync {
     /// Render a complete frame and return host pixels synchronously.
     fn render_frame(&mut self, frame: &RenderFrame) -> Result<FrameCapture, RenderError>;
 
+    /// Render shadow-map depth passes directly into a GPU-resident array without CPU readback.
+    /// Returns `Ok(None)` to fall back to per-light `render_frame` host depth readback.
+    fn render_shadow_maps(
+        &mut self,
+        _resolution: u32,
+        _bias: f32,
+        _passes: &[crate::shadow_maps::RenderShadowMapPass],
+    ) -> Result<Option<Arc<dyn crate::shadow_maps::RenderShadowMapResource>>, RenderError> {
+        Ok(None)
+    }
+
     /// Render a view frame, optionally keeping images on the device until capture.
     fn render_deferred(&mut self, frame: &RenderFrame) -> Result<RenderedFrame, RenderError> {
         self.render_frame(frame).map(RenderedFrame::Ready)
