@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-render-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-webgpu"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "martensite-render-core",
