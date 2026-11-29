@@ -1,6 +1,6 @@
 [package]
 name = "martensite-render-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "Backend-agnostic Graphic3d lowering, scene representation, and CPU ray-tracing structures for Martensite."
 edition.workspace = true
 rust-version.workspace = true

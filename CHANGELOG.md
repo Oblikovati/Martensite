@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-29
+
 ### Added
 
 - Added WGSL lighting generation (`cargo xtask shaders [--check]`) that translates the Vulkan reference `lighting.frag` (Phong-family and OpenPBR v1.1 with `MARTENSITE_SURFACE_FAMILY`) through `naga` into `crates/martensite-webgpu/src/shaders/generated/lighting_{phong,pbr}.wgsl`, keeping one source of truth for lighting equations across Vulkan and WebGPU (#649, #650).
