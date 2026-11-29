@@ -13,6 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
+# The WebGPU lighting WGSL is generated from the Vulkan reference GLSL (#650); the version
+# matches the naga that wgpu already pins in Cargo.lock.
+naga = { version = "=30.0.2", features = ["glsl-in", "wgsl-out"] }
 flate2 = "1.1"
 semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -267,7 +267,9 @@ pub mod stereo_pair;
 #[doc(hidden)]
 #[allow(missing_docs)]
 pub mod subview_composition;
-pub use shadow_maps::{RenderShadowMap, RenderShadowMaps};
+pub use shadow_maps::{
+    GpuShadowMaps, RenderShadowMap, RenderShadowMapPass, RenderShadowMapResource, RenderShadowMaps,
+};
 mod silhouette_outline;
 mod view_environment;
 mod view_forward;

@@ -1,5 +1,7 @@
 // Fullscreen background shader: corner gradient, 2D image, or procedural skydome (#634).
 
+override FLIP_Y: bool = false;
+
 struct BackgroundUniforms {
     corner_tl: vec4<f32>,
     corner_tr: vec4<f32>,
@@ -27,7 +29,8 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
     let p = positions[vid];
     var out: VsOut;
     out.pos = vec4<f32>(p, 0.999999, 1.0);
-    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    let uv_y = select(0.5 - p.y * 0.5, 0.5 + p.y * 0.5, FLIP_Y);
+    out.uv = vec2<f32>(p.x * 0.5 + 0.5, uv_y);
     return out;
 }
 

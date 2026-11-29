@@ -386,6 +386,7 @@ mod tests {
             &dev.device,
             &mut init_enc,
             &targets.color_tex,
+            None,
             extent,
         );
         dev.queue.submit(Some(init_enc.finish()));
@@ -437,6 +438,7 @@ mod tests {
                 &dev.device,
                 &mut encoder,
                 &dst_tex,
+                None,
                 extent,
             );
             dev.queue.submit(Some(encoder.finish()));

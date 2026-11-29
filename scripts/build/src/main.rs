@@ -53,6 +53,7 @@ mod thread_sanitizer_selection;
 mod unsafe_inventory;
 mod version;
 mod wasm;
+mod wgsl_lighting;
 #[cfg(test)]
 mod workflow_publish_tests;
 mod workspace;

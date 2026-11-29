@@ -1,13 +1,16 @@
 //! Lazy WebGPU Core pipeline caches, bind-group layouts, and texture uploads (#634, #635).
+use crate::depth_readback::DepthReadbackPipelines;
 use crate::gpu_types::GpuSurfaceVertex;
+use crate::lighting_bindings::LightingBindings;
+use crate::raster_image_cache::RasterImageCache;
 use crate::shaders;
-use crate::targets::{
-    OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT,
-    SHADOW_DEPTH_FORMAT,
+use crate::targets::{OIT_ACCUM_FORMAT, OIT_REVEAL_FORMAT, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT};
+use martensite_render_core::surface_texture::{
+    SurfaceImageEncoding, SurfaceSamplerPolicy, SurfaceTextureImage,
 };
-use martensite_render_core::surface_texture::{SurfaceImageEncoding, SurfaceTextureImage};
 use martensite_render_core::user_program::{UserProgramKey, WgslUserProgram};
 use martensite_render_core::{RasterImage, RenderCappingPass, RenderError};
+use martensite_tkservice::graphic3d::Graphic3dTypeOfTextureFilter;
 use std::collections::BTreeMap;
 
 /// Surface blend destination selector.
@@ -28,6 +31,8 @@ pub(crate) struct SurfacePipelineKey {
     pub depth_test: bool,
     pub depth_write: bool,
     pub capping: u8, // 0=None, 1=Mask, 2=Surface
+    /// Polygon-offset `[units, factor]` as f32 bits, resolved per draw as the Vulkan reference does.
+    pub depth_bias: [u32; 2],
 }
 
 /// Cache key for auxiliary pipelines (lines, points, grids, backgrounds, OIT, stereo, display).
@@ -49,7 +54,8 @@ struct TextureCacheKey {
 
 /// Owned `wgpu` shader modules, bind-group layouts, samplers, and lazy render pipelines.
 pub(crate) struct WebGpuPipelines {
-    surface_module: wgpu::ShaderModule,
+    surface_phong_module: wgpu::ShaderModule,
+    surface_pbr_module: wgpu::ShaderModule,
     background_module: wgpu::ShaderModule,
     wide_line_module: wgpu::ShaderModule,
     point_sprite_module: wgpu::ShaderModule,
@@ -57,6 +63,7 @@ pub(crate) struct WebGpuPipelines {
     grid_module: wgpu::ShaderModule,
     raytrace_display_module: wgpu::ShaderModule,
     stereo_subview_module: wgpu::ShaderModule,
+    depth_reset_module: wgpu::ShaderModule,
 
     pub surface_uniform_bgl: wgpu::BindGroupLayout,
     pub surface_tex_bgl: wgpu::BindGroupLayout,
@@ -65,14 +72,14 @@ pub(crate) struct WebGpuPipelines {
     pub point_data_bgl: wgpu::BindGroupLayout,
     pub point_tex_bgl: wgpu::BindGroupLayout,
     pub oit_composite_bgl: wgpu::BindGroupLayout,
-    pub shadow_bgl: wgpu::BindGroupLayout,
     pub grid_bgl: wgpu::BindGroupLayout,
     pub raytrace_display_bgl: wgpu::BindGroupLayout,
     pub stereo_subview_bgl: wgpu::BindGroupLayout,
 
     pub linear_sampler: wgpu::Sampler,
     pub nearest_sampler: wgpu::Sampler,
-    pub shadow_sampler: wgpu::Sampler,
+    linear_repeat_sampler: wgpu::Sampler,
+    nearest_repeat_sampler: wgpu::Sampler,
     pub white_view: wgpu::TextureView,
 
     surface_pipelines: BTreeMap<SurfacePipelineKey, wgpu::RenderPipeline>,
@@ -80,12 +87,20 @@ pub(crate) struct WebGpuPipelines {
     wide_line_pipelines: BTreeMap<AuxKey, wgpu::RenderPipeline>,
     point_pipelines: BTreeMap<AuxKey, wgpu::RenderPipeline>,
     oit_composite_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
-    shadow_pipeline: wgpu::RenderPipeline,
     grid_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     raytrace_display_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     stereo_subview_pipelines: BTreeMap<(u32, bool), wgpu::RenderPipeline>,
+    depth_reset_pipelines: BTreeMap<u32, wgpu::RenderPipeline>,
     user_wgsl_pipelines: BTreeMap<(UserProgramKey, u32, bool), wgpu::RenderPipeline>,
     texture_cache: BTreeMap<TextureCacheKey, wgpu::TextureView>,
+    raster_images: RasterImageCache<wgpu::TextureView>,
+    /// Groups 2 and 3 of the generated reference lighting.
+    pub lighting: LightingBindings,
+    /// Single- and multi-sampled depth readback passes (#650).
+    pub depth_readback: DepthReadbackPipelines,
+    /// Bit-exact vertical flip pass for resolved MSAA attachments (#650).
+    pub msaa_flip_bgl: wgpu::BindGroupLayout,
+    pub msaa_flip_pipeline: wgpu::RenderPipeline,
 }
 
 impl WebGpuPipelines {
@@ -97,16 +112,24 @@ impl WebGpuPipelines {
                 source: wgpu::ShaderSource::Wgsl(src.into()),
             })
         };
-        let surface_module = mk_shader("surface.wgsl", shaders::SURFACE_WGSL);
+        let surface_phong_module = mk_shader(
+            "surface.wgsl + lighting_phong.wgsl",
+            &shaders::surface_source(shaders::LIGHTING_PHONG_WGSL),
+        );
+        let surface_pbr_module = mk_shader(
+            "surface.wgsl + lighting_pbr.wgsl",
+            &shaders::surface_source(shaders::LIGHTING_PBR_WGSL),
+        );
         let background_module = mk_shader("background.wgsl", shaders::BACKGROUND_WGSL);
         let wide_line_module = mk_shader("wide_line.wgsl", shaders::WIDE_LINE_WGSL);
         let point_sprite_module = mk_shader("point_sprite.wgsl", shaders::POINT_SPRITE_WGSL);
         let oit_composite_module = mk_shader("oit_composite.wgsl", shaders::OIT_COMPOSITE_WGSL);
-        let shadow_depth_module = mk_shader("shadow_depth.wgsl", shaders::SHADOW_DEPTH_WGSL);
         let grid_module = mk_shader("grid.wgsl", shaders::GRID_WGSL);
         let raytrace_display_module =
             mk_shader("raytrace_display.wgsl", shaders::RAYTRACE_DISPLAY_WGSL);
         let stereo_subview_module = mk_shader("stereo_subview.wgsl", shaders::STEREO_SUBVIEW_WGSL);
+        let depth_reset_module = mk_shader("depth_reset.wgsl", shaders::DEPTH_RESET_WGSL);
+        let msaa_flip_module = mk_shader("msaa_flip.wgsl", shaders::MSAA_FLIP_WGSL);
 
         let surface_uniform_bgl =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -114,6 +137,7 @@ impl WebGpuPipelines {
                 entries: &[
                     uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                     uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                    storage_ro_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 ],
             });
         let surface_tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -121,8 +145,6 @@ impl WebGpuPipelines {
             entries: &[
                 tex2d_entry(0, wgpu::ShaderStages::FRAGMENT),
                 sampler_entry(1, wgpu::ShaderStages::FRAGMENT),
-                depth_tex_entry(2, wgpu::ShaderStages::FRAGMENT),
-                cmp_sampler_entry(3, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         let background_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -161,10 +183,6 @@ impl WebGpuPipelines {
                 nonfilter_tex2d_entry(1, wgpu::ShaderStages::FRAGMENT),
             ],
         });
-        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow-bgl"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
-        });
         let grid_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grid-bgl"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
@@ -184,6 +202,36 @@ impl WebGpuPipelines {
                     sampler_entry(3, wgpu::ShaderStages::FRAGMENT),
                 ],
             });
+        let msaa_flip_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("msaa-flip-bgl"),
+            entries: &[nonfilter_tex2d_entry(0, wgpu::ShaderStages::FRAGMENT)],
+        });
+        let msaa_flip_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("msaa-flip-layout"),
+            bind_group_layouts: &[Some(&msaa_flip_bgl)],
+            immediate_size: 0,
+        });
+        let msaa_flip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("msaa-flip-pipeline"),
+            layout: Some(&msaa_flip_layout),
+            vertex: wgpu::VertexState {
+                module: &msaa_flip_module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &msaa_flip_module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("martensite-linear-sampler"),
@@ -200,11 +248,21 @@ impl WebGpuPipelines {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("martensite-shadow-sampler"),
+        let linear_repeat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("martensite-linear-repeat-sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let nearest_repeat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("martensite-nearest-repeat-sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             ..Default::default()
         });
         let white_view = upload_rgba8_texture(
@@ -215,10 +273,13 @@ impl WebGpuPipelines {
             &[255, 255, 255, 255],
         );
 
-        let shadow_pipeline = build_shadow_pipeline(device, &shadow_bgl, &shadow_depth_module);
-
         Self {
-            surface_module,
+            surface_phong_module,
+            surface_pbr_module,
+            lighting: LightingBindings::new(device, queue),
+            depth_readback: DepthReadbackPipelines::new(device),
+            msaa_flip_bgl,
+            msaa_flip_pipeline,
             background_module,
             wide_line_module,
             point_sprite_module,
@@ -226,6 +287,7 @@ impl WebGpuPipelines {
             grid_module,
             raytrace_display_module,
             stereo_subview_module,
+            depth_reset_module,
             surface_uniform_bgl,
             surface_tex_bgl,
             background_bgl,
@@ -233,31 +295,27 @@ impl WebGpuPipelines {
             point_data_bgl,
             point_tex_bgl,
             oit_composite_bgl,
-            shadow_bgl,
             grid_bgl,
             raytrace_display_bgl,
             stereo_subview_bgl,
             linear_sampler,
             nearest_sampler,
-            shadow_sampler,
+            linear_repeat_sampler,
+            nearest_repeat_sampler,
             white_view,
             surface_pipelines: BTreeMap::new(),
             background_pipelines: BTreeMap::new(),
             wide_line_pipelines: BTreeMap::new(),
             point_pipelines: BTreeMap::new(),
             oit_composite_pipelines: BTreeMap::new(),
-            shadow_pipeline,
             grid_pipelines: BTreeMap::new(),
             raytrace_display_pipelines: BTreeMap::new(),
             stereo_subview_pipelines: BTreeMap::new(),
+            depth_reset_pipelines: BTreeMap::new(),
             user_wgsl_pipelines: BTreeMap::new(),
             texture_cache: BTreeMap::new(),
+            raster_images: RasterImageCache::default(),
         }
-    }
-
-    /// Return the depth-only shadow-map render pipeline.
-    pub fn shadow_pipeline(&self) -> &wgpu::RenderPipeline {
-        &self.shadow_pipeline
     }
 
     /// Get or lazily compile a `surface.wgsl` pipeline specialized for `key`.
@@ -269,10 +327,21 @@ impl WebGpuPipelines {
         if !self.surface_pipelines.contains_key(&key) {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("surface-layout"),
-                bind_group_layouts: &[Some(&self.surface_uniform_bgl), Some(&self.surface_tex_bgl)],
+                bind_group_layouts: &[
+                    Some(&self.surface_uniform_bgl),
+                    Some(&self.surface_tex_bgl),
+                    Some(&self.lighting.env_layout),
+                    Some(&self.lighting.shadow_layout),
+                ],
                 immediate_size: 0,
             });
-            let pipeline = build_surface_pipeline(device, &layout, &self.surface_module, key);
+            // OpenPBR draws (shading mode 2) evaluate the generated PBR module.
+            let module = if key.shading_mode == 2 {
+                &self.surface_pbr_module
+            } else {
+                &self.surface_phong_module
+            };
+            let pipeline = build_surface_pipeline(device, &layout, module, key);
             self.surface_pipelines.insert(key, pipeline);
         }
         &self.surface_pipelines[&key]
@@ -300,6 +369,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     true,
+                    sample_count > 1,
                 )
             })
     }
@@ -325,16 +395,23 @@ impl WebGpuPipelines {
                 bind_group_layouts: &[Some(&self.wide_line_bgl)],
                 immediate_size: 0,
             });
+            let flip_constants = [("FLIP_Y", if sample_count > 1 { 1.0 } else { 0.0 })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("wide-line-pipeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.wide_line_module,
                     entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     buffers: &[],
                 },
-                primitive: wgpu::PrimitiveState::default(),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::LineList,
+                    ..Default::default()
+                },
                 depth_stencil: Some(scene_depth_stencil(
                     depth_test,
                     depth_write,
@@ -344,13 +421,29 @@ impl WebGpuPipelines {
                 fragment: Some(wgpu::FragmentState {
                     module: &self.wide_line_module,
                     entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     targets: &[Some(color_target(blend))],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         })
+    }
+
+    /// Get or lazily compile the mid-pass depth clear for an independent-depth layer.
+    pub fn depth_reset_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        sample_count: u32,
+    ) -> &wgpu::RenderPipeline {
+        self.depth_reset_pipelines
+            .entry(sample_count)
+            .or_insert_with(|| {
+                build_depth_reset_pipeline(device, &self.depth_reset_module, sample_count)
+            })
     }
 
     /// Get or lazily compile the instanced point/marker sprite pipeline.
@@ -374,13 +467,17 @@ impl WebGpuPipelines {
                 bind_group_layouts: &[Some(&self.point_data_bgl), Some(&self.point_tex_bgl)],
                 immediate_size: 0,
             });
+            let flip_constants = [("FLIP_Y", if sample_count > 1 { 1.0 } else { 0.0 })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("point-sprite-pipeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.point_sprite_module,
                     entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &flip_constants,
+                        ..Default::default()
+                    },
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState::default(),
@@ -424,6 +521,7 @@ impl WebGpuPipelines {
                     sample_count,
                     Some(wgpu::BlendState::ALPHA_BLENDING),
                     false,
+                    false,
                 )
             })
     }
@@ -448,6 +546,7 @@ impl WebGpuPipelines {
                 sample_count,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 true,
+                sample_count > 1,
             )
         })
     }
@@ -474,6 +573,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     true,
+                    false,
                 )
             })
     }
@@ -501,6 +601,7 @@ impl WebGpuPipelines {
                     sample_count,
                     None,
                     has_depth_attachment,
+                    false,
                 )
             })
     }
@@ -555,6 +656,17 @@ impl WebGpuPipelines {
         Ok(&self.user_wgsl_pipelines[&cache_key])
     }
 
+    /// Select a cached surface sampler matching `policy` (`repeat` and `filter`).
+    pub fn surface_sampler(&self, policy: &SurfaceSamplerPolicy) -> &wgpu::Sampler {
+        let nearest = matches!(policy.filter, Graphic3dTypeOfTextureFilter::Nearest);
+        match (policy.repeat, nearest) {
+            (false, false) => &self.linear_sampler,
+            (false, true) => &self.nearest_sampler,
+            (true, false) => &self.linear_repeat_sampler,
+            (true, true) => &self.nearest_repeat_sampler,
+        }
+    }
+
     /// Upload or reuse a cached `SurfaceTextureImage` as an RGBA8 texture view.
     pub fn upload_surface_texture(
         &mut self,
@@ -569,27 +681,48 @@ impl WebGpuPipelines {
         };
         if !self.texture_cache.contains_key(&key) {
             let rgba = convert_surface_image_to_rgba8(image);
-            let view = upload_rgba8_texture(device, queue, "surface-texture", image.extent, &rgba);
+            let format = match image.encoding {
+                SurfaceImageEncoding::Srgb8 => wgpu::TextureFormat::Rgba8UnormSrgb,
+                _ => wgpu::TextureFormat::Rgba8Unorm,
+            };
+            let view = upload_rgba8_texture_format(
+                device,
+                queue,
+                "surface-texture",
+                image.extent,
+                format,
+                &rgba,
+            );
             self.texture_cache.insert(key.clone(), view);
         }
         self.texture_cache[&key].clone()
     }
 
-    /// Upload a `RasterImage` (text glyph atlas or marker sprite) as an RGBA8 texture view.
+    /// The RGBA8 texture view of a `RasterImage` (text glyph atlas or marker sprite), uploaded
+    /// on its first use and reused while the image's texels are shared.
     pub fn upload_raster_image(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         image: &RasterImage,
     ) -> wgpu::TextureView {
-        let mut rgba = Vec::with_capacity(image.pixels().len() * 4);
-        for px in image.pixels() {
-            for c in px {
-                rgba.push((c.clamp(0.0, 1.0) * 255.0).round() as u8);
-            }
-        }
-        upload_rgba8_texture(device, queue, "raster-image", image.extent, &rgba)
+        self.raster_images
+            .view(image, |image| upload_raster_texels(device, queue, image))
     }
+}
+
+fn upload_raster_texels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &RasterImage,
+) -> wgpu::TextureView {
+    let mut rgba = Vec::with_capacity(image.pixels().len() * 4);
+    for px in image.pixels() {
+        for c in px {
+            rgba.push((c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+    }
+    upload_rgba8_texture(device, queue, "raster-image", image.extent, &rgba)
 }
 
 pub(crate) fn upload_rgba8_texture(
@@ -597,6 +730,24 @@ pub(crate) fn upload_rgba8_texture(
     queue: &wgpu::Queue,
     label: &str,
     extent: [u32; 2],
+    rgba: &[u8],
+) -> wgpu::TextureView {
+    upload_rgba8_texture_format(
+        device,
+        queue,
+        label,
+        extent,
+        wgpu::TextureFormat::Rgba8Unorm,
+        rgba,
+    )
+}
+
+fn upload_rgba8_texture_format(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    extent: [u32; 2],
+    format: wgpu::TextureFormat,
     rgba: &[u8],
 ) -> wgpu::TextureView {
     let w = extent[0].max(1);
@@ -622,7 +773,7 @@ pub(crate) fn upload_rgba8_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -713,9 +864,12 @@ fn build_surface_pipeline(
         _ => RenderCappingPass::None,
     };
     let is_wboit = key.blend_mode == SurfaceBlendMode::Wboit;
+    let samples = if is_wboit { 1 } else { key.sample_count };
+    let flip_y = samples > 1;
     let constants = [
         ("SHADING_MODE", f64::from(key.shading_mode)),
         ("USE_WBOIT", if is_wboit { 1.0 } else { 0.0 }),
+        ("FLIP_Y", if flip_y { 1.0 } else { 0.0 }),
     ];
     let wboit_targets = [
         Some(wgpu::ColorTargetState {
@@ -763,15 +917,12 @@ fn build_surface_pipeline(
         &single_target
     };
     let entry_point = if is_wboit { "fs_wboit" } else { "fs_main" };
-    let samples = if is_wboit { 1 } else { key.sample_count };
     let depth_stencil = if is_wboit {
         None
     } else {
-        Some(scene_depth_stencil(
-            key.depth_test,
-            key.depth_write,
-            capping,
-        ))
+        let mut state = scene_depth_stencil(key.depth_test, key.depth_write, capping);
+        state.bias = polygon_offset_bias(key.depth_bias);
+        Some(state)
     };
 
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -789,7 +940,11 @@ fn build_surface_pipeline(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             cull_mode,
-            front_face: wgpu::FrontFace::Ccw,
+            front_face: if flip_y {
+                wgpu::FrontFace::Cw
+            } else {
+                wgpu::FrontFace::Ccw
+            },
             ..Default::default()
         },
         depth_stencil,
@@ -808,52 +963,7 @@ fn build_surface_pipeline(
     })
 }
 
-fn build_shadow_pipeline(
-    device: &wgpu::Device,
-    bgl: &wgpu::BindGroupLayout,
-    module: &wgpu::ShaderModule,
-) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("shadow-layout"),
-        bind_group_layouts: &[Some(bgl)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("shadow-depth-pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<GpuSurfaceVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &[wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x4,
-                    offset: 0,
-                    shader_location: 0,
-                }],
-            })],
-        },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: SHADOW_DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState {
-                constant: 2,
-                slope_scale: 1.5,
-                clamp: 0.0,
-            },
-        }),
-        multisample: multisample_state(1),
-        fragment: None,
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
+#[allow(clippy::too_many_arguments)]
 fn build_fullscreen_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -862,14 +972,20 @@ fn build_fullscreen_pipeline(
     sample_count: u32,
     blend: Option<wgpu::BlendState>,
     has_depth_attachment: bool,
+    flip_y: bool,
 ) -> wgpu::RenderPipeline {
+    let flip_constants = [("FLIP_Y", 1.0)];
+    let vertex_constants: &[(&str, f64)] = if flip_y { &flip_constants } else { &[] };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
             entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: vertex_constants,
+                ..Default::default()
+            },
             buffers: &[],
         },
         primitive: wgpu::PrimitiveState::default(),
@@ -889,6 +1005,61 @@ fn build_fullscreen_pipeline(
                 format: SCENE_COLOR_FORMAT,
                 blend,
                 write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The reference records `vkCmdSetDepthBias(units, 0, factor)` (HardwareFormatV1). WebGPU's
+/// constant term is an integer count of the same format-dependent units; the polygon offsets
+/// Martensite emits are whole units, so rounding keeps them exact.
+fn polygon_offset_bias([units, factor]: [u32; 2]) -> wgpu::DepthBiasState {
+    wgpu::DepthBiasState {
+        constant: f32::from_bits(units).round() as i32,
+        slope_scale: f32::from_bits(factor),
+        clamp: 0.0,
+    }
+}
+
+fn build_depth_reset_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    sample_count: u32,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("depth-reset-layout"),
+        bind_group_layouts: &[],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("depth-reset-pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: SCENE_DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            // Masks of zero leave the stencil plane, like a depth-only clear.
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: multisample_state(sample_count),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: SCENE_COLOR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
             })],
         }),
         multiview_mask: None,
@@ -1024,33 +1195,11 @@ fn nonfilter_tex2d_entry(
     }
 }
 
-fn depth_tex_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Depth,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
-}
-
 fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-        count: None,
-    }
-}
-
-fn cmp_sampler_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
         count: None,
     }
 }
