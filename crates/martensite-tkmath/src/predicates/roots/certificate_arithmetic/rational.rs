@@ -123,8 +123,11 @@ impl PartialOrd for ExactRatio {
         Some(self.cmp(other))
     }
 }
-/// Lehmer's multi-precision GCD on magnitudes, falling back to `u64` binary GCD once
-/// both operands fit in 64 bits.
+/// Hybrid multi-precision GCD on magnitudes:
+/// - Strips common factors of 2 up front.
+/// - Uses register-only `u64` / `u128` binary GCD once operands fit in 128 bits.
+/// - Uses in-place binary GCD for medium sizes (`<= 256` bits) to avoid heap churn.
+/// - Uses Lehmer's algorithm for large sizes (`> 256` bits), reusing `a`/`b` buffers in place.
 pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &BigInt) -> BigInt {
     use num_bigint::BigUint;
     let mut a = left.magnitude().clone();
@@ -134,6 +137,15 @@ pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &B
     }
     if b == BigUint::ZERO {
         return BigInt::from_biguint(Sign::Plus, a);
+    }
+    let tz_a = a.trailing_zeros().unwrap_or(0);
+    let tz_b = b.trailing_zeros().unwrap_or(0);
+    let shift = tz_a.min(tz_b);
+    if tz_a > 0 {
+        a >>= tz_a;
+    }
+    if tz_b > 0 {
+        b >>= tz_b;
     }
     if a < b {
         std::mem::swap(&mut a, &mut b);
@@ -145,36 +157,72 @@ pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &B
                 u64::try_from(&a).unwrap_or(0),
                 u64::try_from(&b).unwrap_or(0),
             );
-            return BigInt::from_biguint(Sign::Plus, BigUint::from(g));
+            return BigInt::from_biguint(Sign::Plus, BigUint::from(g) << shift);
+        }
+        if a_bits <= 128 {
+            let g = binary_gcd_u128(
+                u128::try_from(&a).unwrap_or(0),
+                u128::try_from(&b).unwrap_or(0),
+            );
+            return BigInt::from_biguint(Sign::Plus, BigUint::from(g) << shift);
         }
         let b_bits = b.bits();
-        // When bit lengths differ by more than a word, one remainder step shrinks `a` fastest.
+        if a_bits <= 256 {
+            if a_bits > b_bits + 32 {
+                a %= &b;
+            } else {
+                a -= &b;
+            }
+            if a != BigUint::ZERO {
+                let tz = a.trailing_zeros().unwrap_or(0);
+                if tz > 0 {
+                    a >>= tz;
+                }
+            }
+            if a < b {
+                std::mem::swap(&mut a, &mut b);
+            }
+            continue;
+        }
+        // Large operands (> 256 bits): Lehmer's algorithm eliminates ~30-60 bits per step.
         if a_bits > b_bits + 62 {
             a %= &b;
             std::mem::swap(&mut a, &mut b);
             continue;
         }
-        let shift = a_bits - 62;
-        let x = top_bits_shifted(&a, shift);
-        let y = top_bits_shifted(&b, shift);
+        let top_shift = a_bits - 62;
+        let x = top_bits_shifted(&a, top_shift);
+        let y = top_bits_shifted(&b, top_shift);
         let (u0, v0, u1, v1, even) = lehmer_cofactors(x, y);
         if u1 == 0 {
             a %= &b;
             std::mem::swap(&mut a, &mut b);
-        } else {
-            let (new_a, new_b) = if even {
-                (&a * u0 - &b * v0, &b * v1 - &a * u1)
-            } else {
-                (&b * v0 - &a * u0, &a * u1 - &b * v1)
-            };
+        } else if even {
+            let mut new_a = &a * u0;
+            let tmp = &b * v0;
+            new_a -= &tmp;
+            a *= u1;
+            b *= v1;
+            b -= &a;
             a = new_a;
-            b = new_b;
+            if a < b {
+                std::mem::swap(&mut a, &mut b);
+            }
+        } else {
+            let mut new_a = &b * v0;
+            let tmp = &a * u0;
+            new_a -= &tmp;
+            a *= u1;
+            b *= v1;
+            a -= &b;
+            b = a;
+            a = new_a;
             if a < b {
                 std::mem::swap(&mut a, &mut b);
             }
         }
     }
-    BigInt::from_biguint(Sign::Plus, a)
+    BigInt::from_biguint(Sign::Plus, a << shift)
 }
 
 /// Extracts `(n >> shift) as u64` without allocating a shifted `BigUint`.
@@ -234,6 +282,27 @@ fn lehmer_cofactors(mut x: u64, mut y: u64) -> (u64, u64, u64, u64, bool) {
         even = !even;
     }
     (u0, v0, u1, v1, even)
+}
+
+fn binary_gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    if a == 0 {
+        return b;
+    }
+    if b == 0 {
+        return a;
+    }
+    let shift = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    loop {
+        b >>= b.trailing_zeros();
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b -= a;
+        if b == 0 {
+            return a << shift;
+        }
+    }
 }
 
 fn binary_gcd_u64(mut a: u64, mut b: u64) -> u64 {
