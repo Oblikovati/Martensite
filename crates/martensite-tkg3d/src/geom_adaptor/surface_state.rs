@@ -205,17 +205,17 @@ fn is_class<T: RuntimeTyped>(surface: &Handle<dyn GeomSurface>) -> bool {
 // A trimmed surface reloads its basis through the public Load on the same bounds,
 // which resets the tolerances to 0 (the defaults of that call).
 fn classify(state: &mut SurfaceState, surface: &Handle<dyn GeomSurface>) -> Result<(), Failure> {
-    if is_class::<GeomRectangularTrimmedSurface>(surface) {
-        let basis = surface
-            .cast::<GeomRectangularTrimmedSurface>()
-            .basis_surface();
+    if let Some(elementary) = elementary_data(surface)? {
+        state.surface_type = elementary.0;
+        state.data = elementary.1;
+        return Ok(());
+    }
+    if let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        let basis = trimmed.basis_surface();
         let bounds = (state.u_first, state.u_last, state.v_first, state.v_last);
         return load_range(state, &basis, (bounds, (0.0, 0.0)));
     }
-    let (kind, data): (SurfaceType, SurfaceData) = match elementary_data(surface)? {
-        Some(elementary) => elementary,
-        None => swept_or_spline_data(state, surface)?,
-    };
+    let (kind, data): (SurfaceType, SurfaceData) = swept_or_spline_data(state, surface)?;
     state.surface_type = kind;
     state.data = data;
     Ok(())
@@ -224,26 +224,31 @@ fn classify(state: &mut SurfaceState, surface: &Handle<dyn GeomSurface>) -> Resu
 fn elementary_data(
     surface: &Handle<dyn GeomSurface>,
 ) -> Result<Option<(SurfaceType, SurfaceData)>, Failure> {
-    Ok(Some(if is_class::<GeomPlane>(surface) {
-        (
-            SurfaceType::Plane,
-            SurfaceData::Plane(surface.cast::<GeomPlane>().pln()),
-        )
-    } else if is_class::<GeomCylindricalSurface>(surface) {
-        let cylinder: Cylinder3 = surface.cast::<GeomCylindricalSurface>().cylinder()?;
-        (SurfaceType::Cylinder, SurfaceData::Cylinder(cylinder))
-    } else if is_class::<GeomConicalSurface>(surface) {
-        let cone: Cone3 = surface.cast::<GeomConicalSurface>().cone()?;
-        (SurfaceType::Cone, SurfaceData::Cone(cone))
-    } else if is_class::<GeomSphericalSurface>(surface) {
-        let sphere: Sphere3 = surface.cast::<GeomSphericalSurface>().sphere()?;
-        (SurfaceType::Sphere, SurfaceData::Sphere(sphere))
-    } else if is_class::<GeomToroidalSurface>(surface) {
-        let torus: Torus3 = surface.cast::<GeomToroidalSurface>().torus()?;
-        (SurfaceType::Torus, SurfaceData::Torus(torus))
-    } else {
-        return Ok(None);
-    }))
+    if let Some(plane) = surface.downcast_ref::<GeomPlane>() {
+        return Ok(Some((SurfaceType::Plane, SurfaceData::Plane(plane.pln()))));
+    }
+    if let Some(cyl) = surface.downcast_ref::<GeomCylindricalSurface>() {
+        return Ok(Some((
+            SurfaceType::Cylinder,
+            SurfaceData::Cylinder(cyl.cylinder()?),
+        )));
+    }
+    if let Some(cone) = surface.downcast_ref::<GeomConicalSurface>() {
+        return Ok(Some((SurfaceType::Cone, SurfaceData::Cone(cone.cone()?))));
+    }
+    if let Some(sphere) = surface.downcast_ref::<GeomSphericalSurface>() {
+        return Ok(Some((
+            SurfaceType::Sphere,
+            SurfaceData::Sphere(sphere.sphere()?),
+        )));
+    }
+    if let Some(torus) = surface.downcast_ref::<GeomToroidalSurface>() {
+        return Ok(Some((
+            SurfaceType::Torus,
+            SurfaceData::Torus(torus.torus()?),
+        )));
+    }
+    Ok(None)
 }
 
 fn swept_or_spline_data(

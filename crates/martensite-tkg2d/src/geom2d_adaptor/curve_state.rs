@@ -181,17 +181,19 @@ fn classify(
     first: f64,
     last: f64,
 ) -> Result<(), Failure> {
-    if is_class::<Geom2dTrimmedCurve>(curve) {
-        let basis: Handle<dyn Geom2dCurve> =
-            borrow_curve::<Geom2dTrimmedCurve>(curve)?.basis_curve();
+    if let Some(elementary) = elementary_data(curve)? {
+        state.type_curve = elementary.0;
+        state.data = elementary.1;
+        return Ok(());
+    }
+    if let Some(trimmed) = curve.downcast_ref::<Geom2dTrimmedCurve>() {
+        let basis: Handle<dyn Geom2dCurve> = trimmed.basis_curve();
         return load_range(state, &basis, first, last);
     }
-    let (kind, data): (CurveType, CurveData) = if let Some(elementary) = elementary_data(curve)? {
-        elementary
+    let (kind, data): (CurveType, CurveData) = if is_class::<Geom2dBSplineCurve>(curve) {
+        (CurveType::BSplineCurve, bspline_data(curve))
     } else if is_class::<Geom2dBezierCurve>(curve) {
         (CurveType::BezierCurve, bezier_data(curve))
-    } else if is_class::<Geom2dBSplineCurve>(curve) {
-        (CurveType::BSplineCurve, bspline_data(curve))
     } else if is_class::<Geom2dOffsetCurve>(curve) {
         (CurveType::OffsetCurve, offset_data(curve, first, last)?)
     } else {
@@ -205,34 +207,34 @@ fn classify(
 fn elementary_data(
     curve: &Handle<dyn Geom2dCurve>,
 ) -> Result<Option<(CurveType, CurveData)>, Failure> {
-    Ok(Some(if is_class::<Geom2dCircle>(curve) {
-        (
+    if let Some(line) = curve.downcast_ref::<Geom2dLine>() {
+        return Ok(Some((CurveType::Line, CurveData::Line(line.lin2d()))));
+    }
+    if let Some(circle) = curve.downcast_ref::<Geom2dCircle>() {
+        return Ok(Some((
             CurveType::Circle,
-            CurveData::Circle(borrow_curve::<Geom2dCircle>(curve)?.circ2d()?),
-        )
-    } else if is_class::<Geom2dLine>(curve) {
-        (
-            CurveType::Line,
-            CurveData::Line(borrow_curve::<Geom2dLine>(curve)?.lin2d()),
-        )
-    } else if is_class::<Geom2dEllipse>(curve) {
-        (
+            CurveData::Circle(circle.circ2d()?),
+        )));
+    }
+    if let Some(ellipse) = curve.downcast_ref::<Geom2dEllipse>() {
+        return Ok(Some((
             CurveType::Ellipse,
-            CurveData::Ellipse(borrow_curve::<Geom2dEllipse>(curve)?.elips2d()?),
-        )
-    } else if is_class::<Geom2dParabola>(curve) {
-        (
+            CurveData::Ellipse(ellipse.elips2d()?),
+        )));
+    }
+    if let Some(parabola) = curve.downcast_ref::<Geom2dParabola>() {
+        return Ok(Some((
             CurveType::Parabola,
-            CurveData::Parabola(borrow_curve::<Geom2dParabola>(curve)?.parab2d()?),
-        )
-    } else if is_class::<Geom2dHyperbola>(curve) {
-        (
+            CurveData::Parabola(parabola.parab2d()?),
+        )));
+    }
+    if let Some(hyperbola) = curve.downcast_ref::<Geom2dHyperbola>() {
+        return Ok(Some((
             CurveType::Hyperbola,
-            CurveData::Hyperbola(borrow_curve::<Geom2dHyperbola>(curve)?.hypr2d()?),
-        )
-    } else {
-        return Ok(None);
-    }))
+            CurveData::Hyperbola(hyperbola.hypr2d()?),
+        )));
+    }
+    Ok(None)
 }
 
 fn bezier_data(curve: &Handle<dyn Geom2dCurve>) -> CurveData {

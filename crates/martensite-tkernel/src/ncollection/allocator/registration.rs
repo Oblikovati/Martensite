@@ -20,6 +20,10 @@ pub(super) struct SourceRegistration {
 impl SourceRegistration {
     /// Records `source` as the registered alias; `registration.register(&source)`.
     pub(super) fn register(&self, source: &Handle<dyn AllocatorSource>) {
+        let addr = source.object_address();
+        if !addr.is_null() && self.source.read().object_address() == addr {
+            return;
+        }
         if source
             .dynamic_type()
             .is_some_and(|class| !builtin_source_class(class))
