@@ -10,14 +10,6 @@ use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkmath::poly::Polygon3D;
 use martensite_tkmath::toploc::Location;
 
-/// The representations of an edge, in list order.
-pub(super) fn representations(
-    edge: &EdgeView<'_>,
-    member: &str,
-) -> Result<Vec<Handle<dyn BRepCurveRepresentation>>, Failure> {
-    Ok(edge_tshape(edge, member)?.curves())
-}
-
 /// The first representation accepted by `matches`, as a parametric curve.
 pub(super) fn first_gcurve(
     edge: &EdgeView<'_>,

@@ -1,8 +1,8 @@
 //! The edge polygon queries of `BRep_Tool`: 2D polygons on surfaces and polygons on
 //! triangulations.
 use super::BRepTool;
-use super::curves::representations;
 use crate::brep::BRepCurveRepresentation;
+use crate::brep::access::edge_tshape;
 use crate::topods::{EdgeView, FaceView};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::GeomSurface;
@@ -74,10 +74,11 @@ impl BRepTool {
         face: &FaceView<'_>,
     ) -> Result<Handle<Polygon2D>, Failure> {
         let (surface, location) = Self::surface_with_location(face)?;
-        let mut local = edge.to_edge();
-        if face.orientation() == Orientation::Reversed {
-            local.reverse();
+        if face.orientation() != Orientation::Reversed {
+            return Self::polygon_on_surface(edge, &surface, &location);
         }
+        let mut local = edge.to_edge();
+        local.reverse();
         Self::polygon_on_surface(&local, &surface, &location)
     }
 
@@ -88,36 +89,45 @@ impl BRepTool {
         surface: &Handle<dyn GeomSurface>,
         location: &Location,
     ) -> Result<Handle<Polygon2D>, Failure> {
-        let relative = location.predivided(edge.location())?;
+        let owned;
+        let relative = if edge.location().is_identity() {
+            location
+        } else {
+            owned = location.predivided(edge.location())?;
+            &owned
+        };
         let reversed = edge.orientation() == Orientation::Reversed;
-        for representation in representations(edge, "BRep_Tool::PolygonOnSurface")? {
-            let Some(r) = representation
-                .get()
-                .filter(|r| r.is_polygon_on_surface_at(surface, &relative))
-            else {
-                continue;
-            };
-            return if r.is_polygon_on_closed_surface() && reversed {
-                r.polygon2()
-            } else {
-                r.polygon()
-            };
-        }
-        Ok(Handle::default())
+        edge_tshape(edge, "BRep_Tool::PolygonOnSurface")?.with_curves(|list| {
+            for representation in list {
+                let Some(r) = representation
+                    .get()
+                    .filter(|r| r.is_polygon_on_surface_at(surface, relative))
+                else {
+                    continue;
+                };
+                return if r.is_polygon_on_closed_surface() && reversed {
+                    r.polygon2()
+                } else {
+                    r.polygon()
+                };
+            }
+            Ok(Handle::default())
+        })
     }
 
     /// `PolygonOnSurface(E, C, S, L)`: the first 2D polygon of the edge;
     /// `BRepTool::first_polygon_on_surface(&edge)?`.
     pub fn first_polygon_on_surface(edge: &EdgeView<'_>) -> Result<EdgePolygonOnSurface, Failure> {
-        let list = representations(edge, "BRep_Tool::PolygonOnSurface")?;
-        match list
-            .iter()
-            .filter_map(|r| r.get())
-            .find(|r| r.is_polygon_on_surface())
-        {
-            Some(r) => polygon_on_surface_of(edge, r),
-            None => Ok((Handle::default(), Handle::default(), Location::default())),
-        }
+        edge_tshape(edge, "BRep_Tool::PolygonOnSurface")?.with_curves(|list| {
+            match list
+                .iter()
+                .filter_map(|r| r.get())
+                .find(|r| r.is_polygon_on_surface())
+            {
+                Some(r) => polygon_on_surface_of(edge, r),
+                None => Ok((Handle::default(), Handle::default(), Location::default())),
+            }
+        })
     }
 
     /// `PolygonOnSurface(E, C, S, L, Index)`: the 2D polygon of rank `index` (a seam
@@ -126,11 +136,12 @@ impl BRepTool {
         edge: &EdgeView<'_>,
         index: i32,
     ) -> Result<EdgePolygonOnSurface, Failure> {
-        let list = representations(edge, "BRep_Tool::PolygonOnSurface")?;
-        match ranked(&list, index, |r| r.is_polygon_on_surface()) {
-            Some(r) => polygon_on_surface_of(edge, r),
-            None => Ok((Handle::default(), Handle::default(), Location::default())),
-        }
+        edge_tshape(edge, "BRep_Tool::PolygonOnSurface")?.with_curves(|list| {
+            match ranked(list, index, |r| r.is_polygon_on_surface()) {
+                Some(r) => polygon_on_surface_of(edge, r),
+                None => Ok((Handle::default(), Handle::default(), Location::default())),
+            }
+        })
     }
 
     /// `PolygonOnTriangulation(E, T, L)`: the node array on (`triangulation`,
@@ -141,22 +152,30 @@ impl BRepTool {
         triangulation: &Handle<Triangulation>,
         location: &Location,
     ) -> Result<Handle<PolygonOnTriangulation>, Failure> {
-        let relative = location.predivided(edge.location())?;
+        let owned;
+        let relative = if edge.location().is_identity() {
+            location
+        } else {
+            owned = location.predivided(edge.location())?;
+            &owned
+        };
         let reversed = edge.orientation() == Orientation::Reversed;
-        for representation in representations(edge, "BRep_Tool::PolygonOnTriangulation")? {
-            let Some(r) = representation
-                .get()
-                .filter(|r| r.is_polygon_on_triangulation_at(triangulation, &relative))
-            else {
-                continue;
-            };
-            return if r.is_polygon_on_closed_triangulation() && reversed {
-                r.polygon_on_triangulation2()
-            } else {
-                r.polygon_on_triangulation()
-            };
-        }
-        Ok(Handle::default())
+        edge_tshape(edge, "BRep_Tool::PolygonOnTriangulation")?.with_curves(|list| {
+            for representation in list {
+                let Some(r) = representation
+                    .get()
+                    .filter(|r| r.is_polygon_on_triangulation_at(triangulation, relative))
+                else {
+                    continue;
+                };
+                return if r.is_polygon_on_closed_triangulation() && reversed {
+                    r.polygon_on_triangulation2()
+                } else {
+                    r.polygon_on_triangulation()
+                };
+            }
+            Ok(Handle::default())
+        })
     }
 
     /// `PolygonOnTriangulation(E, P, T, L)`: the first polygon on triangulation of the
@@ -164,15 +183,16 @@ impl BRepTool {
     pub fn first_polygon_on_triangulation(
         edge: &EdgeView<'_>,
     ) -> Result<EdgePolygonOnTriangulation, Failure> {
-        let list = representations(edge, "BRep_Tool::PolygonOnTriangulation")?;
-        match list
-            .iter()
-            .filter_map(|r| r.get())
-            .find(|r| r.is_polygon_on_triangulation())
-        {
-            Some(r) => polygon_on_triangulation_of(edge, r),
-            None => Ok((Handle::default(), Handle::default(), Location::default())),
-        }
+        edge_tshape(edge, "BRep_Tool::PolygonOnTriangulation")?.with_curves(|list| {
+            match list
+                .iter()
+                .filter_map(|r| r.get())
+                .find(|r| r.is_polygon_on_triangulation())
+            {
+                Some(r) => polygon_on_triangulation_of(edge, r),
+                None => Ok((Handle::default(), Handle::default(), Location::default())),
+            }
+        })
     }
 
     /// `PolygonOnTriangulation(E, P, T, L, Index)`: the polygon on triangulation of rank
@@ -181,10 +201,11 @@ impl BRepTool {
         edge: &EdgeView<'_>,
         index: i32,
     ) -> Result<EdgePolygonOnTriangulation, Failure> {
-        let list = representations(edge, "BRep_Tool::PolygonOnTriangulation")?;
-        match ranked(&list, index, |r| r.is_polygon_on_triangulation()) {
-            Some(r) => polygon_on_triangulation_of(edge, r),
-            None => Ok((Handle::default(), Handle::default(), Location::default())),
-        }
+        edge_tshape(edge, "BRep_Tool::PolygonOnTriangulation")?.with_curves(|list| {
+            match ranked(list, index, |r| r.is_polygon_on_triangulation()) {
+                Some(r) => polygon_on_triangulation_of(edge, r),
+                None => Ok((Handle::default(), Handle::default(), Location::default())),
+            }
+        })
     }
 }
