@@ -134,10 +134,11 @@ impl BRepTool {
     /// `BRepTool::curve_on_face(&edge, &face)?`.
     pub fn curve_on_face(edge: &EdgeView<'_>, face: &FaceView<'_>) -> Result<EdgePCurve, Failure> {
         let (surface, location) = Self::surface_with_location(face)?;
-        let mut local = edge.to_edge();
-        if face.orientation() == Orientation::Reversed {
-            local.reverse();
+        if face.orientation() != Orientation::Reversed {
+            return Self::curve_on_surface(edge, &surface, &location);
         }
+        let mut local = edge.to_edge();
+        local.reverse();
         Self::curve_on_surface(&local, &surface, &location)
     }
 
@@ -151,23 +152,31 @@ impl BRepTool {
         location: &Location,
     ) -> Result<EdgePCurve, Failure> {
         let tedge = edge_tshape(edge, "BRep_Tool::CurveOnSurface")?;
-        let found: Option<Handle<dyn BRepCurveRepresentation>> = tedge.with_curves(
-            |curves| -> Result<Option<Handle<dyn BRepCurveRepresentation>>, Failure> {
+        let reversed = edge.orientation() == Orientation::Reversed;
+        let found: Option<EdgePCurve> =
+            tedge.with_curves(|curves| -> Result<Option<EdgePCurve>, Failure> {
                 if curves.is_empty() {
                     return Ok(None);
                 }
-                let relative = location.predivided(edge.location())?;
-                Ok(curves
-                    .iter()
-                    .find(|r| {
-                        r.get()
-                            .is_some_and(|r| r.is_curve_on_surface_at(surface, &relative))
-                    })
-                    .cloned())
-            },
-        )?;
-        if let Some(representation) = found {
-            return stored_pcurve(&representation, edge.orientation() == Orientation::Reversed);
+                let owned_relative;
+                let relative = if edge.location().is_identity() {
+                    location
+                } else {
+                    owned_relative = location.predivided(edge.location())?;
+                    &owned_relative
+                };
+                for rep in curves {
+                    let Some(r) = rep.get() else {
+                        continue;
+                    };
+                    if r.is_curve_on_surface_at(surface, relative) {
+                        return Ok(Some(stored_pcurve_ref(r, reversed)?));
+                    }
+                }
+                Ok(None)
+            })?;
+        if let Some(pcurve) = found {
+            return Ok(pcurve);
         }
         let (pcurve, first, last) = Self::curve_on_plane(edge, surface, location)?;
         Ok(EdgePCurve {
@@ -231,12 +240,11 @@ impl BRepTool {
 
 /// The p-curve and range of a found curve on surface: the second p-curve of a seam
 /// for a REVERSED edge.
-fn stored_pcurve(
-    representation: &Handle<dyn BRepCurveRepresentation>,
+fn stored_pcurve_ref(
+    representation: &dyn BRepCurveRepresentation,
     reversed: bool,
 ) -> Result<EdgePCurve, Failure> {
-    let gcurve = as_gcurve(representation);
-    let Some(gcurve) = gcurve.get() else {
+    let Some(gcurve) = project_interface::<dyn BRepGCurve>(representation) else {
         return Ok(EdgePCurve::default());
     };
     let (first, last) = gcurve.range();

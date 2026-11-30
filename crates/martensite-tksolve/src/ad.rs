@@ -78,8 +78,19 @@ impl DualNumber {
     }
 
     fn unary(&self, value: f64, partial: f64, operation: &str) -> Result<Self, DerivativeError> {
-        let gradient = self.gradient.iter().map(|entry| partial * entry).collect();
-        Self::checked(value, gradient, operation)
+        let mut all_finite = value.is_finite();
+        let mut gradient = Vec::with_capacity(self.gradient.len());
+        for &entry in &self.gradient {
+            let v = partial * entry;
+            all_finite &= v.is_finite();
+            gradient.push(v);
+        }
+        if !all_finite {
+            return Err(DerivativeError(format!(
+                "{operation} value {value:?}, gradient {gradient:?}: expected finite value and partials"
+            )));
+        }
+        Ok(Self { value, gradient })
     }
 
     fn binary(
@@ -96,12 +107,32 @@ impl DualNumber {
                 "{operation} gradient lengths {a}, {b}: expected equal seeded dimensions or a constant"
             )));
         }
-        let gradient = (0..a.max(b))
-            .map(|i| {
-                let first = self.gradient.get(i).map_or(0.0, |entry| left * entry);
-                first + other.gradient.get(i).map_or(0.0, |entry| right * entry)
-            })
-            .collect();
-        Self::checked(value, gradient, operation)
+        let mut all_finite = value.is_finite();
+        let mut gradient = Vec::with_capacity(a.max(b));
+        if a == b {
+            for (&lhs, &rhs) in self.gradient.iter().zip(other.gradient.iter()) {
+                let v = left * lhs + right * rhs;
+                all_finite &= v.is_finite();
+                gradient.push(v);
+            }
+        } else if b == 0 {
+            for &lhs in &self.gradient {
+                let v = left * lhs;
+                all_finite &= v.is_finite();
+                gradient.push(v);
+            }
+        } else {
+            for &rhs in &other.gradient {
+                let v = right * rhs;
+                all_finite &= v.is_finite();
+                gradient.push(v);
+            }
+        }
+        if !all_finite {
+            return Err(DerivativeError(format!(
+                "{operation} value {value:?}, gradient {gradient:?}: expected finite value and partials"
+            )));
+        }
+        Ok(Self { value, gradient })
     }
 }
