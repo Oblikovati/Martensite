@@ -10,10 +10,33 @@ use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkg3d::top_abs::Orientation;
-use martensite_tkmath::geom_abs::IsoType;
-use martensite_tkmath::gp::{Direction2, Point2, Point3, Vector2, Vector3};
+use martensite_tkmath::elslib;
+use martensite_tkmath::geom_abs::{IsoType, SurfaceType};
+use martensite_tkmath::gp::{
+    Cone3, Cylinder3, Direction2, Plane3, Point2, Point3, Sphere3, Torus3, Vector2, Vector3,
+};
 use martensite_tkmath::toploc::Location;
 use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+enum CachedElementary {
+    Plane(Plane3),
+    Cylinder(Cylinder3),
+    Cone(Cone3),
+    Sphere(Sphere3),
+    Torus(Torus3),
+}
+
+fn cache_elementary(surface: &BRepAdaptorSurface) -> Option<CachedElementary> {
+    match surface.get_type().ok()? {
+        SurfaceType::Plane => surface.plane().ok().map(CachedElementary::Plane),
+        SurfaceType::Cylinder => surface.cylinder().ok().map(CachedElementary::Cylinder),
+        SurfaceType::Cone => surface.cone().ok().map(CachedElementary::Cone),
+        SurfaceType::Sphere => surface.sphere().ok().map(CachedElementary::Sphere),
+        SurfaceType::Torus => surface.torus().ok().map(CachedElementary::Torus),
+        _ => None,
+    }
+}
 
 /// `BRepGProp_Face`: a face (loaded FORWARD, its orientation kept for the normal) and
 /// its current boundary curve, with the integration orders and knots the Gauss and
@@ -29,6 +52,7 @@ use std::sync::Arc;
 /// ```
 pub struct BRepGPropFace {
     pub(super) surface: Arc<BRepAdaptorSurface>,
+    cached_surface: Option<CachedElementary>,
     pub(super) curve: Geom2dAdaptorCurve,
     face_surface: Handle<dyn GeomSurface>,
     face_location: Location,
@@ -41,6 +65,7 @@ impl Clone for BRepGPropFace {
     fn clone(&self) -> Self {
         Self {
             surface: Arc::clone(&self.surface),
+            cached_surface: self.cached_surface,
             curve: copy_curve(&self.curve),
             face_surface: self.face_surface.clone(),
             face_location: self.face_location.clone(),
@@ -64,6 +89,7 @@ impl BRepGPropFace {
     pub fn new(is_use_span: bool) -> Self {
         Self {
             surface: Arc::new(BRepAdaptorSurface::default()),
+            cached_surface: None,
             curve: Geom2dAdaptorCurve::default(),
             face_surface: Handle::default(),
             face_location: Location::default(),
@@ -89,6 +115,7 @@ impl BRepGPropFace {
     pub fn load_face(&mut self, face: &Face) -> Result<(), Failure> {
         let forward = Face::unchecked(face.oriented(Orientation::Forward));
         self.surface.initialize(&forward, true)?;
+        self.cached_surface = cache_elementary(&self.surface);
         let (surface, location) = BRepTool::surface_with_location(&self.surface.face())?;
         self.is_face_context_ready = !surface.is_null();
         self.face_surface = surface;
@@ -143,13 +170,24 @@ impl BRepGPropFace {
 
     /// `Normal(U, V, P, VNor)`: the point and `D1U ^ D1V`, reversed for a REVERSED
     /// face; `let (p, n) = tool.normal(0.5, 0.5)?;`.
+    #[inline]
     pub fn normal(&self, u: f64, v: f64) -> Result<(Point3, Vector3), Failure> {
-        let d1 = self.surface.d1(u, v)?;
-        let mut normal = d1.d1u.crossed(d1.d1v);
+        let (point, d1u, d1v) = match self.cached_surface {
+            Some(CachedElementary::Plane(s)) => elslib::d1(u, v, &s),
+            Some(CachedElementary::Cylinder(s)) => elslib::d1(u, v, &s),
+            Some(CachedElementary::Cone(s)) => elslib::d1(u, v, &s),
+            Some(CachedElementary::Sphere(s)) => elslib::d1(u, v, &s),
+            Some(CachedElementary::Torus(s)) => elslib::d1(u, v, &s),
+            None => {
+                let d1 = self.surface.d1(u, v)?;
+                (d1.point, d1.d1u, d1.d1v)
+            }
+        };
+        let mut normal = d1u.crossed(d1v);
         if self.s_reverse {
             normal.reverse();
         }
-        Ok((d1.point, normal))
+        Ok((point, normal))
     }
 
     /// `Load(E)`: the pcurve of `edge` on the face surface as the boundary curve
