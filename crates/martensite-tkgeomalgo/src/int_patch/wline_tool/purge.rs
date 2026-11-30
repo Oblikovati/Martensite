@@ -73,7 +73,8 @@ impl NewLineBuilder<'_> {
     /// even enough, otherwise a point is inserted in the longer segment. Returns the
     /// next value of the loop index minus one.
     fn store_point(&mut self, hash: &mut PointsHash, i: i32) -> Result<i32, Failure> {
-        let p: Point3 = self.wline.point(i)?.value();
+        let pnt = self.wline.point(i)?;
+        let p: Point3 = pnt.value();
         let sq_dist_prev: f64 = self.p_prev.square_distance(&self.p_old);
         let sq_dist: f64 = self.p_prev.square_distance(&p);
         let ratio: f64 = if sq_dist_prev < gp::resolution() {
@@ -88,7 +89,7 @@ impl NewLineBuilder<'_> {
             || i - self.idx_old <= 1
         {
             // The difference in distances is satisfactory (1/9 < aSqDist/aSqDistPrev < 9).
-            self.purged.add(&self.wline.point(i)?);
+            self.purged.add(&pnt);
             self.old_line_idx += 1;
             (self.p_old, self.p_prev) = (self.p_prev, p);
             (self.idx_old, self.index_prev) = (self.index_prev, i);

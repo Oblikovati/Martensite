@@ -128,6 +128,16 @@ impl IntPatchWLine {
         Ok(&self.curv)
     }
 
+    /// Borrows the contiguous point slice under a single read lock when default storage is used.
+    #[inline]
+    pub(crate) fn with_contiguous_points<R>(
+        &self,
+        member: &str,
+        visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Result<Option<R>, Failure> {
+        Ok(self.points(member)?.with_contiguous_points(visit))
+    }
+
     /// `SetPoint(Index, Pnt)`: the point of range `index` of the line becomes the
     /// point and parameters of `pnt`. `line.set_point(2, &vertex)?`.
     pub fn set_point(&self, index: i32, pnt: &IntPatchPoint) -> Result<(), Failure> {

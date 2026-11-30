@@ -90,7 +90,7 @@ impl TShapeBase {
 
     /// `myShapes.Length()`, readable without locking.
     #[inline]
-    fn child_count(&self) -> usize {
+    pub(crate) fn child_count(&self) -> usize {
         self.nb_children.load(Ordering::Acquire)
     }
 

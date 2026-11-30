@@ -212,7 +212,45 @@ fn mark_by_tube(
     tols: &TubeTolerances,
     hash: &mut PointsHash,
 ) -> Result<i32, Failure> {
-    let mut pipe = Pipe::new(&wline.point(1)?, &wline.point(2)?);
+    if let Some(res) = wline.with_contiguous_points("Point", |points| {
+        if points.len() < 2 {
+            return Err(Failure::out_of_range("NCollection_Sequence::Value"));
+        }
+        let mut pipe = Pipe::new(&points[0], &points[1]);
+        let mut nb_pnt: i32 = 0;
+        let mut prev_val = points[1].value();
+        for (idx, pnt) in points.iter().enumerate().skip(2) {
+            let i = (idx + 1) as i32;
+            pipe.uv1[2] = pnt.parameters_on_s1();
+            pipe.uv2[2] = pnt.parameters_on_s2();
+            let mut is_delete_state = false;
+            if hash.get(i - 1)? != VERTEX && is_in_tubes(tols, &pipe, pnt) {
+                match pipe.even_steps() {
+                    None => {
+                        prev_val = pnt.value();
+                        continue;
+                    }
+                    Some(true) if tols.is_even_3d(&pipe, pnt.value()) => {
+                        is_delete_state = true;
+                        hash.set(i - 1, DELETE)?;
+                        pipe.uv1[1] = pipe.uv1[2];
+                        pipe.uv2[1] = pipe.uv2[2];
+                    }
+                    Some(_) => {}
+                }
+            }
+            if !is_delete_state {
+                pipe.advance(prev_val, pnt.value());
+                nb_pnt += 1;
+            }
+            prev_val = pnt.value();
+        }
+        Ok(nb_pnt)
+    })? {
+        return res;
+    }
+    let mut prev_pnt = wline.point(2)?;
+    let mut pipe = Pipe::new(&wline.point(1)?, &prev_pnt);
     let mut nb_pnt: i32 = 0;
     for i in 3..=wline.nb_pnts()? {
         let pnt: IntSurfPntOn2S = wline.point(i)?;
@@ -223,7 +261,10 @@ fn mark_by_tube(
             // Handle possible uneven parametrization on one of 2d subspaces: delete the
             // point only when the expected lengths are close to each other.
             match pipe.even_steps() {
-                None => continue,
+                None => {
+                    prev_pnt = pnt;
+                    continue;
+                }
                 Some(true) if tols.is_even_3d(&pipe, pnt.value()) => {
                     is_delete_state = true;
                     hash.set(i - 1, DELETE)?;
@@ -235,9 +276,10 @@ fn mark_by_tube(
             }
         }
         if !is_delete_state {
-            pipe.advance(wline.point(i - 1)?.value(), pnt.value());
+            pipe.advance(prev_pnt.value(), pnt.value());
             nb_pnt += 1;
         }
+        prev_pnt = pnt;
     }
     Ok(nb_pnt)
 }

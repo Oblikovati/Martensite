@@ -122,6 +122,16 @@ impl IntSurfLineOn2S {
         state.seq.point(index as usize)
     }
 
+    /// Borrows the contiguous backing slice under a single read lock when default storage is used.
+    #[inline]
+    pub(crate) fn with_contiguous_points<R>(
+        &self,
+        visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Option<R> {
+        let state = self.state.read();
+        state.seq.as_slice().map(visit)
+    }
+
     /// Reverses the order of the points (`Reverse`); the boxes do not change.
     /// `line.reverse()`.
     pub fn reverse(&self) {

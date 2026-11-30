@@ -99,8 +99,8 @@ impl LeastSquare {
         Ok(the_a)
     }
 
-    // AA(i2) = TheA(i, j) in profile order.
-    fn store_profile(&self, the_a: &Matrix<'_>, aa: &mut Vector<'_>) -> Result<(), Failure> {
+    // AA(i2) = TheA(i, j) in profile order. Returns the number of written entries.
+    fn store_profile(&self, the_a: &Matrix<'_>, aa: &mut Vector<'_>) -> Result<i32, Failure> {
         let mut i2: i32 = 1;
         for band in self.bands()? {
             for i in band.iinit..=band.ifin {
@@ -110,7 +110,7 @@ impl LeastSquare {
                 }
             }
         }
-        Ok(())
+        Ok(i2 - 1)
     }
 
     /// `MakeTAA(TheA, TheB)` with a matrix right-hand side.
@@ -120,13 +120,8 @@ impl LeastSquare {
         tab: &mut Matrix<'_>,
     ) -> Result<(), Failure> {
         let the_a: Matrix<'static> = self.normal_matrix(Some(tab))?;
-        self.store_profile(&the_a, aa)
-    }
-
-    /// `MakeTAA(TheA)`.
-    pub(super) fn make_taa_profile(&self, aa: &mut Vector<'_>) -> Result<(), Failure> {
-        let the_a: Matrix<'static> = self.normal_matrix(None)?;
-        self.store_profile(&the_a, aa)
+        self.store_profile(&the_a, aa)?;
+        Ok(())
     }
 }
 
@@ -149,19 +144,51 @@ impl LeastSquare {
         };
         let neq: i32 = self.last_p - self.first_p + 1;
         let (first, last) = (self.first_constraint, self.last_constraint);
+        let first_t = first >= Constraint::TangencyPoint;
+        let last_t = last >= Constraint::TangencyPoint;
+        let total_cols = self.nb_p * 3 + self.nb_p2d * 2;
+        if self.first_p <= self.last_p && total_cols > 0 {
+            let _ = self.a.value(self.first_p, 1)?;
+            let _ = self.a.value(self.last_p, self.nbpoles)?;
+            let _ = self.mypoints.value(self.first_p, 1)?;
+            let _ = self.mypoints.value(self.last_p, total_cols)?;
+            let _ = self.mypoints.value(self.myfirstp, 1)?;
+            let _ = self.mypoints.value(self.myfirstp, total_cols)?;
+            let _ = self.mypoints.value(self.mylastp, 1)?;
+            let _ = self.mypoints.value(self.mylastp, total_cols)?;
+            if first_t {
+                let _ = self.vec1t.value(1)?;
+                let _ = self.vec1t.value(total_cols)?;
+            }
+            if last_t {
+                let _ = self.vec2t.value(1)?;
+                let _ = self.vec2t.value(total_cols)?;
+            }
+            let max_row = myfirst + (total_cols - 1) * neq + (self.last_p - self.first_p);
+            let _ = rhs.b.value(myfirst)?;
+            let _ = rhs.b.value(max_row)?;
+            if first_t {
+                let _ = rhs.v1.value(myfirst)?;
+                let _ = rhs.v1.value(max_row)?;
+            }
+            if last_t {
+                let _ = rhs.v2.value(myfirst)?;
+                let _ = rhs.v2.value(max_row)?;
+            }
+        }
         let (mut xx, mut yy): (f64, f64) = (0., 0.);
         for i in self.first_p..=self.last_p {
-            let (ai2, aid) = (*self.a.value(i, 2)?, *self.a.value(i, self.nbpoles - 1)?);
+            let (ai2, aid) = (self.a[(i, 2)], self.a[(i, self.nbpoles - 1)]);
             if first >= Constraint::PassPoint {
-                xx = *self.a.value(i, 1)?;
+                xx = self.a[(i, 1)];
             }
-            if first >= Constraint::TangencyPoint {
+            if first_t {
                 xx += ai2;
             }
             if last >= Constraint::PassPoint {
-                yy = *self.a.value(i, self.nbpoles)?;
+                yy = self.a[(i, self.nbpoles)];
             }
-            if last >= Constraint::TangencyPoint {
+            if last_t {
                 yy += aid;
             }
             self.point_rows(
@@ -169,43 +196,38 @@ impl LeastSquare {
                 i,
                 [myfirst - self.first_p, neq],
                 [ai2, aid, xx, yy],
-            )?;
+            );
         }
         Ok(rhs)
     }
 
     // The rows of point i: 3 per 3D point, 2 per 2D point, Neq apart.
+    #[inline]
     fn point_rows(
         &self,
         rhs: &mut FullRhs,
         i: i32,
         [mut nrow, neq]: [i32; 2],
         [ai2, aid, xx, yy]: [f64; 4],
-    ) -> Result<(), Failure> {
+    ) {
         let (first, last) = (
             self.first_constraint >= Constraint::TangencyPoint,
             self.last_constraint >= Constraint::TangencyPoint,
         );
-        let mut i2: i32 = 1;
-        let widths = std::iter::repeat_n(3, self.nb_p as usize)
-            .chain(std::iter::repeat_n(2, self.nb_p2d as usize));
-        for width in widths {
-            for c in 0..width {
-                let row: i32 = i + nrow + c * neq;
-                if first {
-                    *rhs.v1.change_value(row)? = ai2 * *self.vec1t.value(i2 + c)?;
-                }
-                if last {
-                    *rhs.v2.change_value(row)? = -aid * *self.vec2t.value(i2 + c)?;
-                }
-                *rhs.b.change_value(row)? = *self.mypoints.value(i, i2 + c)?
-                    - xx * *self.mypoints.value(self.myfirstp, i2 + c)?
-                    - yy * *self.mypoints.value(self.mylastp, i2 + c)?;
+        let total_cols = self.nb_p * 3 + self.nb_p2d * 2;
+        for col in 1..=total_cols {
+            let row: i32 = i + nrow;
+            if first {
+                rhs.v1[row] = ai2 * self.vec1t[col];
             }
-            i2 += width;
-            nrow += width * neq;
+            if last {
+                rhs.v2[row] = -aid * self.vec2t[col];
+            }
+            rhs.b[row] = self.mypoints[(i, col)]
+                - xx * self.mypoints[(self.myfirstp, col)]
+                - yy * self.mypoints[(self.mylastp, col)];
+            nrow += neq;
         }
-        Ok(())
     }
 
     /// `MakeTAA(TheA, TheB)` with a vector right-hand side: the full system of every
@@ -348,19 +370,21 @@ impl LeastSquare {
 
     // TheA starts with NA copies of the block profile (one per coordinate).
     fn copy_blocks(&self, the_a: &mut Vector<'_>) -> Result<(), Failure> {
-        if self.resinit > self.resfin {
+        if self.resinit > self.resfin || self.na <= 0 {
             return Ok(());
         }
-        let nincx: i32 = self.resfin - self.resinit + 1;
-        let mut index: IntegerVector<'static> = IntegerVector::filled(1, nincx, 0)?;
-        self.search_index(&mut index)?;
-        let mut aa: Vector<'static> = Vector::filled(1, index[nincx], 0.)?;
-        self.make_taa_profile(&mut aa)?;
-        let mut kk: i32 = 1;
-        for _ in 1..=self.na {
-            for i in 1..=aa.length() {
-                *the_a.change_value(kk)? = aa[i];
-                kk += 1;
+        let block_matrix: Matrix<'static> = self.normal_matrix(None)?;
+        let block_len: i32 = self.store_profile(&block_matrix, the_a)?;
+        if self.na > 1 && block_len > 0 {
+            let total = self.na * block_len;
+            let _ = the_a.value(1)?;
+            let _ = the_a.value(total)?;
+            let mut dst = block_len + 1;
+            for _ in 1..self.na {
+                for src in 1..=block_len {
+                    the_a[dst] = the_a[src];
+                    dst += 1;
+                }
             }
         }
         Ok(())

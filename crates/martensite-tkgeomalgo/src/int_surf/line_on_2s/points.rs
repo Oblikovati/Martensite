@@ -39,6 +39,13 @@ impl LinePoints {
             Self::Allocated(points) => points.value(rank).copied(),
         }
     }
+    #[inline]
+    pub(super) fn as_slice(&self) -> Option<&[IntSurfPntOn2S]> {
+        match self {
+            Self::Contiguous(points) => Some(points.as_slice()),
+            Self::Allocated(_) => None,
+        }
+    }
     pub(super) fn point_mut(&mut self, rank: usize) -> Result<&mut IntSurfPntOn2S, Failure> {
         match self {
             Self::Contiguous(points) => Ok(&mut points[rank - 1]),

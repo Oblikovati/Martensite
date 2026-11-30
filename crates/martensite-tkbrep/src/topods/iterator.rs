@@ -65,8 +65,12 @@ impl ShapeIterator {
         };
         self.tshape = shape.tshape().clone();
         self.index = 0;
-        if self.more() {
-            self.update_current_shape();
+        let first_child = self.tshape.get().and_then(|t| {
+            let base = t.tshape_base();
+            (base.child_count() > 0).then(|| base.child(0)).flatten()
+        });
+        if let Some(child) = first_child {
+            self.compose_current_shape(child);
         }
     }
 
@@ -75,19 +79,30 @@ impl ShapeIterator {
     pub fn more(&self) -> bool {
         self.tshape
             .get()
-            .is_some_and(|tshape| self.index < tshape.nb_children() as usize)
+            .is_some_and(|tshape| self.index < tshape.tshape_base().child_count())
     }
 
     /// `Next()`: moves to the next sub-shape; past the end it does nothing, as the
     /// native list iterator; `iterator.next()`.
     #[inline]
     pub fn next(&mut self) {
-        if !self.more() {
+        let Some(tshape) = self.tshape.get() else {
+            return;
+        };
+        let base = tshape.tshape_base();
+        let count = base.child_count();
+        if self.index >= count {
             return;
         }
-        self.index += 1;
-        if self.more() {
-            self.update_current_shape();
+        let next_index = self.index + 1;
+        let next_child = if next_index < count {
+            base.child(next_index)
+        } else {
+            None
+        };
+        self.index = next_index;
+        if let Some(child) = next_child {
+            self.compose_current_shape(child);
         }
     }
 
@@ -117,14 +132,8 @@ impl ShapeIterator {
 
     /// `updateCurrentShape`: the child composed with the cumulated orientation and moved
     /// by the cumulated location.
-    fn update_current_shape(&mut self) {
-        let Some(child) = self
-            .tshape
-            .get()
-            .and_then(|t| t.tshape_base().child(self.index))
-        else {
-            return;
-        };
+    #[inline]
+    fn compose_current_shape(&mut self, child: Shape) {
         self.shape = child;
         if self.orientation != Orientation::Forward {
             let orientation = top_abs::compose(self.orientation, self.shape.orientation());
