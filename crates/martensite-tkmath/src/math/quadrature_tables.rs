@@ -76,7 +76,8 @@ pub fn ordered_gauss_points_and_weights(
         weights.initialized(&computed.weights()).unwrap();
         return true;
     }
-    let start: usize = 1 + (1..order).map(|i| ((i + 1) / 2) as usize).sum::<usize>();
+    let n = order as usize;
+    let start: usize = 1 + (n / 2) * ((n + 1) / 2);
     copy_table(order, start, points, weights, gauss::point, gauss::weight);
     true
 }
@@ -100,7 +101,8 @@ pub fn kronrod_points_and_weights(
         weights.initialized(&computed.weights()).unwrap();
         return true;
     }
-    let start: usize = (3..order).step_by(2).map(|i| ((i + 1) / 2) as usize).sum();
+    let k = (order as usize) / 2;
+    let start: usize = k * (k + 1) / 2 - 1;
     copy_table(
         order,
         start,
@@ -119,16 +121,20 @@ fn copy_table(
     point: fn(usize) -> f64,
     weight: fn(usize) -> f64,
 ) {
-    let lower: i32 = points.lower();
-    let upper: i32 = points.upper();
-    for i in 0..order / 2 {
-        points[lower + i] = -point(start + i as usize);
-        points[upper - i] = point(start + i as usize);
-        weights[lower + i] = weight(start + i as usize);
-        weights[upper - i] = weight(start + i as usize);
+    let n = order as usize;
+    let half = n / 2;
+    let p = points.values_mut();
+    let w = weights.values_mut();
+    for i in 0..half {
+        let pt = point(start + i);
+        let wt = weight(start + i);
+        p[i] = -pt;
+        p[n - 1 - i] = pt;
+        w[i] = wt;
+        w[n - 1 - i] = wt;
     }
-    if order % 2 == 1 {
-        points[lower + order / 2] = point(start + (order / 2) as usize);
-        weights[lower + order / 2] = weight(start + (order / 2) as usize);
+    if n % 2 == 1 {
+        p[half] = point(start + half);
+        w[half] = weight(start + half);
     }
 }

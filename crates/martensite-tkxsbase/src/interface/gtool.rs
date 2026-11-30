@@ -140,10 +140,11 @@ impl InterfaceGTool {
         let key = type_key(ent.dynamic_type()?);
         let lib = {
             let state = self.state.read();
-            if state.thentmod.find_index(&key) != 0 && !enforce {
-                let module = state.thentmod.find_from_key(&key).ok()?.clone();
-                let cn = *state.thentnum.find(&key).ok()?;
-                return Some((module, cn));
+            if !enforce
+                && let Some(module) = state.thentmod.seek(&key)
+                && let Some(&cn) = state.thentnum.seek(&key)
+            {
+                return Some((module.clone(), cn));
             }
             state.thelib.clone()
         };

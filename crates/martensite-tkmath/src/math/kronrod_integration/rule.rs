@@ -1,10 +1,13 @@
 use super::{Function, KronrodSingleIntegration, Vector};
+
+const STACK_HALF: usize = 64;
+
 struct Rule<'a> {
     weights: &'a Vector<'a>,
     nodes: &'a Vector<'a>,
     gauss: &'a Vector<'a>,
-    first: Vec<f64>,
-    second: Vec<f64>,
+    first: &'a mut [f64],
+    second: &'a mut [f64],
     middle: f64,
     radius: f64,
     gauss_value: f64,
@@ -24,12 +27,24 @@ impl KronrodSingleIntegration {
         error: &mut f64,
     ) -> bool {
         let half: i32 = (nodes.length() + 1) / 2;
+        let half_len = half as usize;
+        let mut stack_first = [0.0_f64; STACK_HALF];
+        let mut stack_second = [0.0_f64; STACK_HALF];
+        let mut heap_first;
+        let mut heap_second;
+        let (first_buf, second_buf): (&mut [f64], &mut [f64]) = if half_len <= STACK_HALF {
+            (&mut stack_first[..half_len], &mut stack_second[..half_len])
+        } else {
+            heap_first = vec![0.0; half_len];
+            heap_second = vec![0.0; half_len];
+            (&mut heap_first, &mut heap_second)
+        };
         let mut rule: Rule<'_> = Rule {
             weights,
             nodes,
             gauss: gauss_weights,
-            first: vec![0.0; half as usize],
-            second: vec![0.0; half as usize],
+            first: first_buf,
+            second: second_buf,
             middle: 0.5 * (upper + lower),
             radius: 0.5 * (upper - lower),
             gauss_value: 0.0,
@@ -89,14 +104,14 @@ impl Rule<'_> {
         *value *= self.radius;
         let gauss_value: f64 = self.gauss_value * self.radius;
         *error = (*value - gauss_value).abs();
-        let mut scale: f64 = 1.0;
         if asc != 0.0 && *error != 0.0 {
-            scale = martensite_cmath::pow(200.0 * *error / asc, 1.5);
-        }
-        if scale < 1.0 {
-            let scaled: f64 = asc * scale;
-            if scaled < *error {
-                *error = scaled;
+            let ratio = 200.0 * *error / asc;
+            if ratio < 1.0 {
+                // `ratio^1.5 = ratio * sqrt(ratio)` for `ratio in (0, 1)`.
+                let scaled: f64 = asc * (ratio * ratio.sqrt());
+                if scaled < *error {
+                    *error = scaled;
+                }
             }
         }
     }
