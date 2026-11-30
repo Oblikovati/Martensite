@@ -9,6 +9,17 @@ use martensite_tkernel::{
     },
 };
 use std::io::{self, Write};
+#[inline]
+fn hash_step(address: usize, power: i32, hash: usize) -> usize {
+    const W: usize = std::mem::size_of::<usize>();
+    let power_hash = hash_bytes(&power.to_ne_bytes());
+    let mut bytes = [0u8; 3 * W];
+    bytes[..W].copy_from_slice(&address.to_ne_bytes());
+    bytes[W..2 * W].copy_from_slice(&power_hash.to_ne_bytes());
+    bytes[2 * W..3 * W].copy_from_slice(&hash.to_ne_bytes());
+    hash_bytes(&bytes)
+}
+
 /// `Location`: an immutable chain of powered datums, safe for concurrent reads; `Location::default()`.
 #[derive(Clone, Default)]
 pub struct Location {
@@ -61,21 +72,31 @@ impl Location {
         self.items.node().map_or(self, |node| node.tail_location())
     }
     /// Returns the cached product of every datum power; `location.transformation()`.
+    #[inline]
     pub fn transformation(&self) -> Transform3 {
         self.items
-            .value()
-            .map_or_else(|_| Transform3::default(), |item| item.trsf)
+            .node()
+            .map_or_else(Transform3::default, |node| node.value().trsf)
     }
     /// Hashes datum addresses and powers with a Murmur chain; the identity hashes to zero.
     /// Addresses make the value specific to one process; `location.hash_code()`.
+    #[inline]
     pub fn hash_code(&self) -> usize {
-        let mut items = Vec::new();
+        if self.items.is_empty() {
+            return 0;
+        }
+        let mut hash: usize = if cfg!(target_pointer_width = "64") {
+            0xA329_F1D3_A586_u64 as usize
+        } else {
+            0xc70f_6907
+        };
         let mut cursor = &self.items;
-        while let Ok(item) = cursor.value() {
-            items.push((item.datum.as_ptr() as usize, item.power));
+        while let Some(node) = cursor.node() {
+            let item = node.value();
+            hash = hash_step(item.datum.as_ptr() as usize, item.power, hash);
             cursor = cursor.tail();
         }
-        Self::hash_items(&items)
+        hash
     }
     /// The HashCode recurrence over `(datum address, power)` pairs, head first;
     /// `Location::hash_items(&[(0x1000, 1)])`.
@@ -88,24 +109,20 @@ impl Location {
         } else {
             0xc70f_6907
         };
-        for (address, power) in items {
-            let power_hash = hash_bytes(&power.to_ne_bytes());
-            let combined = [*address, power_hash, hash];
-            let bytes: Vec<u8> = combined
-                .iter()
-                .flat_map(|word| word.to_ne_bytes())
-                .collect();
-            hash = hash_bytes(&bytes);
+        for &(address, power) in items {
+            hash = hash_step(address, power, hash);
         }
         hash
     }
     /// Same datums (by identity) with the same powers, in order; `left.is_equal(&right)`.
+    #[inline]
     pub fn is_equal(&self, other: &Self) -> bool {
         if self.items.same_node(&other.items) {
             return true;
         }
         let (mut left, mut right) = (&self.items, &other.items);
-        while let (Ok(a), Ok(b)) = (left.value(), right.value()) {
+        while let (Some(a_node), Some(b_node)) = (left.node(), right.node()) {
+            let (a, b) = (a_node.value(), b_node.value());
             if a.datum != b.datum || a.power != b.power {
                 return false;
             }
