@@ -52,7 +52,8 @@ enum GeometricProof {
     Hull(HullWitness),
 }
 impl CapturedBezierPair {
-    /// Try exact polynomial geometric coverage without inventing algebraic solver evidence.
+    /// Try exact geometric coverage for polynomial and positive-weight rational curves
+    /// without inventing algebraic solver evidence.
     /// Example: `let report=query.certify_geometric(policy,||false);`.
     pub fn certify_geometric(
         &self,

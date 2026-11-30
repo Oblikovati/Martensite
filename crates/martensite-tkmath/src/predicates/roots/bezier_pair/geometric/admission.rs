@@ -37,12 +37,18 @@ fn source_error(
     }
 }
 fn supported_curve(curve: BezierPairCurve<'_>, policy: BezierPairPolicy) -> bool {
+    // WHY (#655): For any rational Bezier with strictly positive weights w_i > 0, the normalized
+    // Bernstein weights sum to 1 and stay strictly positive on (0, 1), and the derivative
+    // W(t)^2 C'(t) is a nonnegative combination of (P_{k+1} - P_k) with strictly positive
+    // coefficients on (0, 1). All four exact geometric witnesses (box, hull, endpoint sector,
+    // monotone self) therefore hold verbatim without restricting weights to 1.
     (1..=4).contains(&curve.controls.len())
         && curve.controls.len() - 1 <= usize::from(policy.roots.max_degree)
         && curve.interval == [0., 1.]
-        && curve
-            .weights
-            .is_none_or(|weights| weights.iter().all(|v| *v == 1.))
+        && curve.weights.is_none_or(|weights| {
+            weights.len() == curve.controls.len()
+                && weights.iter().all(|v| v.is_finite() && *v > 0.)
+        })
 }
 
 fn policy_admission(policy: BezierPairPolicy) -> Checked<()> {

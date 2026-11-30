@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `BezierPairGeometricReport` (`PlanarProofVersion::GeometricCompositeV6`) in `martensite-tkmath` rejecting curves with non-unit positive weights, which forced every circular arc, circle, and rational curve pair in `build_planar_regions_with_proof_and_cancel` onto the algebraic fallback solver; all four exact geometric leaves (box exclusion, hull exclusion, endpoint sector, and monotone self-injectivity) now admit strictly positive finite weights (#655).
+
 ## [0.17.0] - 2026-11-29
 
 ### Added
