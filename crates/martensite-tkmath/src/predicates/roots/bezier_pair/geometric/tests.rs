@@ -4,6 +4,7 @@ use super::*;
 mod binding;
 mod controls;
 mod range;
+mod rational;
 fn policy() -> BezierPairPolicy {
     BezierPairPolicy {
         version: 2,

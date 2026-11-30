@@ -17,9 +17,10 @@ actual consumed cells. Earlier proof versions remain selectable.
 
 ## Pair evidence
 
-A captured pair attempts the following exact leaves for polynomial controls of
-degree at most three over the full unit interval. Explicit unit weights are
-also supported. Other weights and trims continue to the general solver.
+A captured pair attempts the following exact leaves for polynomial and
+positive-weight rational curves of degree at most three over the full unit
+interval (#655). Non-positive weights and trimmed intervals continue to the
+general solver.
 
 - Strictly separated closed control boxes certify no contacts.
 - An open half-plane containing all nonzero hodograph controls certifies
