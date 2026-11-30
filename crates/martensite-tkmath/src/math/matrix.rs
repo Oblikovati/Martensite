@@ -103,11 +103,13 @@ impl Matrix<'_> {
     }
     /// Reads the row-major cells, as code does through `&Matrix(LowerRow, LowerCol)`;
     /// `matrix.cells()[0]`.
-    pub(crate) fn cells(&self) -> &[f64] {
+    #[inline]
+    pub fn cells(&self) -> &[f64] {
         self.table.cells()
     }
     /// Mutates the row-major cells; `matrix.cells_mut()[0] = 1.0`.
-    pub(crate) fn cells_mut(&mut self) -> &mut [f64] {
+    #[inline]
+    pub fn cells_mut(&mut self) -> &mut [f64] {
         self.table.cells_mut()
     }
 }

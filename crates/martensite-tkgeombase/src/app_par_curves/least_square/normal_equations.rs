@@ -78,16 +78,31 @@ impl LeastSquare {
             Matrix::filled(self.resinit, self.resfin, self.resinit, self.resfin, 0.)
                 .map_err(|error| array_failure(error, "AppParCurves_LeastSquare::MakeTAA"))?;
         let b2_cols = self.b2.col_number();
+        let (a_row_lo, a_col_lo, a_stride) =
+            (self.a.lower_row(), self.a.lower_col(), self.a.col_size());
+        let a_cells = self.a.cells();
+        let (ta_lo, ta_stride) = (the_a.lower_row(), the_a.col_size());
+        let ta_cells = the_a.cells_mut();
         for k in self.first_p..=self.last_p {
             let indexdeb: i32 = *self.myindex.value(k)? + 1;
             let (jinit, jfin) = (
                 self.resinit.max(indexdeb),
                 self.resfin.min(indexdeb + self.deg),
             );
+            if jinit > jfin {
+                continue;
+            }
+            let a_row = &a_cells[((k - a_row_lo) as usize) * a_stride..];
+            let j0_a = (jinit - a_col_lo) as usize;
+            let j0_ta = (jinit - ta_lo) as usize;
             for i in jinit..=jfin {
-                let akj: f64 = self.a[(k, i)];
-                for j in jinit..=i {
-                    the_a[(i, j)] += self.a[(k, j)] * akj;
+                let akj: f64 = a_row[(i - a_col_lo) as usize];
+                let count = (i - jinit + 1) as usize;
+                let ta_off = ((i - ta_lo) as usize) * ta_stride + j0_ta;
+                let ta_dst = &mut ta_cells[ta_off..ta_off + count];
+                let a_src = &a_row[j0_a..j0_a + count];
+                for idx in 0..count {
+                    ta_dst[idx] += a_src[idx] * akj;
                 }
                 if let Some(rhs) = rhs.as_deref_mut() {
                     for j in 1..=b2_cols {
@@ -299,33 +314,75 @@ impl LeastSquare {
                 let _ = self.a.value(self.last_p, self.resfin)?;
             }
         }
+        let a_row_lo = self.a.lower_row();
+        let a_col_lo = self.a.lower_col();
+        let a_stride = self.a.col_size();
+        let a_cells = self.a.cells();
+        let b_lo = rhs.b.lower();
+        let b_slice = rhs.b.as_slice();
+        let v1_slice = rhs.v1.as_slice();
+        let v2_slice = rhs.v2.as_slice();
+        let tab_lo = tab.lower();
+        let tab_slice = tab.as_mut_slice();
+        let tv1_lo = the_v1.lower();
+        let tv1_slice = the_v1.as_mut_slice();
+        let tv2_lo = the_v2.lower();
+        let tv2_slice = the_v2.as_mut_slice();
         for k in self.first_p..=self.last_p {
             let indexdeb: i32 = *self.myindex.value(k)? + 1;
             let (jinit, jfin) = (
                 self.resinit.max(indexdeb),
                 self.resfin.min(indexdeb + self.deg),
             );
-            let k1: i32 = k + self.a.lower_row() - self.first_p;
+            let k1: i32 = k + a_row_lo - self.first_p;
+            let a_row = &a_cells[((k - a_row_lo) as usize) * a_stride..];
+            let j_len = (jfin - jinit + 1).max(0) as usize;
+            let a_span = &a_row[(jinit - a_col_lo) as usize..(jinit - a_col_lo) as usize + j_len];
             for i in 0..self.na {
-                let nb: i32 = i * neq + k1;
+                let nb_idx = (i * neq + k1 - b_lo) as usize;
                 if first {
-                    v1 = rhs.v1[nb];
+                    v1 = v1_slice[nb_idx];
                 }
                 if last {
-                    v2 = rhs.v2[nb];
+                    v2 = v2_slice[nb_idx];
                 }
-                let b: f64 = rhs.b[nb];
-                let inc: i32 = i * nincx - self.resinit + 1;
-                for j in jinit..=jfin {
-                    let akj: f64 = self.a[(k, j)];
-                    let u: i32 = j + inc;
-                    if first {
-                        the_v1[u] += akj * v1;
+                let b: f64 = b_slice[nb_idx];
+                let u0 = i * nincx - self.resinit + 1 + jinit;
+                if j_len > 0 {
+                    let tab_span =
+                        &mut tab_slice[(u0 - tab_lo) as usize..(u0 - tab_lo) as usize + j_len];
+                    if first && last {
+                        let tv1_span =
+                            &mut tv1_slice[(u0 - tv1_lo) as usize..(u0 - tv1_lo) as usize + j_len];
+                        let tv2_span =
+                            &mut tv2_slice[(u0 - tv2_lo) as usize..(u0 - tv2_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv1_span[idx] += akj * v1;
+                            tv2_span[idx] += akj * v2;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else if first {
+                        let tv1_span =
+                            &mut tv1_slice[(u0 - tv1_lo) as usize..(u0 - tv1_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv1_span[idx] += akj * v1;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else if last {
+                        let tv2_span =
+                            &mut tv2_slice[(u0 - tv2_lo) as usize..(u0 - tv2_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv2_span[idx] += akj * v2;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else {
+                        for idx in 0..j_len {
+                            tab_span[idx] += a_span[idx] * b;
+                        }
                     }
-                    if last {
-                        the_v2[u] += akj * v2;
-                    }
-                    tab[u] += akj * b;
                 }
                 if first {
                     taf1 += v1 * v1;

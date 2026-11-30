@@ -6,6 +6,7 @@ pub(super) enum VectorStorage<'a, T> {
     Borrowed(&'a mut [T]),
 }
 impl<T: VectorItem> VectorBase<'_, T> {
+    #[inline]
     pub(crate) fn values(&self) -> &[T] {
         match &self.storage {
             VectorStorage::Inline => &self.inline[..self.length],
@@ -20,6 +21,16 @@ impl<T: VectorItem> VectorBase<'_, T> {
             VectorStorage::Owned(values) => values,
             VectorStorage::Borrowed(values) => values,
         }
+    }
+    /// Borrows the contiguous element slice; `vec.as_slice().len()`.
+    #[inline]
+    pub fn as_slice(&self) -> &[T] {
+        self.values()
+    }
+    /// Mutably borrows the contiguous element slice; `vec.as_mut_slice()[0] = 0.0`.
+    #[inline]
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        self.values_mut()
     }
     fn owns_values(&self) -> bool {
         matches!(&self.storage,VectorStorage::Owned(values) if !values.is_empty())

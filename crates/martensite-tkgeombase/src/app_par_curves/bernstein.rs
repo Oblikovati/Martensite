@@ -52,20 +52,27 @@ pub fn bernstein_matrix(nb_poles: i32, u: &Vector<'_>, a: &mut Matrix<'_>) -> Re
     with_lower_basis_buf(nb_poles, |b| {
         let n = b.len();
         let (u_lo, u_hi) = (u.lower(), u.upper());
-        if u_lo <= u_hi {
-            // Validate bounds once so the inner loop writes directly without per-cell Result checks.
-            let _ = a.change_value(u_lo, 1)?;
-            let _ = a.change_value(u_hi, nb_poles)?;
+        if u_lo > u_hi {
+            return Ok(());
         }
-        for i in u_lo..=u_hi {
-            let u0: f64 = u[i];
+        // Validate bounds once so the inner loop writes directly into row slices.
+        let _ = a.change_value(u_lo, 1)?;
+        let _ = a.change_value(u_hi, nb_poles)?;
+        let a_row_lo = a.lower_row();
+        let a_col_lo = a.lower_col();
+        let a_stride = a.col_size();
+        let col0 = (1 - a_col_lo) as usize;
+        let col_last = (nb_poles - a_col_lo) as usize;
+        let a_cells = a.cells_mut();
+        for (idx, &u0) in u.as_slice().iter().enumerate() {
             let u1: f64 = 1. - u0;
             fill_lower_basis(u0, b);
-            a[(i, 1)] = u1 * b[0];
-            a[(i, nb_poles)] = u0 * b[n - 1];
-            for j in 2..=nb_poles - 1 {
-                let idx = (j - 1) as usize;
-                a[(i, j)] = u1 * b[idx] + u0 * b[idx - 1];
+            let row_off = ((u_lo + idx as i32 - a_row_lo) as usize) * a_stride;
+            let row = &mut a_cells[row_off..row_off + a_stride];
+            row[col0] = u1 * b[0];
+            row[col_last] = u0 * b[n - 1];
+            for k in 1..n {
+                row[col0 + k] = u1 * b[k] + u0 * b[k - 1];
             }
         }
         Ok(())
@@ -84,25 +91,35 @@ pub fn bernstein(
     with_lower_basis_buf(nb_poles, |b| {
         let n = b.len();
         let (u_lo, u_hi) = (u.lower(), u.upper());
-        if u_lo <= u_hi {
-            let _ = a.change_value(u_lo, 1)?;
-            let _ = a.change_value(u_hi, nb_poles)?;
-            let _ = da.change_value(u_lo, 1)?;
-            let _ = da.change_value(u_hi, nb_poles)?;
+        if u_lo > u_hi {
+            return Ok(());
         }
-        for i in u_lo..=u_hi {
-            let u0: f64 = u[i];
+        let _ = a.change_value(u_lo, 1)?;
+        let _ = a.change_value(u_hi, nb_poles)?;
+        let _ = da.change_value(u_lo, 1)?;
+        let _ = da.change_value(u_hi, nb_poles)?;
+        let (a_row_lo, a_col_lo, a_stride) = (a.lower_row(), a.lower_col(), a.col_size());
+        let (da_row_lo, da_col_lo, da_stride) = (da.lower_row(), da.lower_col(), da.col_size());
+        let (a_col0, a_col_last) = ((1 - a_col_lo) as usize, (nb_poles - a_col_lo) as usize);
+        let (da_col0, da_col_last) = ((1 - da_col_lo) as usize, (nb_poles - da_col_lo) as usize);
+        let a_cells = a.cells_mut();
+        let da_cells = da.cells_mut();
+        for (idx, &u0) in u.as_slice().iter().enumerate() {
             let u1: f64 = 1. - u0;
             fill_lower_basis(u0, b);
-            da[(i, 1)] = -ndeg * b[0];
-            da[(i, nb_poles)] = ndeg * b[n - 1];
-            a[(i, 1)] = u1 * b[0];
-            a[(i, nb_poles)] = u0 * b[n - 1];
-            for j in 2..=nb_poles - 1 {
-                let idx = (j - 1) as usize;
-                let (bj, bj1) = (b[idx], b[idx - 1]);
-                da[(i, j)] = ndeg * (bj1 - bj);
-                a[(i, j)] = u1 * bj + u0 * bj1;
+            let i = u_lo + idx as i32;
+            let a_off = ((i - a_row_lo) as usize) * a_stride;
+            let da_off = ((i - da_row_lo) as usize) * da_stride;
+            let a_row = &mut a_cells[a_off..a_off + a_stride];
+            let da_row = &mut da_cells[da_off..da_off + da_stride];
+            da_row[da_col0] = -ndeg * b[0];
+            da_row[da_col_last] = ndeg * b[n - 1];
+            a_row[a_col0] = u1 * b[0];
+            a_row[a_col_last] = u0 * b[n - 1];
+            for k in 1..n {
+                let (bj, bj1) = (b[k], b[k - 1]);
+                da_row[da_col0 + k] = ndeg * (bj1 - bj);
+                a_row[a_col0 + k] = u1 * bj + u0 * bj1;
             }
         }
         Ok(())

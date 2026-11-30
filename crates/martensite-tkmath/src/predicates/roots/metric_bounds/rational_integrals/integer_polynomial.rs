@@ -88,7 +88,7 @@ fn multiply_linear_in_place(polynomial: &mut Vec<BigInt>, offset: &BigInt) {
     polynomial[0] *= offset;
 }
 
-/// `p(2u - 1)` as a polynomial in `u`, evaluated in place by Horner.
+/// `p(2u - 1)` as a polynomial in `u`, evaluated in place by Horner without per-step clones.
 pub(super) fn unit_from_symmetric(
     polynomial: &[BigInt],
     cancelled: &mut impl FnMut() -> bool,
@@ -102,13 +102,16 @@ pub(super) fn unit_from_symmetric(
             top <<= 1usize;
             result.push(top);
             for power in (1..len).rev() {
-                let mut prev = result[power - 1].clone();
-                prev <<= 1usize;
-                prev -= &result[power];
-                result[power] = prev;
+                // `result[power] = 2 * result[power - 1] - result[power]` in place.
+                let (left, right) = result.split_at_mut(power);
+                let negated = -std::mem::take(&mut right[0]);
+                right[0] = negated;
+                right[0] += &left[power - 1];
+                right[0] += &left[power - 1];
             }
-            let first = std::mem::take(&mut result[0]);
-            result[0] = coefficient - first;
+            let negated = -std::mem::take(&mut result[0]);
+            result[0] = negated;
+            result[0] += coefficient;
         } else {
             result.push(coefficient.clone());
         }
@@ -118,55 +121,45 @@ pub(super) fn unit_from_symmetric(
 
 /// Scaled Bernstein coefficients `beta_i = C(n,i) b_i = sum_{j<=i} C(n-j, i-j) a_j`.
 /// The common factor `C(n,i)` cancels from every ratio `beta_i(R) / beta_i(q)`.
+///
+/// Computed in place via the Pascal recurrence `b[i] += b[i - 1]` for `k = 1..=degree`,
+/// `i = k..=1`, avoiding both `BigInt` multiplications and temporary allocations.
 pub(super) fn scaled_bernstein(
     monomial: &[BigInt],
     degree: usize,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<BigInt>, RootIsolationError> {
-    let mut result = vec![BigInt::from(0); degree + 1];
-    for (power, coefficient) in monomial.iter().enumerate() {
+    let mut result = Vec::with_capacity(degree + 1);
+    let copy_len = monomial.len().min(degree + 1);
+    result.extend_from_slice(&monomial[..copy_len]);
+    result.resize(degree + 1, BigInt::from(0));
+    for k in 1..=degree {
         poll(cancelled)?;
-        if coefficient.sign() == Sign::NoSign {
-            continue;
-        }
-        let n = degree - power;
-        if n <= 66 {
-            let mut binom = 1u64;
-            for offset in 0..=n {
-                if offset == 0 || offset == n {
-                    result[power + offset] += coefficient;
-                } else {
-                    result[power + offset] += coefficient * binom;
-                }
-                if offset < n {
-                    binom = (u128::from(binom) * u128::from((n - offset) as u64)
-                        / u128::from((offset + 1) as u64)) as u64;
-                }
-            }
-        } else {
-            for (offset, binomial) in binomial_row(n).into_iter().enumerate() {
-                result[power + offset] += coefficient * binomial;
-            }
+        for i in (1..=k).rev() {
+            let (left, right) = result.split_at_mut(i);
+            right[0] += &left[i - 1];
         }
     }
     Ok(result)
 }
-fn binomial_row(degree: usize) -> Vec<BigInt> {
-    let mut row = vec![BigInt::from(1)];
-    for index in 0..degree {
-        let next = &row[index] * (degree - index) / (index + 1);
-        row.push(next);
-    }
-    row
-}
 /// `left - right * 2^shift` for a nonnegative shift.
 pub(super) fn shifted_difference(left: &[BigInt], right: &[BigInt], shift: usize) -> Vec<BigInt> {
-    let mut result = vec![BigInt::from(0); left.len().max(right.len())];
-    for (index, coefficient) in left.iter().enumerate() {
-        result[index] += coefficient;
-    }
-    for (index, coefficient) in right.iter().enumerate() {
-        result[index] -= coefficient << shift;
+    let len = left.len().max(right.len());
+    let mut result = Vec::with_capacity(len);
+    result.extend_from_slice(left);
+    result.resize(len, BigInt::from(0));
+    if shift == 0 {
+        for (index, coefficient) in right.iter().enumerate() {
+            if coefficient.sign() != Sign::NoSign {
+                result[index] -= coefficient;
+            }
+        }
+    } else {
+        for (index, coefficient) in right.iter().enumerate() {
+            if coefficient.sign() != Sign::NoSign {
+                result[index] -= coefficient << shift;
+            }
+        }
     }
     result
 }
