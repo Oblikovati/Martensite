@@ -145,11 +145,23 @@ impl InterfaceLineBuffer {
     pub fn add_bytes(&mut self, text: &[u8], lntext: i32) -> Result<(), Failure> {
         let room = self.my_max - self.my_len - self.my_init;
         let lnt = lntext.min(room);
-        for i in 1..=lnt {
-            let byte = text.get((i - 1) as usize).copied().unwrap_or(0);
-            self.set(self.my_len + i, byte)?;
+        if lnt > 0 {
+            let start = self.my_len as usize;
+            let count = lnt as usize;
+            if self.my_len >= 0 && start + count <= self.my_line.len() {
+                let copy_len = count.min(text.len());
+                self.my_line[start..start + copy_len].copy_from_slice(&text[..copy_len]);
+                if copy_len < count {
+                    self.my_line[start + copy_len..start + count].fill(0);
+                }
+            } else {
+                for i in 1..=lnt {
+                    let byte = text.get((i - 1) as usize).copied().unwrap_or(0);
+                    self.set(self.my_len + i, byte)?;
+                }
+            }
+            self.my_len += lnt;
         }
-        self.my_len += lnt.max(0);
         self.set(self.my_len + 1, 0)
     }
     /// `Add(const AsciiString&)`.
@@ -212,11 +224,13 @@ impl InterfaceLineBuffer {
         slot.copied().ok_or_else(|| self.out_of_range(index))
     }
     fn set(&mut self, index: i32, byte: u8) -> Result<(), Failure> {
-        let error = self.out_of_range(index);
-        let slot = usize::try_from(index - 1)
+        let Some(slot) = usize::try_from(index - 1)
             .ok()
-            .and_then(|i| self.my_line.get_mut(i));
-        *slot.ok_or(error)? = byte;
+            .and_then(|i| self.my_line.get_mut(i))
+        else {
+            return Err(self.out_of_range(index));
+        };
+        *slot = byte;
         Ok(())
     }
     fn out_of_range(&self, index: i32) -> Failure {
