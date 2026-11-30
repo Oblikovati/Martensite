@@ -25,6 +25,25 @@ impl<K, V> ChainedSlots<K, V> {
     }
     /// Empties the map in bucket/chain order; `release` frees the table.
     pub(in crate::ncollection) fn clear(&mut self, release: bool) {
+        if self.payload.len() == 0 {
+            self.chains.reset(release);
+            return;
+        }
+        if !std::mem::needs_drop::<K>() && !std::mem::needs_drop::<V>() {
+            self.chains.reset(release);
+            if release {
+                self.payload = Default::default();
+            } else {
+                self.payload.clear();
+            }
+            return;
+        }
+        if self.chains.walks_slots() {
+            let payload = std::mem::take(&mut self.payload);
+            self.chains.reset(release);
+            payload.drop_in_slot_order();
+            return;
+        }
         let order = self.chains.order();
         let payload = std::mem::take(&mut self.payload);
         self.chains.reset(release);

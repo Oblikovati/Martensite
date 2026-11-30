@@ -197,15 +197,80 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(Handle::new(curve))
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
+        {
+            let state = self.state.read();
+            match state.kind {
+                CurveType::Line => return Ok(martensite_tkmath::elclib::value(u, &state.line)),
+                CurveType::Circle => return Ok(martensite_tkmath::elclib::value(u, &state.circle)),
+                _ => {}
+            }
+        }
         eval::d0(&self.snapshot(), u)
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
+        {
+            let state = self.state.read();
+            if state.first_surface.is_null() && state.last_surface.is_null() {
+                match state.kind {
+                    CurveType::Line => {
+                        let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                        return Ok(GeomCurveD1 { point, d1 });
+                    }
+                    CurveType::Circle => {
+                        let (point, d1) = martensite_tkmath::elclib::d1(u, &state.circle);
+                        return Ok(GeomCurveD1 { point, d1 });
+                    }
+                    _ => {}
+                }
+            }
+        }
         eval::d1(&self.snapshot(), u)
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
+        {
+            let state = self.state.read();
+            if state.first_surface.is_null() && state.last_surface.is_null() {
+                match state.kind {
+                    CurveType::Line => {
+                        let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                        return Ok(GeomCurveD2 {
+                            point,
+                            d1,
+                            d2: Vector3::new(0., 0., 0.),
+                        });
+                    }
+                    CurveType::Circle => {
+                        let (point, d1, d2) = martensite_tkmath::elclib::d2(u, &state.circle);
+                        return Ok(GeomCurveD2 { point, d1, d2 });
+                    }
+                    _ => {}
+                }
+            }
+        }
         eval::d2(&self.snapshot(), u)
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
+        {
+            let state = self.state.read();
+            if state.first_surface.is_null() && state.last_surface.is_null() {
+                match state.kind {
+                    CurveType::Line => {
+                        let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                        return Ok(GeomCurveD3 {
+                            point,
+                            d1,
+                            d2: Vector3::new(0., 0., 0.),
+                            d3: Vector3::new(0., 0., 0.),
+                        });
+                    }
+                    CurveType::Circle => {
+                        let (point, d1, d2, d3) = martensite_tkmath::elclib::d3(u, &state.circle);
+                        return Ok(GeomCurveD3 { point, d1, d2, d3 });
+                    }
+                    _ => {}
+                }
+            }
+        }
         eval::d3(&self.snapshot(), u)
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {

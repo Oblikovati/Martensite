@@ -114,6 +114,9 @@ impl SlotChains {
     }
     /// Every linked slot in traversal order: bucket `0..=NbBuckets`, then each chain, or by slot.
     pub(super) fn order(&self) -> Vec<usize> {
+        if self.links.is_empty() {
+            return Vec::new();
+        }
         if self.walks_slots {
             return (0..self.links.len()).collect();
         }
