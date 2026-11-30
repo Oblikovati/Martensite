@@ -123,7 +123,8 @@ impl PartialOrd for ExactRatio {
         Some(self.cmp(other))
     }
 }
-/// Hybrid binary/Euclidean GCD on magnitudes, avoiding division when bit lengths are close.
+/// Lehmer's multi-precision GCD on magnitudes, falling back to `u64` binary GCD once
+/// both operands fit in 64 bits.
 pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &BigInt) -> BigInt {
     use num_bigint::BigUint;
     let mut a = left.magnitude().clone();
@@ -134,40 +135,105 @@ pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &B
     if b == BigUint::ZERO {
         return BigInt::from_biguint(Sign::Plus, a);
     }
-    let tz_a = a.trailing_zeros().unwrap_or(0);
-    let tz_b = b.trailing_zeros().unwrap_or(0);
-    let shift = tz_a.min(tz_b);
-    if tz_a > 0 {
-        a >>= tz_a;
+    if a < b {
+        std::mem::swap(&mut a, &mut b);
     }
-    if tz_b > 0 {
-        b >>= tz_b;
-    }
-    while a != BigUint::ZERO && b != BigUint::ZERO {
-        if a.bits() <= 64 && b.bits() <= 64 {
+    while b != BigUint::ZERO {
+        let a_bits = a.bits();
+        if a_bits <= 64 {
             let g = binary_gcd_u64(
                 u64::try_from(&a).unwrap_or(0),
                 u64::try_from(&b).unwrap_or(0),
             );
-            return BigInt::from_biguint(Sign::Plus, BigUint::from(g) << shift);
+            return BigInt::from_biguint(Sign::Plus, BigUint::from(g));
         }
-        if a < b {
-            std::mem::swap(&mut a, &mut b);
-        }
-        if a.bits() > b.bits() + 32 {
+        let b_bits = b.bits();
+        // When bit lengths differ by more than a word, one remainder step shrinks `a` fastest.
+        if a_bits > b_bits + 62 {
             a %= &b;
-        } else {
-            a -= &b;
+            std::mem::swap(&mut a, &mut b);
+            continue;
         }
-        if a != BigUint::ZERO {
-            let tz = a.trailing_zeros().unwrap_or(0);
-            if tz > 0 {
-                a >>= tz;
+        let shift = a_bits - 62;
+        let x = top_bits_shifted(&a, shift);
+        let y = top_bits_shifted(&b, shift);
+        let (u0, v0, u1, v1, even) = lehmer_cofactors(x, y);
+        if u1 == 0 {
+            a %= &b;
+            std::mem::swap(&mut a, &mut b);
+        } else {
+            let (new_a, new_b) = if even {
+                (&a * u0 - &b * v0, &b * v1 - &a * u1)
+            } else {
+                (&b * v0 - &a * u0, &a * u1 - &b * v1)
+            };
+            a = new_a;
+            b = new_b;
+            if a < b {
+                std::mem::swap(&mut a, &mut b);
             }
         }
     }
-    let result = if a == BigUint::ZERO { b } else { a };
-    BigInt::from_biguint(Sign::Plus, result << shift)
+    BigInt::from_biguint(Sign::Plus, a)
+}
+
+/// Extracts `(n >> shift) as u64` without allocating a shifted `BigUint`.
+/// Precondition: `n.bits() <= shift + 64`.
+#[inline]
+fn top_bits_shifted(n: &num_bigint::BigUint, shift: u64) -> u64 {
+    let limb_idx = (shift / 64) as usize;
+    let bit_off = (shift % 64) as u32;
+    let mut digits = n.iter_u64_digits();
+    let len = digits.len();
+    if limb_idx >= len {
+        return 0;
+    }
+    let lo = digits.nth(limb_idx).unwrap_or(0);
+    if bit_off == 0 {
+        return lo;
+    }
+    let hi = digits.next().unwrap_or(0);
+    (lo >> bit_off) | (hi << (64 - bit_off))
+}
+
+/// Runs single-word Lehmer steps on 62-bit prefixes `(x, y)` (`0 <= y <= x < 2^62`),
+/// returning `(u0, v0, u1, v1, even)` such that every step is exact on `(a, b)`.
+#[inline]
+fn lehmer_cofactors(mut x: u64, mut y: u64) -> (u64, u64, u64, u64, bool) {
+    let (mut u0, mut v0, mut u1, mut v1): (u64, u64, u64, u64) = (1, 0, 0, 1);
+    let mut even = true;
+    loop {
+        let (q_min, q_max) = if even {
+            if y <= u1 || x < v0 {
+                break;
+            }
+            ((x - v0) / (y + v1), (x + u0) / (y - u1))
+        } else {
+            if y <= v1 || x < u0 {
+                break;
+            }
+            ((x - u0) / (y + u1), (x + v0) / (y - v1))
+        };
+        if q_min != q_max {
+            break;
+        }
+        let q = q_min;
+        let next_y = x - q * y;
+        let Some(next_u1) = q.checked_mul(u1).and_then(|p| u0.checked_add(p)) else {
+            break;
+        };
+        let Some(next_v1) = q.checked_mul(v1).and_then(|p| v0.checked_add(p)) else {
+            break;
+        };
+        x = y;
+        y = next_y;
+        u0 = u1;
+        u1 = next_u1;
+        v0 = v1;
+        v1 = next_v1;
+        even = !even;
+    }
+    (u0, v0, u1, v1, even)
 }
 
 fn binary_gcd_u64(mut a: u64, mut b: u64) -> u64 {
@@ -268,5 +334,38 @@ mod tests {
             );
         }
         assert!(ExactRatio::from_finite(0.1) > ExactRatio::new(1.into(), 10.into()));
+    }
+
+    #[test]
+    fn lehmer_gcd_matches_euclid_on_large_inputs() {
+        let euclid = |left: &BigInt, right: &BigInt| -> BigInt {
+            let mut a = left.magnitude().clone();
+            let mut b = right.magnitude().clone();
+            while b != num_bigint::BigUint::ZERO {
+                let r = a % &b;
+                a = b;
+                b = r;
+            }
+            BigInt::from_biguint(Sign::Plus, a)
+        };
+        // Consecutive Fibonacci numbers (worst case for Euclidean quotients) up to ~2000 bits.
+        let (mut f0, mut f1) = (BigInt::from(1), BigInt::from(1));
+        for _ in 0..3000 {
+            let next = &f0 + &f1;
+            f0 = f1;
+            f1 = next;
+        }
+        assert_eq!(positive_gcd_bigint(&f1, &f0), BigInt::from(1));
+        let factor = (BigInt::from(1) << 300) + BigInt::from(123456789012345_u64);
+        let a = &f1 * &factor;
+        let b = &f0 * &factor;
+        assert_eq!(positive_gcd_bigint(&a, &b), factor);
+        assert_eq!(positive_gcd_bigint(&a, &b), euclid(&a, &b));
+        let shifted_a = (&f1 << 127) + BigInt::from(1);
+        let shifted_b = (&f0 << 64) + BigInt::from(3);
+        assert_eq!(
+            positive_gcd_bigint(&shifted_a, &shifted_b),
+            euclid(&shifted_a, &shifted_b)
+        );
     }
 }
