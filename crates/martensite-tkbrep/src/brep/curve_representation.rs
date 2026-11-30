@@ -38,6 +38,12 @@ impl CurveRepresentationBase {
         self.location.read().clone()
     }
 
+    /// Compares the stored location with `other` under the read lock without cloning.
+    #[inline]
+    pub(crate) fn is_location_equal(&self, other: &Location) -> bool {
+        *self.location.read() == *other
+    }
+
     /// `Location(L)`; `base.set_location(&location)`.
     pub fn set_location(&self, location: &Location) {
         *self.location.write() = location.clone();

@@ -205,9 +205,10 @@ impl CurveOnSurfaceState {
             c.dump_json(s, d)
         })
     }
+    #[inline]
     pub(super) fn is_on(&self, surface: &Handle<dyn GeomSurface>, location: &Location) -> bool {
         *surface == self.fields.read().surface
-            && *location == self.gcurve.representation().location()
+            && self.gcurve.representation().is_location_equal(location)
     }
 
     pub(super) fn surface(&self) -> Handle<dyn GeomSurface> {
