@@ -23,6 +23,22 @@ use martensite_tkmath::bsplslib::{Cache, SharedBSplineSurfaceCache};
 use martensite_tkmath::elslib;
 use martensite_tkmath::gp::Vector3;
 
+/// Read-only fast path for elementary surfaces (Plane, Cylinder, Cone, Sphere, Torus)
+/// so callers avoid acquiring an exclusive write lock on every evaluation.
+#[inline]
+pub(super) fn try_evaluate_elementary<O: SurfaceEvalOrder>(
+    state: &SurfaceState,
+    u: f64,
+    v: f64,
+) -> Option<O::Output> {
+    let snapped: Snapped = if O::SNAPS {
+        snap(state, u, v)
+    } else {
+        Snapped::raw(u, v)
+    };
+    O::elementary(&state.data, snapped.u, snapped.v)
+}
+
 /// The shared switch of EvalD0..EvalD3 on the surface kind: elementary kinds and
 /// the swept, offset and default branches read the snapped parameters, the
 /// evaluation representation the raw ones; `evaluate::<EvalD1>(&mut s, u, v)?`.

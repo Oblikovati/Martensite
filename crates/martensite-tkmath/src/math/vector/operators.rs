@@ -16,9 +16,11 @@ impl<T: VectorItem> Index<i32> for VectorBase<'_, T> {
     #[inline]
     #[track_caller]
     fn index(&self, index: i32) -> &T {
-        let (lower, upper) = (self.lower(), self.upper());
-        self.value(index)
-            .unwrap_or_else(|_| index_out_of_bounds(index, lower, upper))
+        let offset = i64::from(index) - i64::from(self.lower);
+        if offset < 0 || offset as usize >= self.length {
+            index_out_of_bounds(index, self.lower(), self.upper());
+        }
+        &self.values()[offset as usize]
     }
 }
 /// `operator()(int)` with the caller-guaranteed index of a bounded loop;
@@ -27,9 +29,11 @@ impl<T: VectorItem> IndexMut<i32> for VectorBase<'_, T> {
     #[inline]
     #[track_caller]
     fn index_mut(&mut self, index: i32) -> &mut T {
-        let (lower, upper) = (self.lower(), self.upper());
-        self.change_value(index)
-            .unwrap_or_else(|_| index_out_of_bounds(index, lower, upper))
+        let offset = i64::from(index) - i64::from(self.lower);
+        if offset < 0 || offset as usize >= self.length {
+            index_out_of_bounds(index, self.lower(), self.upper());
+        }
+        &mut self.values_mut()[offset as usize]
     }
 }
 /// The precondition failure of vector indexing: the index and the bounds it missed.

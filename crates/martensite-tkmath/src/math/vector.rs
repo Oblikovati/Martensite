@@ -93,18 +93,22 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
         result
     }
     /// Returns the signed length; `vector.length()`.
+    #[inline]
     pub fn length(&self) -> i32 {
         self.length as i32
     }
     /// Returns the element count as `size_t`; `vector.size()`.
+    #[inline]
     pub fn size(&self) -> usize {
         self.length
     }
     /// Returns the first declared index; `vector.lower()`.
+    #[inline]
     pub fn lower(&self) -> i32 {
         self.lower
     }
     /// Returns the final declared index; `vector.upper()`.
+    #[inline]
     pub fn upper(&self) -> i32 {
         (i64::from(self.lower) + self.length as i64 - 1) as i32
     }
@@ -152,11 +156,13 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
         self.values_mut().copy_from_slice(source.values());
         Ok(())
     }
+    #[inline]
     fn index_offset(&self, index: i32) -> Result<usize, Failure> {
-        if index < self.lower() || index > self.upper() {
+        let offset = i64::from(index) - i64::from(self.lower);
+        if offset < 0 || offset as usize >= self.length {
             return Err(Failure::out_of_range("NCollection_Array1::Value"));
         }
-        Ok((i64::from(index) - i64::from(self.lower)) as usize)
+        Ok(offset as usize)
     }
 }
 fn failure(kind: &'static str, message: &str) -> Failure {
