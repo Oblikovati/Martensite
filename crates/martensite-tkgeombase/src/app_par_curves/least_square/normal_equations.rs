@@ -245,6 +245,38 @@ impl LeastSquare {
         );
         let [mut taf1, mut taf2, mut taf3, mut tab1, mut tab2] = [0.; 5];
         let (mut v1, mut v2): (f64, f64) = (0., 0.);
+        // Validate loop-invariant vector bounds once so the inner loop indexes directly.
+        if self.first_p <= self.last_p && self.na > 0 {
+            let max_nb = (self.na - 1) * neq + (self.last_p + self.a.lower_row() - self.first_p);
+            let min_nb = self.a.lower_row();
+            let _ = rhs.b.value(min_nb)?;
+            let _ = rhs.b.value(max_nb)?;
+            if first {
+                let _ = rhs.v1.value(min_nb)?;
+                let _ = rhs.v1.value(max_nb)?;
+            }
+            if last {
+                let _ = rhs.v2.value(min_nb)?;
+                let _ = rhs.v2.value(max_nb)?;
+            }
+            let max_u = (self.na - 1) * nincx + (self.resfin - self.resinit + 1);
+            if max_u >= 1 {
+                let _ = tab.value(1)?;
+                let _ = tab.value(max_u)?;
+                if first {
+                    let _ = the_v1.value(1)?;
+                    let _ = the_v1.value(max_u)?;
+                }
+                if last {
+                    let _ = the_v2.value(1)?;
+                    let _ = the_v2.value(max_u)?;
+                }
+            }
+            if self.resinit <= self.resfin {
+                let _ = self.a.value(self.first_p, self.resinit)?;
+                let _ = self.a.value(self.last_p, self.resfin)?;
+            }
+        }
         for k in self.first_p..=self.last_p {
             let indexdeb: i32 = *self.myindex.value(k)? + 1;
             let (jinit, jfin) = (
@@ -255,23 +287,23 @@ impl LeastSquare {
             for i in 0..self.na {
                 let nb: i32 = i * neq + k1;
                 if first {
-                    v1 = *rhs.v1.value(nb)?;
+                    v1 = rhs.v1[nb];
                 }
                 if last {
-                    v2 = *rhs.v2.value(nb)?;
+                    v2 = rhs.v2[nb];
                 }
-                let b: f64 = *rhs.b.value(nb)?;
+                let b: f64 = rhs.b[nb];
                 let inc: i32 = i * nincx - self.resinit + 1;
                 for j in jinit..=jfin {
-                    let akj: f64 = *self.a.value(k, j)?;
+                    let akj: f64 = self.a[(k, j)];
                     let u: i32 = j + inc;
                     if first {
-                        *the_v1.change_value(u)? += akj * v1;
+                        the_v1[u] += akj * v1;
                     }
                     if last {
-                        *the_v2.change_value(u)? += akj * v2;
+                        the_v2[u] += akj * v2;
                     }
-                    *tab.change_value(u)? += akj * b;
+                    tab[u] += akj * b;
                 }
                 if first {
                     taf1 += v1 * v1;

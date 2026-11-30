@@ -75,16 +75,29 @@ fn reduce_diagonal(
     Ok(true)
 }
 /// `dot = dot + a(idot1 + idot) * b(idot2 + idot)` for `idot = 1..=length`.
+#[inline]
 fn profile_dot(
     left: &Vector<'_>,
     right: &Vector<'_>,
     [left_base, right_base]: [i32; 2],
     length: i32,
 ) -> Result<f64, Failure> {
+    if length <= 0 {
+        return Ok(0.0);
+    }
+    let _ = checked(left, left_base + 1)?;
+    let _ = checked(left, left_base + length)?;
+    let _ = checked(right, right_base + 1)?;
+    let _ = checked(right, right_base + length)?;
+    let l_start = (left_base + 1 - left.lower()) as usize;
+    let r_start = (right_base + 1 - right.lower()) as usize;
+    let len = length as usize;
+    let l_slice = &left.values()[l_start..l_start + len];
+    let r_slice = &right.values()[r_start..r_start + len];
     let mut dot = 0.0;
-    for idot in 1..=length {
-        // `dot += x` is the same IEEE operation as the `dot = dot + x`.
-        dot += checked(left, left_base + idot)? * checked(right, right_base + idot)?;
+    for (&l, &r) in l_slice.iter().zip(r_slice.iter()) {
+        // `dot += x` is the same IEEE operation as `dot = dot + x`.
+        dot += l * r;
     }
     Ok(dot)
 }

@@ -45,29 +45,27 @@ fn with_lower_basis_buf<R>(
     }
 }
 
-// A(i, j) = value, with the checked access the retained file compiles out (an index
-// outside A is undefined natively, index-range failure here).
-#[inline]
-fn put(a: &mut Matrix<'_>, i: i32, j: i32, value: f64) -> Result<(), Failure> {
-    *a.change_value(i, j)? = value;
-    Ok(())
-}
-
 /// `AppParCurves::BernsteinMatrix(NbPoles, U, A)`: `A(i, j)` is the Bernstein
 /// function j of degree NbPoles - 1 at `U(i)` (rows as the indexes of `u`, columns
 /// from 1); `bernstein_matrix(4, &u, &mut a)?`.
 pub fn bernstein_matrix(nb_poles: i32, u: &Vector<'_>, a: &mut Matrix<'_>) -> Result<(), Failure> {
     with_lower_basis_buf(nb_poles, |b| {
         let n = b.len();
-        for i in u.lower()..=u.upper() {
+        let (u_lo, u_hi) = (u.lower(), u.upper());
+        if u_lo <= u_hi {
+            // Validate bounds once so the inner loop writes directly without per-cell Result checks.
+            let _ = a.change_value(u_lo, 1)?;
+            let _ = a.change_value(u_hi, nb_poles)?;
+        }
+        for i in u_lo..=u_hi {
             let u0: f64 = u[i];
             let u1: f64 = 1. - u0;
             fill_lower_basis(u0, b);
-            put(a, i, 1, u1 * b[0])?;
-            put(a, i, nb_poles, u0 * b[n - 1])?;
+            a[(i, 1)] = u1 * b[0];
+            a[(i, nb_poles)] = u0 * b[n - 1];
             for j in 2..=nb_poles - 1 {
                 let idx = (j - 1) as usize;
-                put(a, i, j, u1 * b[idx] + u0 * b[idx - 1])?;
+                a[(i, j)] = u1 * b[idx] + u0 * b[idx - 1];
             }
         }
         Ok(())
@@ -85,19 +83,26 @@ pub fn bernstein(
     let ndeg: f64 = f64::from(nb_poles - 1);
     with_lower_basis_buf(nb_poles, |b| {
         let n = b.len();
-        for i in u.lower()..=u.upper() {
+        let (u_lo, u_hi) = (u.lower(), u.upper());
+        if u_lo <= u_hi {
+            let _ = a.change_value(u_lo, 1)?;
+            let _ = a.change_value(u_hi, nb_poles)?;
+            let _ = da.change_value(u_lo, 1)?;
+            let _ = da.change_value(u_hi, nb_poles)?;
+        }
+        for i in u_lo..=u_hi {
             let u0: f64 = u[i];
             let u1: f64 = 1. - u0;
             fill_lower_basis(u0, b);
-            put(da, i, 1, -ndeg * b[0])?;
-            put(da, i, nb_poles, ndeg * b[n - 1])?;
-            put(a, i, 1, u1 * b[0])?;
-            put(a, i, nb_poles, u0 * b[n - 1])?;
+            da[(i, 1)] = -ndeg * b[0];
+            da[(i, nb_poles)] = ndeg * b[n - 1];
+            a[(i, 1)] = u1 * b[0];
+            a[(i, nb_poles)] = u0 * b[n - 1];
             for j in 2..=nb_poles - 1 {
                 let idx = (j - 1) as usize;
                 let (bj, bj1) = (b[idx], b[idx - 1]);
-                put(da, i, j, ndeg * (bj1 - bj))?;
-                put(a, i, j, u1 * bj + u0 * bj1)?;
+                da[(i, j)] = ndeg * (bj1 - bj);
+                a[(i, j)] = u1 * bj + u0 * bj1;
             }
         }
         Ok(())

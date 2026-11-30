@@ -39,7 +39,8 @@ pub fn cone_dn(
 ) -> Vector3 {
     let frame = Frame::of(position);
     let turned = u + f64::from(nu) * std::f64::consts::FRAC_PI_2;
-    let radial = frame.x * martensite_cmath::cos(turned) + frame.y * martensite_cmath::sin(turned);
+    let (sin_t, cos_t) = martensite_cmath::sincos(turned);
+    let radial = frame.x * cos_t + frame.y * sin_t;
     if nv == 0 {
         let scaled = radial * (radius + v * martensite_cmath::sin(semi_angle));
         return vector(if nu == 0 {
@@ -49,8 +50,9 @@ pub fn cone_dn(
         });
     }
     if nv == 1 {
-        let scaled = radial * martensite_cmath::sin(semi_angle);
-        let axial = frame.z * martensite_cmath::cos(semi_angle);
+        let (sin_a, cos_a) = martensite_cmath::sincos(semi_angle);
+        let scaled = radial * sin_a;
+        let axial = frame.z * cos_a;
         return vector(if nu == 0 { scaled + axial } else { scaled });
     }
     zero()
@@ -62,10 +64,8 @@ pub fn cylinder_dn(u: f64, _v: f64, position: Axis3, radius: f64, nu: i32, nv: i
         return Vector3::default();
     }
     if nv == 0 {
-        let (cosine, sine) = (
-            radius * martensite_cmath::cos(u),
-            radius * martensite_cmath::sin(u),
-        );
+        let (sin_u, cos_u) = martensite_cmath::sincos(u);
+        let (cosine, sine) = (radius * cos_u, radius * sin_u);
         let (a, b) = if quarter(nu, 6) {
             (-cosine, -sine)
         } else if quarter(nu, 5) {
@@ -90,14 +90,12 @@ pub fn sphere_dn(u: f64, v: f64, position: Axis3, radius: f64, nu: i32, nv: i32)
     if invalid_order(nu, nv) {
         return Vector3::default();
     }
-    let (cos_u, sin_u, ring) = (
-        martensite_cmath::cos(u),
-        martensite_cmath::sin(u),
-        radius * martensite_cmath::cos(v),
-    );
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let (sin_v, cos_v) = martensite_cmath::sincos(v);
+    let ring = radius * cos_v;
     let frame = Frame::of(position);
     if nu == 0 {
-        let height = radius * martensite_cmath::sin(v);
+        let height = radius * sin_v;
         let local = if is_odd(nv) {
             frame.triple(-height * cos_u, -height * sin_u, ring)
         } else {
@@ -113,13 +111,7 @@ pub fn sphere_dn(u: f64, v: f64, position: Axis3, radius: f64, nu: i32, nv: i32)
         };
         return negated_unless(local, !(quarter(nu, 2) || quarter(nu, 1)));
     }
-    sphere_mixed(
-        frame,
-        (cos_u, sin_u),
-        (ring, radius * martensite_cmath::sin(v)),
-        nu,
-        nv,
-    )
+    sphere_mixed(frame, (cos_u, sin_u), (ring, radius * sin_v), nu, nv)
 }
 fn sphere_mixed(
     frame: Frame,
@@ -174,11 +166,13 @@ struct TorusTerms {
 }
 impl TorusTerms {
     fn new(u: f64, v: f64, major: f64, minor: f64) -> Self {
+        let (sin_u, cos_u) = martensite_cmath::sincos(u);
+        let (sin_v, cos_v) = martensite_cmath::sincos(v);
         Self {
-            cos_u: martensite_cmath::cos(u),
-            sin_u: martensite_cmath::sin(u),
-            tube_cos: minor * martensite_cmath::cos(v),
-            tube_sin: minor * martensite_cmath::sin(v),
+            cos_u,
+            sin_u,
+            tube_cos: minor * cos_v,
+            tube_sin: minor * sin_v,
             tolerance: torus_tolerance(major, minor),
         }
     }

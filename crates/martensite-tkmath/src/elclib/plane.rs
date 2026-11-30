@@ -41,18 +41,16 @@ pub fn line_value_2d(u: f64, position: Axis2d) -> Point2 {
     Point2::from(position.direction().xy() * u + position.location().xy())
 }
 /// Planar circle point; `circle_value_2d(0.5,frame,2.0)`.
+#[inline]
 pub fn circle_value_2d(u: f64, position: Axis22d, radius: f64) -> Point2 {
-    Frame::of(position).point(
-        radius * martensite_cmath::cos(u),
-        radius * martensite_cmath::sin(u),
-    )
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    Frame::of(position).point(radius * cosine, radius * sine)
 }
 /// Planar ellipse point; `ellipse_value_2d(0.5,frame,3.0,2.0)`.
+#[inline]
 pub fn ellipse_value_2d(u: f64, position: Axis22d, major: f64, minor: f64) -> Point2 {
-    Frame::of(position).point(
-        major * martensite_cmath::cos(u),
-        minor * martensite_cmath::sin(u),
-    )
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    Frame::of(position).point(major * cosine, minor * sine)
 }
 /// Planar hyperbola point; `hyperbola_value_2d(0.5,frame,3.0,2.0)`.
 pub fn hyperbola_value_2d(u: f64, position: Axis22d, major: f64, minor: f64) -> Point2 {

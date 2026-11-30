@@ -23,13 +23,11 @@ fn zero() -> Vector3 {
 }
 
 /// Cone point with derivatives up to the second; `cone_d2(0.5,1.0,frame,2.0,0.3)`.
+#[inline]
 pub fn cone_d2(u: f64, v: f64, position: Axis3, radius: f64, semi_angle: f64) -> SurfaceD2 {
     let frame = Frame::of(position);
-    let (cos_u, sin_u) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
-    let (cos_a, sin_a) = (
-        martensite_cmath::cos(semi_angle),
-        martensite_cmath::sin(semi_angle),
-    );
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let (sin_a, cos_a) = martensite_cmath::sincos(semi_angle);
     let ring = radius + v * sin_a;
     let (a1, a2, a3) = (ring * cos_u, ring * sin_u, v * cos_a);
     let (r1, r2) = (sin_a * cos_u, sin_a * sin_u);
@@ -44,12 +42,11 @@ pub fn cone_d2(u: f64, v: f64, position: Axis3, radius: f64, semi_angle: f64) ->
     }
 }
 /// Cylinder point with derivatives up to the second; `cylinder_d2(0.5,1.0,frame,2.0)`.
+#[inline]
 pub fn cylinder_d2(u: f64, v: f64, position: Axis3, radius: f64) -> SurfaceD2 {
     let frame = Frame::of(position);
-    let (a1, a2) = (
-        radius * martensite_cmath::cos(u),
-        radius * martensite_cmath::sin(u),
-    );
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let (a1, a2) = (radius * cos_u, radius * sin_u);
     let circle = frame.pair(a1, a2);
     SurfaceD2 {
         point: frame.point(circle + frame.z * v),
@@ -61,13 +58,12 @@ pub fn cylinder_d2(u: f64, v: f64, position: Axis3, radius: f64) -> SurfaceD2 {
     }
 }
 /// Sphere point with derivatives up to the second; `sphere_d2(0.5,0.2,frame,2.0)`.
+#[inline]
 pub fn sphere_d2(u: f64, v: f64, position: Axis3, radius: f64) -> SurfaceD2 {
     let frame = Frame::of(position);
-    let (cos_u, sin_u) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
-    let (ring, height) = (
-        radius * martensite_cmath::cos(v),
-        radius * martensite_cmath::sin(v),
-    );
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let (sin_v, cos_v) = martensite_cmath::sincos(v);
+    let (ring, height) = (radius * cos_v, radius * sin_v);
     let (a1, a2, a3, a4) = (ring * cos_u, ring * sin_u, height * cos_u, height * sin_u);
     let circle = frame.pair(a1, a2);
     let axial = frame.z * height;

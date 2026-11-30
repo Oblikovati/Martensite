@@ -5,35 +5,21 @@ use martensite_tkernel::standard::integer::{is_even, is_odd};
 /// Chooses the cos/sin pattern of the N-th derivative by `N mod 4` in the branch order
 /// (`N == 1` first); wrapping arithmetic keeps `i32::MAX` defined.
 fn elliptic_coefficients(u: f64, major: f64, minor: f64, n: i32) -> (f64, f64) {
+    let (sine, cosine) = martensite_cmath::sincos(u);
     if n == 1 {
-        return (
-            major * -martensite_cmath::sin(u),
-            minor * martensite_cmath::cos(u),
-        );
+        return (major * -sine, minor * cosine);
     }
     if n.wrapping_add(2) % 4 == 0 {
-        return (
-            major * -martensite_cmath::cos(u),
-            minor * -martensite_cmath::sin(u),
-        );
+        return (major * -cosine, minor * -sine);
     }
     if n.wrapping_add(1) % 4 == 0 {
-        return (
-            major * martensite_cmath::sin(u),
-            minor * -martensite_cmath::cos(u),
-        );
+        return (major * sine, minor * -cosine);
     }
     if n % 4 == 0 {
-        return (
-            major * martensite_cmath::cos(u),
-            minor * martensite_cmath::sin(u),
-        );
+        return (major * cosine, minor * sine);
     }
     if n.wrapping_sub(1) % 4 == 0 {
-        return (
-            major * -martensite_cmath::sin(u),
-            minor * martensite_cmath::cos(u),
-        );
+        return (major * -sine, minor * cosine);
     }
     (0.0, 0.0)
 }
