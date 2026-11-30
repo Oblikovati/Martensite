@@ -64,15 +64,23 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
     }
     /// Borrows external elements; `Vector::from_buffer(&mut values,1,3)?`.
     pub fn from_buffer(values: &'a mut [T], lower: i32, upper: i32) -> Result<Self, Failure> {
-        let mut result = Self::with_bounds(lower, upper)?;
-        if values.len() < result.length {
+        let length = i64::from(upper) - i64::from(lower) + 1;
+        if length < 0 {
+            return Err(ArrayError::Bounds { lower, upper }.into_failure("math_VectorBase"));
+        }
+        let length = length as usize;
+        if values.len() < length {
             return Err(failure(
                 "Standard_DimensionMismatch",
                 "vector buffer is shorter than its bounds",
             ));
         }
-        result.storage = VectorStorage::Borrowed(&mut values[..result.length]);
-        Ok(result)
+        Ok(Self {
+            lower,
+            length,
+            inline: [T::ZERO; 32],
+            storage: VectorStorage::Borrowed(&mut values[..length]),
+        })
     }
     /// Copies two geometric coordinates into bounds 1..2; `Vector::from_xy(Xy::new(1.0,2.0))`.
     pub fn from_xy(point: Xy) -> Self {
