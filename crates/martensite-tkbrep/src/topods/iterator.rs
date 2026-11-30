@@ -65,7 +65,9 @@ impl ShapeIterator {
         };
         self.tshape = shape.tshape().clone();
         self.index = 0;
-        self.update_current_shape();
+        if self.more() {
+            self.update_current_shape();
+        }
     }
 
     /// `More()`: true while a sub-shape remains; `iterator.more()`.
@@ -84,7 +86,9 @@ impl ShapeIterator {
             return;
         }
         self.index += 1;
-        self.update_current_shape();
+        if self.more() {
+            self.update_current_shape();
+        }
     }
 
     /// `Value()`: the current composed sub-shape; Standard_NoSuchObject when there is
@@ -122,8 +126,10 @@ impl ShapeIterator {
             return;
         };
         self.shape = child;
-        let orientation = top_abs::compose(self.orientation, self.shape.orientation());
-        self.shape.set_orientation(orientation);
+        if self.orientation != Orientation::Forward {
+            let orientation = top_abs::compose(self.orientation, self.shape.orientation());
+            self.shape.set_orientation(orientation);
+        }
         if self.location.is_identity() {
             return;
         }
@@ -131,8 +137,7 @@ impl ShapeIterator {
         // locations already carry (a negative power exists only for a datum that was
         // inverted once), so it builds no item that could fail.
         if let Ok(location) = self.location.multiplied(self.shape.location()) {
-            let (tshape, orientation) = (self.shape.tshape().clone(), self.shape.orientation());
-            self.shape = Shape::from_parts(tshape, location, orientation);
+            let _ = self.shape.set_location(&location, false);
         }
     }
 }

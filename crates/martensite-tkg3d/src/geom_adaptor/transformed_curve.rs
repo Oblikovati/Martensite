@@ -164,16 +164,50 @@ impl GeomAdaptorTransformedCurve {
     pub fn geom_curve(&self) -> Handle<dyn GeomCurve> {
         self.curve.curve()
     }
-    // The adapted curve: the curve on a surface when loaded, else the 3D adaptor.
-    fn source(&self) -> Handle<dyn Adaptor3dCurve> {
-        let con_surf = self.state.read().con_surf.clone();
-        if con_surf.is_null() {
-            return self.curve.clone().cast();
+    // Borrows the active source adaptor without cloning or RTTI-casting `self.curve`
+    // in the common 3D-curve case; releases `self.state` before calling `f`.
+    #[inline]
+    fn with_source<R>(&self, f: impl FnOnce(&dyn Adaptor3dCurve) -> R) -> R {
+        let con_surf = {
+            let state = self.state.read();
+            if state.con_surf.is_null() {
+                None
+            } else {
+                Some(state.con_surf.clone())
+            }
+        };
+        match con_surf.as_ref().and_then(Handle::get) {
+            Some(con_surf) => f(con_surf),
+            None => f(&*self.curve),
         }
-        con_surf.cast()
+    }
+    // Reads both the active source and optional non-identity transform in one lock.
+    #[inline]
+    fn with_source_and_trsf<R>(
+        &self,
+        f: impl FnOnce(&dyn Adaptor3dCurve, Option<Transform3>) -> R,
+    ) -> R {
+        let (con_surf, trsf) = {
+            let state = self.state.read();
+            let cs = if state.con_surf.is_null() {
+                None
+            } else {
+                Some(state.con_surf.clone())
+            };
+            let trsf = if state.trsf.form() == TransformForm::Identity {
+                None
+            } else {
+                Some(state.trsf)
+            };
+            (cs, trsf)
+        };
+        match con_surf.as_ref().and_then(Handle::get) {
+            Some(con_surf) => f(con_surf, trsf),
+            None => f(&*self.curve, trsf),
+        }
     }
     fn identity(&self) -> bool {
-        self.trsf().form() == TransformForm::Identity
+        self.state.read().trsf.form() == TransformForm::Identity
     }
     // A spline of the source, transformed (a copy) unless the transformation is the
     // identity; natively a null spline is dereferenced.
@@ -199,19 +233,19 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
         Ok(Handle::new(self.shallow_adaptor()?).into_upcast())
     }
     fn first_parameter(&self) -> Result<f64, Failure> {
-        self.source().first_parameter()
+        self.with_source(|src| src.first_parameter())
     }
     fn last_parameter(&self) -> Result<f64, Failure> {
-        self.source().last_parameter()
+        self.with_source(|src| src.last_parameter())
     }
     fn continuity(&self) -> Result<Shape, Failure> {
-        self.source().continuity()
+        self.with_source(|src| src.continuity())
     }
     fn nb_intervals(&self, shape: Shape) -> Result<i32, Failure> {
-        self.source().nb_intervals(shape)
+        self.with_source(|src| src.nb_intervals(shape))
     }
     fn intervals(&self, bounds: &mut Array1<'_, f64>, shape: Shape) -> Result<(), Failure> {
-        self.source().intervals(bounds, shape)
+        self.with_source(|src| src.intervals(bounds, shape))
     }
     // A new adaptor with the same transformation: the 3D curve reloaded on the range,
     // or the trimmed curve on a surface.
@@ -233,52 +267,84 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
         Ok(Handle::new(copy).into_upcast())
     }
     fn is_closed(&self) -> Result<bool, Failure> {
-        self.source().is_closed()
+        self.with_source(|src| src.is_closed())
     }
     fn is_periodic(&self) -> Result<bool, Failure> {
-        self.source().is_periodic()
+        self.with_source(|src| src.is_periodic())
     }
     fn period(&self) -> Result<f64, Failure> {
-        self.source().period()
+        self.with_source(|src| src.period())
     }
     fn resolution(&self, r3d: f64) -> Result<f64, Failure> {
-        self.source().resolution(r3d)
+        self.with_source(|src| src.resolution(r3d))
     }
     fn get_type(&self) -> Result<CurveType, Failure> {
-        self.source().get_type()
+        self.with_source(|src| src.get_type())
     }
     fn line(&self) -> Result<Line3, Failure> {
-        Ok(self.source().line()?.transformed(self.trsf()))
+        self.with_source_and_trsf(|src, trsf| {
+            let value = src.line()?;
+            Ok(match trsf {
+                Some(t) => value.transformed(t),
+                None => value,
+            })
+        })
     }
     fn circle(&self) -> Result<Circle3, Failure> {
-        self.source().circle()?.transformed(self.trsf())
+        self.with_source_and_trsf(|src, trsf| {
+            let value = src.circle()?;
+            match trsf {
+                Some(t) => value.transformed(t),
+                None => Ok(value),
+            }
+        })
     }
     fn ellipse(&self) -> Result<Ellipse3, Failure> {
-        self.source().ellipse()?.transformed(self.trsf())
+        self.with_source_and_trsf(|src, trsf| {
+            let value = src.ellipse()?;
+            match trsf {
+                Some(t) => value.transformed(t),
+                None => Ok(value),
+            }
+        })
     }
     fn hyperbola(&self) -> Result<Hyperbola3, Failure> {
-        self.source().hyperbola()?.transformed(self.trsf())
+        self.with_source_and_trsf(|src, trsf| {
+            let value = src.hyperbola()?;
+            match trsf {
+                Some(t) => value.transformed(t),
+                None => Ok(value),
+            }
+        })
     }
     fn parabola(&self) -> Result<Parabola3, Failure> {
-        self.source().parabola()?.transformed(self.trsf())
+        self.with_source_and_trsf(|src, trsf| {
+            let value = src.parabola()?;
+            match trsf {
+                Some(t) => value.transformed(t),
+                None => Ok(value),
+            }
+        })
     }
     fn degree(&self) -> Result<i32, Failure> {
-        self.source().degree()
+        self.with_source(|src| src.degree())
     }
     fn is_rational(&self) -> Result<bool, Failure> {
-        self.source().is_rational()
+        self.with_source(|src| src.is_rational())
     }
     fn nb_poles(&self) -> Result<i32, Failure> {
-        self.source().nb_poles()
+        self.with_source(|src| src.nb_poles())
     }
     fn nb_knots(&self) -> Result<i32, Failure> {
-        self.source().nb_knots()
+        self.with_source(|src| src.nb_knots())
     }
     fn bezier(&self) -> Result<Handle<GeomBezierCurve>, Failure> {
-        self.spline(self.source().bezier()?, "Bezier")
+        let curve = self.with_source(|src| src.bezier())?;
+        self.spline(curve, "Bezier")
     }
     fn bspline(&self) -> Result<Handle<GeomBSplineCurve>, Failure> {
-        self.spline(self.source().bspline()?, "BSpline")
+        let curve = self.with_source(|src| src.bspline())?;
+        self.spline(curve, "BSpline")
     }
     fn offset_curve(&self) -> Result<Handle<GeomOffsetCurve>, Failure> {
         if !self.is_3d_curve() || self.curve.get_type()? != CurveType::OffsetCurve {
@@ -287,36 +353,60 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
         self.spline(self.curve.offset_curve()?, "OffsetCurve")
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
-        Ok(self.source().eval_d0(u)?.transformed(self.trsf()))
+        self.with_source_and_trsf(|src, trsf| {
+            let point = src.eval_d0(u)?;
+            Ok(match trsf {
+                Some(t) => point.transformed(t),
+                None => point,
+            })
+        })
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
-        let trsf: Transform3 = self.trsf();
-        let result: GeomCurveD1 = self.source().eval_d1(u)?;
-        Ok(GeomCurveD1 {
-            point: result.point.transformed(trsf),
-            d1: result.d1.transformed(trsf),
+        self.with_source_and_trsf(|src, trsf| {
+            let result: GeomCurveD1 = src.eval_d1(u)?;
+            Ok(match trsf {
+                Some(t) => GeomCurveD1 {
+                    point: result.point.transformed(t),
+                    d1: result.d1.transformed(t),
+                },
+                None => result,
+            })
         })
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
-        let trsf: Transform3 = self.trsf();
-        let r: GeomCurveD2 = self.source().eval_d2(u)?;
-        Ok(GeomCurveD2 {
-            point: r.point.transformed(trsf),
-            d1: r.d1.transformed(trsf),
-            d2: r.d2.transformed(trsf),
+        self.with_source_and_trsf(|src, trsf| {
+            let r: GeomCurveD2 = src.eval_d2(u)?;
+            Ok(match trsf {
+                Some(t) => GeomCurveD2 {
+                    point: r.point.transformed(t),
+                    d1: r.d1.transformed(t),
+                    d2: r.d2.transformed(t),
+                },
+                None => r,
+            })
         })
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
-        let trsf: Transform3 = self.trsf();
-        let r: GeomCurveD3 = self.source().eval_d3(u)?;
-        Ok(GeomCurveD3 {
-            point: r.point.transformed(trsf),
-            d1: r.d1.transformed(trsf),
-            d2: r.d2.transformed(trsf),
-            d3: r.d3.transformed(trsf),
+        self.with_source_and_trsf(|src, trsf| {
+            let r: GeomCurveD3 = src.eval_d3(u)?;
+            Ok(match trsf {
+                Some(t) => GeomCurveD3 {
+                    point: r.point.transformed(t),
+                    d1: r.d1.transformed(t),
+                    d2: r.d2.transformed(t),
+                    d3: r.d3.transformed(t),
+                },
+                None => r,
+            })
         })
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {
-        Ok(self.source().eval_dn(u, n)?.transformed(self.trsf()))
+        self.with_source_and_trsf(|src, trsf| {
+            let vec = src.eval_dn(u, n)?;
+            Ok(match trsf {
+                Some(t) => vec.transformed(t),
+                None => vec,
+            })
+        })
     }
 }

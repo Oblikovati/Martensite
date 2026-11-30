@@ -208,6 +208,15 @@ impl GeomAdaptorTransformedSurface {
     /// The protected adaptor accessor: original for identity, otherwise lazily cached;
     /// `adaptor.transformed_adaptor()?`.
     pub fn transformed_adaptor(&self) -> Result<Handle<GeomAdaptorSurface>, Failure> {
+        {
+            let state = self.state.read();
+            if state.trsf.form() == TransformForm::Identity {
+                return Ok(self.surf.clone());
+            }
+            if let Some(cached) = state.transformed.as_ref() {
+                return Ok(cached.clone());
+            }
+        }
         let mut state = self.state.write();
         if state.trsf.form() == TransformForm::Identity {
             return Ok(self.surf.clone());
@@ -274,11 +283,15 @@ impl GeomAdaptorTransformedSurface {
         })
     }
     // Apply the transformation to an evaluation unless it is the identity.
-    fn transformed_by<T>(&self, value: T, apply: impl Fn(T, Transform3) -> T) -> T {
-        let trsf: Transform3 = self.trsf();
-        if trsf.form() == TransformForm::Identity {
-            return value;
-        }
+    #[inline]
+    fn transformed_by<T>(&self, value: T, apply: impl FnOnce(T, Transform3) -> T) -> T {
+        let trsf: Transform3 = {
+            let state = self.state.read();
+            if state.trsf.form() == TransformForm::Identity {
+                return value;
+            }
+            state.trsf
+        };
         apply(value, trsf)
     }
 }
