@@ -57,16 +57,33 @@ pub(super) fn shifted_scaled_pow2(
     Ok(result)
 }
 
-/// Multiply by `(offset + x)` in place without allocating an intermediate polynomial.
+/// Multiply by `(offset + x)` in place without allocating intermediate polynomials.
 fn multiply_linear_in_place(polynomial: &mut Vec<BigInt>, offset: &BigInt) {
     if polynomial.is_empty() {
         return;
     }
     let len = polynomial.len();
     polynomial.push(polynomial[len - 1].clone());
+    if let Ok(small) = u64::try_from(offset) {
+        if small == 1 {
+            for power in (1..len).rev() {
+                let (left, right) = polynomial.split_at_mut(power);
+                right[0] += &left[power - 1];
+            }
+            return;
+        }
+        for power in (1..len).rev() {
+            let (left, right) = polynomial.split_at_mut(power);
+            right[0] *= small;
+            right[0] += &left[power - 1];
+        }
+        polynomial[0] *= small;
+        return;
+    }
     for power in (1..len).rev() {
-        let scaled = &polynomial[power] * offset;
-        polynomial[power] = &polynomial[power - 1] + scaled;
+        let (left, right) = polynomial.split_at_mut(power);
+        right[0] *= offset;
+        right[0] += &left[power - 1];
     }
     polynomial[0] *= offset;
 }
@@ -81,12 +98,14 @@ pub(super) fn unit_from_symmetric(
         poll(cancelled)?;
         let len = result.len();
         if len > 0 {
-            let top = &result[len - 1] << 1usize;
+            let mut top = result[len - 1].clone();
+            top <<= 1usize;
             result.push(top);
             for power in (1..len).rev() {
-                let prev_doubled = &result[power - 1] << 1usize;
-                let curr = std::mem::take(&mut result[power]);
-                result[power] = prev_doubled - curr;
+                let mut prev = result[power - 1].clone();
+                prev <<= 1usize;
+                prev -= &result[power];
+                result[power] = prev;
             }
             let first = std::mem::take(&mut result[0]);
             result[0] = coefficient - first;
