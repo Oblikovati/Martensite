@@ -1,18 +1,13 @@
 //! `BRepBuilderAPI_MakeShapeOnMesh`: a compound of planar triangular faces that share
 //! their vertices and edges, built from a `Poly_Triangulation`.
 use super::make_edge::BRepBuilderAPIMakeEdge;
-use super::make_face::BRepBuilderAPIMakeFace;
 use super::make_shape::{BRepBuilderAPIMakeShape, BRepBuilderAPIMakeShapeBase};
-use super::make_vertex::BRepBuilderAPIMakeVertex;
-use super::make_wire::BRepBuilderAPIMakeWire;
 use martensite_tkbrep::brep::BRepBuilder;
-use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
-use martensite_tkbrep::topods::{Compound, Edge, Vertex};
+use martensite_tkbrep::topods::{Compound, Edge, Face, Vertex, Wire};
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
-use martensite_tkg3d::top_abs::Orientation;
+use martensite_tkg3d::geom::{GeomPlane, GeomSurface};
 use martensite_tkmath::gp::{self, Direction3, Plane3, Xyz};
 use martensite_tkmath::poly::Triangulation;
 use std::collections::HashMap;
@@ -137,12 +132,16 @@ fn node_vertices(
     mesh: &Triangulation,
     scope: &ProgressScope<'_>,
 ) -> Result<Option<Vec<Vertex>>, Failure> {
+    let builder = BRepBuilder::default();
+    let tol = precision::confusion();
     let mut vertices = Vec::with_capacity(mesh.nb_nodes().max(0) as usize);
     for i in 1..=mesh.nb_nodes() {
         if step_breaks(scope) {
             return Ok(None);
         }
-        vertices.push(BRepBuilderAPIMakeVertex::new(mesh.node(i)?)?.vertex()?);
+        let mut vertex = Vertex::default();
+        builder.make_vertex_at(&mut vertex, mesh.node(i)?, tol)?;
+        vertices.push(vertex);
     }
     Ok(Some(vertices))
 }
@@ -174,7 +173,8 @@ fn mesh_edges(
     vertices: &[Vertex],
     scope: &ProgressScope<'_>,
 ) -> Result<Option<MeshEdgeMap>, Failure> {
-    let mut edges = MeshEdgeMap::new();
+    let cap = (mesh.nb_triangles().max(0) as usize).saturating_mul(3) / 2;
+    let mut edges = MeshEdgeMap::with_capacity(cap);
     for i in 1..=mesh.nb_triangles() {
         if step_breaks(scope) {
             return Ok(None);
@@ -188,13 +188,15 @@ fn mesh_edges(
             vertex_of(vertices, idx[1])?,
             vertex_of(vertices, idx[2])?,
         );
-        let made = [
-            oriented_edge(v1, v2, idx[1] < idx[0])?,
-            oriented_edge(v2, v3, idx[2] < idx[1])?,
-            oriented_edge(v3, v1, idx[0] < idx[2])?,
+        let pairs = [
+            (MeshEdge::new(idx[0], idx[1]), v1, v2, idx[1] < idx[0]),
+            (MeshEdge::new(idx[1], idx[2]), v2, v3, idx[2] < idx[1]),
+            (MeshEdge::new(idx[2], idx[0]), v3, v1, idx[0] < idx[2]),
         ];
-        for (key, edge) in side_keys(idx).into_iter().zip(made) {
-            edges.entry(key).or_insert(edge);
+        for (key, a, b, reverse) in pairs {
+            if let std::collections::hash_map::Entry::Vacant(slot) = edges.entry(key) {
+                slot.insert(oriented_edge(a, b, reverse)?);
+            }
         }
     }
     Ok(Some(edges))
@@ -263,7 +265,7 @@ fn triangle_faces(
                 edge.reverse();
             }
         }
-        if let Some(face) = triangle_face(mesh, idx[0], &sides)? {
+        if let Some(face) = triangle_face(&builder, mesh, idx, &sides)? {
             builder.add(&mut compound, &face)?;
         }
     }
@@ -271,31 +273,31 @@ fn triangle_faces(
 }
 
 /// The face of one triangle: the wire of its three edges on the plane through its first
-/// node, normal to the cross product of the first two edge lines (reversed once per
-/// REVERSED edge among the first two); `None` when that product is below
-/// `Precision::SquareConfusion()`.
+/// node, normal to the cross product of the first two unit side directions; `None` when
+/// that product is below `Precision::SquareConfusion()`.
 fn triangle_face(
+    builder: &BRepBuilder,
     mesh: &Triangulation,
-    first_node: i32,
+    idx: [i32; 3],
     sides: &[Edge],
-) -> Result<Option<martensite_tkbrep::topods::Face>, Failure> {
-    let mut wire_maker = BRepBuilderAPIMakeWire::new();
-    for edge in sides {
-        wire_maker.add_edge(edge)?;
-    }
-    let wire = wire_maker.wire()?;
-    let d1: Direction3 = BRepAdaptorCurve::with_edge(&sides[0])?.line()?.direction();
-    let d2: Direction3 = BRepAdaptorCurve::with_edge(&sides[1])?.line()?.direction();
-    let mut normal: Xyz = d1.xyz().crossed(d2.xyz());
+) -> Result<Option<Face>, Failure> {
+    let (p1, p2, p3) = (mesh.node(idx[0])?, mesh.node(idx[1])?, mesh.node(idx[2])?);
+    let d1 = Direction3::from_xyz(p2.xyz() - p1.xyz())?;
+    let d2 = Direction3::from_xyz(p3.xyz() - p2.xyz())?;
+    let normal: Xyz = d1.xyz().crossed(d2.xyz());
     if normal.square_modulus() < precision::square_confusion() {
         return Ok(None);
     }
-    for edge in &sides[..2] {
-        if edge.orientation() == Orientation::Reversed {
-            normal.reverse();
-        }
+    let plane = Plane3::new(p1, Direction3::from_xyz(normal)?)?;
+    let surface = Handle::new(GeomPlane::from_pln(plane)).cast::<dyn GeomSurface>();
+    let mut wire = Wire::default();
+    builder.make_wire(&mut wire);
+    for edge in sides {
+        builder.add(&mut wire, edge)?;
     }
-    let plane = Plane3::new(mesh.node(first_node)?, Direction3::from_xyz(normal)?)?;
-    let face = BRepBuilderAPIMakeFace::from_plane_wire(plane, &wire, true)?.face()?;
+    wire.set_closed(true)?;
+    let mut face = Face::default();
+    builder.make_face_on_surface(&mut face, &surface, precision::confusion())?;
+    builder.add(&mut face, &wire)?;
     Ok(Some(face))
 }

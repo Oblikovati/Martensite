@@ -30,7 +30,21 @@ impl ExactRatio {
             };
         }
         if denominator.bits() != 1 {
-            let divisor = positive_gcd(numerator.clone(), denominator.clone());
+            // Fast path: power-of-2 denominator (e.g. dyadic rationals) reduces by one bit shift.
+            if let Some(den_tz) = denominator.trailing_zeros() {
+                if denominator.bits() == den_tz + 1 {
+                    let shift = numerator.trailing_zeros().map_or(0, |n| n.min(den_tz));
+                    if shift > 0 {
+                        numerator >>= shift;
+                        denominator >>= shift;
+                    }
+                    return Self {
+                        numerator,
+                        denominator,
+                    };
+                }
+            }
+            let divisor = positive_gcd_bigint(&numerator, &denominator);
             if divisor.bits() != 1 {
                 numerator /= &divisor;
                 denominator /= divisor;
@@ -109,16 +123,72 @@ impl PartialOrd for ExactRatio {
         Some(self.cmp(other))
     }
 }
-fn positive_gcd(mut left: BigInt, mut right: BigInt) -> BigInt {
-    if left.sign() == Sign::Minus {
-        left = -left;
+/// Hybrid binary/Euclidean GCD on magnitudes, avoiding division when bit lengths are close.
+pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &BigInt) -> BigInt {
+    use num_bigint::BigUint;
+    let mut a = left.magnitude().clone();
+    let mut b = right.magnitude().clone();
+    if a == BigUint::ZERO {
+        return BigInt::from_biguint(Sign::Plus, b);
     }
-    while right.sign() != Sign::NoSign {
-        let remainder = left % &right;
-        left = right;
-        right = remainder;
+    if b == BigUint::ZERO {
+        return BigInt::from_biguint(Sign::Plus, a);
     }
-    left
+    let tz_a = a.trailing_zeros().unwrap_or(0);
+    let tz_b = b.trailing_zeros().unwrap_or(0);
+    let shift = tz_a.min(tz_b);
+    if tz_a > 0 {
+        a >>= tz_a;
+    }
+    if tz_b > 0 {
+        b >>= tz_b;
+    }
+    while a != BigUint::ZERO && b != BigUint::ZERO {
+        if a.bits() <= 64 && b.bits() <= 64 {
+            let g = binary_gcd_u64(
+                u64::try_from(&a).unwrap_or(0),
+                u64::try_from(&b).unwrap_or(0),
+            );
+            return BigInt::from_biguint(Sign::Plus, BigUint::from(g) << shift);
+        }
+        if a < b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if a.bits() > b.bits() + 32 {
+            a %= &b;
+        } else {
+            a -= &b;
+        }
+        if a != BigUint::ZERO {
+            let tz = a.trailing_zeros().unwrap_or(0);
+            if tz > 0 {
+                a >>= tz;
+            }
+        }
+    }
+    let result = if a == BigUint::ZERO { b } else { a };
+    BigInt::from_biguint(Sign::Plus, result << shift)
+}
+
+fn binary_gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    if a == 0 {
+        return b;
+    }
+    if b == 0 {
+        return a;
+    }
+    let shift = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    loop {
+        b >>= b.trailing_zeros();
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b -= a;
+        if b == 0 {
+            return a << shift;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -181,7 +251,7 @@ mod tests {
             numerator = -numerator;
             denominator = -denominator;
         }
-        let divisor = positive_gcd(numerator.clone(), denominator.clone());
+        let divisor = positive_gcd_bigint(&numerator, &denominator);
         ExactRatio {
             numerator: numerator / &divisor,
             denominator: denominator / divisor,

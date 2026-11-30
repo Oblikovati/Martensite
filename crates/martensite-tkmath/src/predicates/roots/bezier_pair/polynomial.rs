@@ -177,13 +177,8 @@ fn abs_bigint(value: &BigInt) -> BigInt {
         value.clone()
     }
 }
-fn positive_gcd(mut left: BigInt, mut right: BigInt) -> BigInt {
-    while right.sign() != Sign::NoSign {
-        let remainder = left % &right;
-        left = right;
-        right = remainder;
-    }
-    left
+fn positive_gcd(left: BigInt, right: BigInt) -> BigInt {
+    super::super::certificate_arithmetic::positive_gcd_bigint(&left, &right)
 }
 fn exact_divide_step(
     remainder: &mut [BigInt],

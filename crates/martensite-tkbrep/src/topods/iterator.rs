@@ -140,8 +140,12 @@ impl ShapeIterator {
 /// The native `begin()`/`end()` range: yields each composed sub-shape.
 impl Iterator for ShapeIterator {
     type Item = Shape;
+    #[inline]
     fn next(&mut self) -> Option<Shape> {
-        let current = self.value().ok()?.clone();
+        if !self.more() {
+            return None;
+        }
+        let current = self.shape.clone();
         ShapeIterator::next(self);
         Some(current)
     }

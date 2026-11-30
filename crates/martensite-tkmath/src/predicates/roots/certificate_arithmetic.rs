@@ -5,7 +5,7 @@ mod enclosure;
 mod rational;
 pub(super) mod rounding;
 pub(super) use enclosure::{RatioInterval, bernstein_enclosure};
-pub(super) use rational::ExactRatio;
+pub(super) use rational::{ExactRatio, positive_gcd_bigint};
 pub(super) mod world;
 
 pub(super) mod bernstein_bounds;

@@ -113,6 +113,7 @@ impl IntSurfLineOn2S {
 
     /// The point of rank `index` (`Value(Index)`), a copy because the line is locked;
     /// Standard_OutOfRange outside `1..=NbPoints`. `line.value(1)?.value()`.
+    #[inline]
     pub fn value(&self, index: i32) -> Result<IntSurfPntOn2S, Failure> {
         let state = self.state.read();
         if index < 1 || index > state.len() {

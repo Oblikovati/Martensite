@@ -238,22 +238,7 @@ impl HomogeneousPolynomials {
     }
 }
 fn positive_gcd(left: BigInt, right: &BigInt) -> BigInt {
-    let mut left = if left.sign() == Sign::Minus {
-        -left
-    } else {
-        left
-    };
-    let mut right = if right.sign() == Sign::Minus {
-        -right
-    } else {
-        right.clone()
-    };
-    while right.sign() != Sign::NoSign {
-        let remainder = left % &right;
-        left = right;
-        right = remainder;
-    }
-    left
+    super::super::certificate_arithmetic::positive_gcd_bigint(&left, right)
 }
 
 pub(super) fn capture_context(curve_index: usize, cause: PairSourceFailure) -> PairSourceFailure {

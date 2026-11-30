@@ -13,7 +13,7 @@ use super::super::super::{
     certificate_arithmetic::{ExactRatio, convolution::raw_coefficient_product},
 };
 use super::integer_polynomial::{
-    approximate, decompose, scaled_bernstein, shifted_difference, shifted_scaled,
+    approximate, decompose, scaled_bernstein, shifted_difference, shifted_scaled_pow2,
     unit_from_symmetric,
 };
 use super::{RATIONAL_TAYLOR_ORDER, RationalIntegralFailure};
@@ -69,10 +69,10 @@ pub(super) fn enclose_span(
     span: &DyadicSpan,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<ContributionBounds, RationalIntegralFailure> {
-    let scale = BigInt::from(1) << (span.level as usize + 1);
+    let shift = span.level as usize + 1;
     let offset = &span.index * 2 + 1;
-    let p = shifted_scaled(numerator, &offset, &scale, cancelled)?;
-    let q = shifted_scaled(denominator, &offset, &scale, cancelled)?;
+    let p = shifted_scaled_pow2(numerator, &offset, shift, cancelled)?;
+    let q = shifted_scaled_pow2(denominator, &offset, shift, cancelled)?;
     if q.first()
         .is_none_or(|constant| constant.sign() != Sign::Plus)
     {
@@ -173,20 +173,41 @@ fn float_series(p: &[f64], q: &[f64]) -> Vec<f64> {
     series
 }
 /// Exact `integral_{-1}^{1} sum_k s_k v^k dv`; odd powers cancel.
+/// Accumulates over a single common denominator to avoid per-term BigInt GCDs.
 fn symmetric_integral(series: &[BigInt]) -> ExactRatio {
+    if series.len() <= 9 {
+        const LCM_9: u64 = 315; // lcm(1, 3, 5, 7, 9)
+        let mut num = BigInt::from(0);
+        for (power, coefficient) in series.iter().enumerate().step_by(2) {
+            let factor = 2 * (LCM_9 / (power as u64 + 1));
+            num += coefficient * factor;
+        }
+        return ExactRatio::new(num, BigInt::from(LCM_9));
+    }
     let even = series.iter().enumerate().step_by(2);
     even.fold(ExactRatio::from_finite(0.), |sum, (power, coefficient)| {
         sum.add(&ExactRatio::new(coefficient * 2, BigInt::from(power + 1)))
     })
 }
-/// Minimum and maximum of `top_i / bottom_i` for positive `bottom_i`, by cross-multiplication.
+/// Minimum and maximum of `top_i / bottom_i` for positive `bottom_i`, in a single pass.
 fn extreme_ratios(top: &[BigInt], bottom: &[BigInt]) -> [ExactRatio; 2] {
-    let compare = |a: &usize, b: &usize| (&top[*a] * &bottom[*b]).cmp(&(&top[*b] * &bottom[*a]));
-    let indices = 0..top.len();
-    let low = indices.clone().min_by(compare).unwrap_or(0);
-    let high = indices.max_by(compare).unwrap_or(0);
-    let ratio = |index: usize| ExactRatio::new(top[index].clone(), bottom[index].clone());
-    [ratio(low), ratio(high)]
+    if top.is_empty() {
+        let zero = ExactRatio::from_finite(0.);
+        return [zero.clone(), zero];
+    }
+    let mut low = 0usize;
+    let mut high = 0usize;
+    for i in 1..top.len() {
+        if &top[i] * &bottom[low] < &top[low] * &bottom[i] {
+            low = i;
+        } else if &top[i] * &bottom[high] > &top[high] * &bottom[i] {
+            high = i;
+        }
+    }
+    [
+        ExactRatio::new(top[low].clone(), bottom[low].clone()),
+        ExactRatio::new(top[high].clone(), bottom[high].clone()),
+    ]
 }
 fn denominator_sign(span: &DyadicSpan) -> RationalIntegralFailure {
     let width = martensite_cmath::powi(2f64, -(span.level.min(1074) as i32));

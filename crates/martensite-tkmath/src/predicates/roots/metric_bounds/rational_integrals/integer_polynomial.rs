@@ -7,55 +7,96 @@ use num_bigint::{BigInt, Sign};
 
 /// `sum_i coefficients[i] * scale^(n-i) * (offset + x)^i` with `n = len - 1`, by Horner.
 /// For `t = (offset + x) / scale` this is `scale^n * p(t)` as a polynomial in `x`.
+#[cfg(test)]
 pub(super) fn shifted_scaled(
     coefficients: &[BigInt],
     offset: &BigInt,
     scale: &BigInt,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<BigInt>, RootIsolationError> {
-    let mut result: Vec<BigInt> = Vec::new();
+    let mut result: Vec<BigInt> = Vec::with_capacity(coefficients.len());
     let mut power = BigInt::from(1);
     for coefficient in coefficients.iter().rev() {
         poll(cancelled)?;
-        result = multiply_linear(&result, offset);
+        multiply_linear_in_place(&mut result, offset);
         if result.is_empty() {
-            result.push(BigInt::from(0));
+            result.push(coefficient * &power);
+        } else {
+            result[0] += coefficient * &power;
         }
-        result[0] += coefficient * &power;
         power *= scale;
     }
     Ok(result)
 }
-/// Multiply by `(offset + x)`.
-fn multiply_linear(polynomial: &[BigInt], offset: &BigInt) -> Vec<BigInt> {
-    if polynomial.is_empty() {
-        return Vec::new();
+
+/// Specialization of `shifted_scaled` when `scale = 2^shift`, replacing BigInt multiplication
+/// by bit shifts and updating the Horner polynomial in place.
+pub(super) fn shifted_scaled_pow2(
+    coefficients: &[BigInt],
+    offset: &BigInt,
+    shift: usize,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Vec<BigInt>, RootIsolationError> {
+    let mut result: Vec<BigInt> = Vec::with_capacity(coefficients.len());
+    let mut bit_shift = 0usize;
+    for coefficient in coefficients.iter().rev() {
+        poll(cancelled)?;
+        multiply_linear_in_place(&mut result, offset);
+        let term = if bit_shift == 0 {
+            coefficient.clone()
+        } else {
+            coefficient << bit_shift
+        };
+        if result.is_empty() {
+            result.push(term);
+        } else {
+            result[0] += term;
+        }
+        bit_shift += shift;
     }
-    let mut result = vec![BigInt::from(0); polynomial.len() + 1];
-    for (power, coefficient) in polynomial.iter().enumerate() {
-        result[power] += coefficient * offset;
-        result[power + 1] += coefficient;
-    }
-    result
+    Ok(result)
 }
-/// `p(2u - 1)` as a polynomial in `u`.
+
+/// Multiply by `(offset + x)` in place without allocating an intermediate polynomial.
+fn multiply_linear_in_place(polynomial: &mut Vec<BigInt>, offset: &BigInt) {
+    if polynomial.is_empty() {
+        return;
+    }
+    let len = polynomial.len();
+    polynomial.push(polynomial[len - 1].clone());
+    for power in (1..len).rev() {
+        let scaled = &polynomial[power] * offset;
+        polynomial[power] = &polynomial[power - 1] + scaled;
+    }
+    polynomial[0] *= offset;
+}
+
+/// `p(2u - 1)` as a polynomial in `u`, evaluated in place by Horner.
 pub(super) fn unit_from_symmetric(
     polynomial: &[BigInt],
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<BigInt>, RootIsolationError> {
-    let mut result: Vec<BigInt> = Vec::new();
+    let mut result: Vec<BigInt> = Vec::with_capacity(polynomial.len());
     for coefficient in polynomial.iter().rev() {
         poll(cancelled)?;
-        let mut next = vec![BigInt::from(0); result.len() + 1];
-        for (power, value) in result.iter().enumerate() {
-            next[power] -= value;
-            next[power + 1] += value * 2;
+        let len = result.len();
+        if len > 0 {
+            let top = &result[len - 1] << 1usize;
+            result.push(top);
+            for power in (1..len).rev() {
+                let prev_doubled = &result[power - 1] << 1usize;
+                let curr = std::mem::take(&mut result[power]);
+                result[power] = prev_doubled - curr;
+            }
+            let first = std::mem::take(&mut result[0]);
+            result[0] = coefficient - first;
+        } else {
+            result.push(coefficient.clone());
         }
-        next[0] += coefficient;
-        result = next;
     }
     Ok(result)
 }
+
 /// Scaled Bernstein coefficients `beta_i = C(n,i) b_i = sum_{j<=i} C(n-j, i-j) a_j`.
 /// The common factor `C(n,i)` cancels from every ratio `beta_i(R) / beta_i(q)`.
 pub(super) fn scaled_bernstein(
@@ -69,8 +110,24 @@ pub(super) fn scaled_bernstein(
         if coefficient.sign() == Sign::NoSign {
             continue;
         }
-        for (offset, binomial) in binomial_row(degree - power).into_iter().enumerate() {
-            result[power + offset] += coefficient * binomial;
+        let n = degree - power;
+        if n <= 66 {
+            let mut binom = 1u64;
+            for offset in 0..=n {
+                if offset == 0 || offset == n {
+                    result[power + offset] += coefficient;
+                } else {
+                    result[power + offset] += coefficient * binom;
+                }
+                if offset < n {
+                    binom = (u128::from(binom) * u128::from((n - offset) as u64)
+                        / u128::from((offset + 1) as u64)) as u64;
+                }
+            }
+        } else {
+            for (offset, binomial) in binomial_row(n).into_iter().enumerate() {
+                result[power + offset] += coefficient * binomial;
+            }
         }
     }
     Ok(result)
