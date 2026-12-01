@@ -1,7 +1,10 @@
 //! The four retained evaluators repeat one switch with order-specific calls; each
 //! order here supplies those calls, so the switch is written once.
 use super::surface::GeomAdaptorSurface;
-use super::surface_eval::{bound_or_cached_bspline, cached_bezier, cached_bspline};
+use super::surface_eval::{
+    bound_or_cached_bspline, cached_bezier, cached_bspline, try_bound_or_cached_bspline,
+    try_cached_bezier, try_cached_bspline,
+};
 use super::surface_span::{Snapped, if_uv_bound};
 use super::surface_state::{BSplineData, BezierData, OffsetData, SurfaceData};
 use crate::adaptor3d::Adaptor3dCurve;
@@ -34,6 +37,14 @@ pub(super) trait SurfaceEvalOrder {
         v: f64,
         knots: LocalKnots,
     ) -> Result<Self::Output, Failure>;
+    /// Read-only Bezier fast path when the span cache is already warm.
+    fn try_bezier(
+        _data: &BezierData,
+        _raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<Self::Output, Failure>> {
+        None
+    }
     /// The Bezier branch (before it, the evaluation representation was checked);
     /// `raw` are the unsnapped parameters.
     fn bezier(
@@ -41,6 +52,14 @@ pub(super) trait SurfaceEvalOrder {
         raw: (f64, f64),
         snapped: Snapped,
     ) -> Result<Self::Output, Failure>;
+    /// Read-only B-spline fast path when the span cache is warm or on a boundary span.
+    fn try_bspline(
+        _data: &BSplineData,
+        _raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<Self::Output, Failure>> {
+        None
+    }
     /// The B-spline branch.
     fn bspline(
         data: &mut BSplineData,
@@ -110,12 +129,26 @@ impl SurfaceEvalOrder for EvalD0 {
     ) -> Result<Point3, Failure> {
         surface.local_d0(u, v, knots)
     }
+    fn try_bezier(
+        data: &BezierData,
+        raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<Point3, Failure>> {
+        try_cached_bezier::<Self>(data, raw)
+    }
     fn bezier(
         data: &mut BezierData,
         raw: (f64, f64),
         _snapped: Snapped,
     ) -> Result<Point3, Failure> {
         cached_bezier::<Self>(data, raw)
+    }
+    fn try_bspline(
+        data: &BSplineData,
+        raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<Point3, Failure>> {
+        try_cached_bspline::<Self>(data, raw)
     }
     fn bspline(
         data: &mut BSplineData,
@@ -174,12 +207,26 @@ impl SurfaceEvalOrder for EvalD1 {
     ) -> Result<GeomSurfaceD1, Failure> {
         surface.local_d1(u, v, knots)
     }
+    fn try_bezier(
+        data: &BezierData,
+        raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<GeomSurfaceD1, Failure>> {
+        try_cached_bezier::<Self>(data, raw)
+    }
     fn bezier(
         data: &mut BezierData,
         raw: (f64, f64),
         _snapped: Snapped,
     ) -> Result<GeomSurfaceD1, Failure> {
         cached_bezier::<Self>(data, raw)
+    }
+    fn try_bspline(
+        data: &BSplineData,
+        raw: (f64, f64),
+        snapped: Snapped,
+    ) -> Option<Result<GeomSurfaceD1, Failure>> {
+        try_bound_or_cached_bspline::<Self>(data, raw, snapped)
     }
     fn bspline(
         data: &mut BSplineData,
@@ -252,12 +299,26 @@ impl SurfaceEvalOrder for EvalD2 {
     ) -> Result<GeomSurfaceD2, Failure> {
         surface.local_d2(u, v, knots)
     }
+    fn try_bezier(
+        data: &BezierData,
+        raw: (f64, f64),
+        _snapped: Snapped,
+    ) -> Option<Result<GeomSurfaceD2, Failure>> {
+        try_cached_bezier::<Self>(data, raw)
+    }
     fn bezier(
         data: &mut BezierData,
         raw: (f64, f64),
         _snapped: Snapped,
     ) -> Result<GeomSurfaceD2, Failure> {
         cached_bezier::<Self>(data, raw)
+    }
+    fn try_bspline(
+        data: &BSplineData,
+        raw: (f64, f64),
+        snapped: Snapped,
+    ) -> Option<Result<GeomSurfaceD2, Failure>> {
+        try_bound_or_cached_bspline::<Self>(data, raw, snapped)
     }
     fn bspline(
         data: &mut BSplineData,

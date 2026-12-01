@@ -176,8 +176,8 @@ impl GeomAdaptorSurface {
     ) -> Result<O::Output, Failure> {
         {
             let state = self.state.read();
-            if let Some(result) = super::surface_eval::try_evaluate_elementary::<O>(&state, u, v) {
-                return Ok(result);
+            if let Some(result) = super::surface_eval::try_evaluate::<O>(&state, u, v) {
+                return result;
             }
         }
         evaluate::<O>(&mut self.state.write(), u, v)

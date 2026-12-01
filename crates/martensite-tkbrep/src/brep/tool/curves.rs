@@ -157,15 +157,21 @@ impl BRepTool {
                     owned_relative = location.predivided(edge.location())?;
                     &owned_relative
                 };
+                let cos_type = <BRepCurveOnSurface as martensite_tkernel::standard::RuntimeTyped>::static_type();
+                let closed_type = <BRepCurveOnClosedSurface as martensite_tkernel::standard::RuntimeTyped>::static_type();
+                let c3d_type = <BRepCurve3D as martensite_tkernel::standard::RuntimeTyped>::static_type();
                 for rep in curves {
                     let Some(r) = rep.get() else {
                         continue;
                     };
-                    if !r.is_curve_on_surface() {
+                    let dt = r.dynamic_type();
+                    if std::ptr::eq(dt, c3d_type) {
                         continue;
                     }
-                    if let Some(cos) = project_concrete::<BRepCurveOnSurface>(r) {
-                        if let Some((pcurve, first, last)) = cos.state.pcurve_if_on(surface, relative)
+                    if std::ptr::eq(dt, cos_type) {
+                        if let Some(cos) = project_concrete::<BRepCurveOnSurface>(r)
+                            && let Some((pcurve, first, last)) =
+                                cos.state.pcurve_if_on(surface, relative)
                         {
                             return Ok(Some(EdgePCurve {
                                 pcurve,
@@ -176,9 +182,10 @@ impl BRepTool {
                         }
                         continue;
                     }
-                    if let Some(closed) = project_concrete::<BRepCurveOnClosedSurface>(r) {
-                        if let Some((pcurve, first, last)) =
-                            closed.pcurve_if_on(surface, relative, reversed)
+                    if std::ptr::eq(dt, closed_type) {
+                        if let Some(closed) = project_concrete::<BRepCurveOnClosedSurface>(r)
+                            && let Some((pcurve, first, last)) =
+                                closed.pcurve_if_on(surface, relative, reversed)
                         {
                             return Ok(Some(EdgePCurve {
                                 pcurve,
