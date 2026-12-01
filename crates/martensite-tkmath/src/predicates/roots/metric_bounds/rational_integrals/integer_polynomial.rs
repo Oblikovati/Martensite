@@ -124,23 +124,32 @@ pub(super) fn unit_from_symmetric(
 ///
 /// Computed in place via the Pascal recurrence `b[i] += b[i - 1]` for `k = 1..=degree`,
 /// `i = k..=1`, avoiding both `BigInt` multiplications and temporary allocations.
+pub(super) fn scaled_bernstein_in_place(
+    mut monomial: Vec<BigInt>,
+    degree: usize,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Vec<BigInt>, RootIsolationError> {
+    monomial.truncate(degree + 1);
+    monomial.resize(degree + 1, BigInt::from(0));
+    for k in 1..=degree {
+        poll(cancelled)?;
+        for i in (1..=k).rev() {
+            let (left, right) = monomial.split_at_mut(i);
+            right[0] += &left[i - 1];
+        }
+    }
+    Ok(monomial)
+}
+#[cfg(test)]
 pub(super) fn scaled_bernstein(
     monomial: &[BigInt],
     degree: usize,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<BigInt>, RootIsolationError> {
-    let mut result = Vec::with_capacity(degree + 1);
     let copy_len = monomial.len().min(degree + 1);
-    result.extend_from_slice(&monomial[..copy_len]);
-    result.resize(degree + 1, BigInt::from(0));
-    for k in 1..=degree {
-        poll(cancelled)?;
-        for i in (1..=k).rev() {
-            let (left, right) = result.split_at_mut(i);
-            right[0] += &left[i - 1];
-        }
-    }
-    Ok(result)
+    let mut buf = Vec::with_capacity(degree + 1);
+    buf.extend_from_slice(&monomial[..copy_len]);
+    scaled_bernstein_in_place(buf, degree, cancelled)
 }
 /// `left - right * 2^shift` for a nonnegative shift.
 pub(super) fn shifted_difference(left: &[BigInt], right: &[BigInt], shift: usize) -> Vec<BigInt> {
@@ -159,6 +168,31 @@ pub(super) fn shifted_difference(left: &[BigInt], right: &[BigInt], shift: usize
             if coefficient.sign() != Sign::NoSign {
                 result[index] -= coefficient << shift;
             }
+        }
+    }
+    result
+}
+/// `left * 2^shift - right` in a single allocation for a nonnegative shift.
+pub(super) fn shifted_left_difference(
+    left: &[BigInt],
+    right: &[BigInt],
+    shift: usize,
+) -> Vec<BigInt> {
+    let len = left.len().max(right.len());
+    let mut result = Vec::with_capacity(len);
+    for coefficient in left {
+        if coefficient.sign() == Sign::NoSign {
+            result.push(BigInt::from(0));
+        } else if shift == 0 {
+            result.push(coefficient.clone());
+        } else {
+            result.push(coefficient << shift);
+        }
+    }
+    result.resize(len, BigInt::from(0));
+    for (index, coefficient) in right.iter().enumerate() {
+        if coefficient.sign() != Sign::NoSign {
+            result[index] -= coefficient;
         }
     }
     result

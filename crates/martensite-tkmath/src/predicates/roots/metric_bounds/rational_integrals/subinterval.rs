@@ -13,8 +13,8 @@ use super::super::super::{
     certificate_arithmetic::{ExactRatio, convolution::raw_coefficient_product},
 };
 use super::integer_polynomial::{
-    approximate, decompose, scaled_bernstein, shifted_difference, shifted_scaled_pow2,
-    unit_from_symmetric,
+    approximate, decompose, scaled_bernstein_in_place, shifted_difference, shifted_left_difference,
+    shifted_scaled_pow2, unit_from_symmetric,
 };
 use super::{RATIONAL_TAYLOR_ORDER, RationalIntegralFailure};
 use num_bigint::{BigInt, Sign};
@@ -107,8 +107,10 @@ impl TaylorModel {
         let (remainder, remainder_exponent) = if exponent >= 0 {
             (shifted_difference(p, &product, exponent as usize), 0)
         } else {
-            let lifted: Vec<BigInt> = p.iter().map(|c| c << exponent.unsigned_abs()).collect();
-            (shifted_difference(&lifted, &product, 0), exponent)
+            (
+                shifted_left_difference(p, &product, exponent.unsigned_abs() as usize),
+                exponent,
+            )
         };
         Ok(Self {
             remainder,
@@ -126,13 +128,13 @@ impl TaylorModel {
         let top = unit_from_symmetric(&self.remainder, cancelled)?;
         let bottom = unit_from_symmetric(q, cancelled)?;
         let degree = top.len().max(bottom.len()).saturating_sub(1);
-        let top = scaled_bernstein(&top, degree, cancelled)?;
-        let bottom = scaled_bernstein(&bottom, degree, cancelled)?;
+        let top = scaled_bernstein_in_place(top, degree, cancelled)?;
+        let bottom = scaled_bernstein_in_place(bottom, degree, cancelled)?;
         if bottom.iter().any(|value| value.sign() != Sign::Plus) {
             return Err(denominator_sign(span));
         }
         let scale = power_of_two(self.remainder_exponent);
-        let [low, high] = extreme_ratios(&top, &bottom);
+        let [low, high] = extreme_ratios(top, bottom);
         Ok([low.multiply(&scale), high.multiply(&scale)])
     }
 }
@@ -189,8 +191,43 @@ fn symmetric_integral(series: &[BigInt]) -> ExactRatio {
         sum.add(&ExactRatio::new(coefficient * 2, BigInt::from(power + 1)))
     })
 }
+/// Exact comparison of `n1 / d1` vs `n2 / d2` for strictly positive `d1, d2`, using
+/// sign and bit-length filters before falling back to `BigInt` multiplication.
+#[inline]
+fn cmp_positive_den_ratio(
+    n1: &BigInt,
+    d1: &BigInt,
+    n2: &BigInt,
+    d2: &BigInt,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let s1 = n1.sign();
+    let s2 = n2.sign();
+    if s1 != s2 {
+        return s1.cmp(&s2);
+    }
+    if s1 == Sign::NoSign {
+        return Ordering::Equal;
+    }
+    // For positive magnitudes A, B, C, D: 2^(a+b-2) <= A*B < 2^(a+b).
+    let lhs_bits = n1.bits() + d2.bits();
+    let rhs_bits = n2.bits() + d1.bits();
+    let mag_ord = if lhs_bits + 2 <= rhs_bits {
+        Ordering::Less
+    } else if rhs_bits + 2 <= lhs_bits {
+        Ordering::Greater
+    } else {
+        (n1.magnitude() * d2.magnitude()).cmp(&(n2.magnitude() * d1.magnitude()))
+    };
+    if s1 == Sign::Minus {
+        mag_ord.reverse()
+    } else {
+        mag_ord
+    }
+}
+
 /// Minimum and maximum of `top_i / bottom_i` for positive `bottom_i`, in a single pass.
-fn extreme_ratios(top: &[BigInt], bottom: &[BigInt]) -> [ExactRatio; 2] {
+fn extreme_ratios(mut top: Vec<BigInt>, mut bottom: Vec<BigInt>) -> [ExactRatio; 2] {
     if top.is_empty() {
         let zero = ExactRatio::from_finite(0.);
         return [zero.clone(), zero];
@@ -198,15 +235,28 @@ fn extreme_ratios(top: &[BigInt], bottom: &[BigInt]) -> [ExactRatio; 2] {
     let mut low = 0usize;
     let mut high = 0usize;
     for i in 1..top.len() {
-        if &top[i] * &bottom[low] < &top[low] * &bottom[i] {
+        if cmp_positive_den_ratio(&top[i], &bottom[i], &top[low], &bottom[low]).is_lt() {
             low = i;
-        } else if &top[i] * &bottom[high] > &top[high] * &bottom[i] {
+        } else if cmp_positive_den_ratio(&top[i], &bottom[i], &top[high], &bottom[high]).is_gt() {
             high = i;
         }
     }
+    if low == high {
+        let ratio = ExactRatio::new(
+            std::mem::take(&mut top[low]),
+            std::mem::take(&mut bottom[low]),
+        );
+        return [ratio.clone(), ratio];
+    }
     [
-        ExactRatio::new(top[low].clone(), bottom[low].clone()),
-        ExactRatio::new(top[high].clone(), bottom[high].clone()),
+        ExactRatio::new(
+            std::mem::take(&mut top[low]),
+            std::mem::take(&mut bottom[low]),
+        ),
+        ExactRatio::new(
+            std::mem::take(&mut top[high]),
+            std::mem::take(&mut bottom[high]),
+        ),
     ]
 }
 fn denominator_sign(span: &DyadicSpan) -> RationalIntegralFailure {
