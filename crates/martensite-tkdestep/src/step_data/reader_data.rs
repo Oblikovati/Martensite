@@ -267,7 +267,7 @@ impl StepDataStepReaderData {
     }
     /// `next_for_complex(num)`: 0 at the end.
     pub fn next_for_complex(&self, num: i32) -> i32 {
-        self.state.read().themults.find(&num).copied().unwrap_or(0)
+        self.state.read().themults.seek(&num).copied().unwrap_or(0)
     }
     /// `named_for_complex(name, num0, num, ach)`: the next component named `name`. Returns
     /// whether it was in alphabetical order; a component out of order warns and restarts

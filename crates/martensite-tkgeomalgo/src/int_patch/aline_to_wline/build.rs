@@ -83,7 +83,10 @@ impl Walk<'_> {
                 add_vertex_point(&self.lin_on_2s, &mut vtx, &self.periods)?;
             }
         }
-        self.prev_l_point = self.lin_on_2s.value(self.lin_on_2s.nb_points())?;
+        self.prev_l_point = self
+            .lin_on_2s
+            .last_point()?
+            .ok_or_else(|| Failure::out_of_range("NCollection_Sequence::Value"))?;
         self.check_vertices_at(&vtx, cur_vert_param, new_vertex_param)?;
         if spt != Spt::SPntNone && self.lin_on_2s.nb_points() > 1 {
             return Ok(Flow::Break);

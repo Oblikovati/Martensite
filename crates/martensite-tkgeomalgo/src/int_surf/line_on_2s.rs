@@ -132,6 +132,38 @@ impl IntSurfLineOn2S {
         state.seq.as_slice().map(visit)
     }
 
+    /// Returns the last point under a single read lock, or `None` if empty.
+    #[inline]
+    pub(crate) fn last_point(&self) -> Result<Option<IntSurfPntOn2S>, Failure> {
+        let state = self.state.read();
+        let n = state.len();
+        if n == 0 {
+            return Ok(None);
+        }
+        state.seq.point(n as usize).map(Some)
+    }
+
+    /// Appends `point` under a single write lock, passing the current last point (if any)
+    /// to `should_add`: if it returns `false`, `point` is not appended.
+    #[inline]
+    pub(crate) fn add_with_last(
+        &self,
+        point: &mut IntSurfPntOn2S,
+        should_add: impl FnOnce(&IntSurfPntOn2S, &mut IntSurfPntOn2S) -> bool,
+    ) -> Result<(), Failure> {
+        let mut state = self.state.write();
+        let n = state.len();
+        if n > 0 {
+            let last = state.seq.point(n as usize)?;
+            if !should_add(&last, point) {
+                return Ok(());
+            }
+        }
+        state.seq.append(*point);
+        state.extend_boxes(point);
+        Ok(())
+    }
+
     /// Reverses the order of the points (`Reverse`); the boxes do not change.
     /// `line.reverse()`.
     pub fn reverse(&self) {

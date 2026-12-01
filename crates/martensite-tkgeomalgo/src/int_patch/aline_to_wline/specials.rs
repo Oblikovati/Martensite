@@ -17,15 +17,13 @@ pub(super) fn add_point_into_line(
     point: &mut IntSurfPntOn2S,
     vertex: Option<&mut IntPatchPoint>,
 ) -> Result<(), Failure> {
-    if line.nb_points() > 0 {
-        let last: IntSurfPntOn2S = line.value(line.nb_points())?;
-        if point.is_same(&last, precision::confusion(), -1.0) {
-            return Ok(());
+    line.add_with_last(point, |last, pt| {
+        if pt.is_same(last, precision::confusion(), -1.0) {
+            return false;
         }
-        IntPatchSpecialPoints::adjust_point_and_vertex(&last, arr_periods, point, vertex);
-    }
-    line.add(point);
-    Ok(())
+        IntPatchSpecialPoints::adjust_point_and_vertex(last, arr_periods, pt, vertex);
+        true
+    })
 }
 
 /// `AddVertexPoint(theLine, theVertex, theArrPeriods)`: appends the point of the vertex.
