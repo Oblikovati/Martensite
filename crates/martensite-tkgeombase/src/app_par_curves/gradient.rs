@@ -94,17 +94,16 @@ fn projection_terms(
     j: i32,
     u: f64,
     coef: &CurveCoefficients,
+    has_2d: bool,
+    points: &mut Array1<'_, Point3>,
+    points2d: &mut Array1<'_, Point2>,
 ) -> Result<(f64, f64), Failure> {
-    let (mut points, mut points2d) = (
-        scratch::<Point3>(ssp.nb_p3d()?)?,
-        scratch::<Point2>(ssp.nb_p2d()?)?,
-    );
     // The retained test reads `nbP != 0 && nbP2d != 0` with nbP the total count: any
     // 2D point selects the 3D and 2D overload.
-    if ssp.nb_p2d()? != 0 {
-        ssp.value(j, &mut points, &mut points2d)?;
+    if has_2d {
+        ssp.value(j, points, points2d)?;
     } else {
-        ssp.value_3d(j, &mut points)?;
+        ssp.value_3d(j, points)?;
     }
     let (mut fu, mut dfu): (f64, f64) = (0., 0.);
     for (k, c) in (1..).zip(&coef.coef3d) {
@@ -161,10 +160,16 @@ impl Gradient {
             return Ok(gradient);
         }
         gradient.scu = f.curve_value()?.clone();
-        let coef: CurveCoefficients = coefficients(&gradient.scu, [ssp.nb_p3d()?, ssp.nb_p2d()?])?;
+        let (nb_p3d, nb_p2d) = (ssp.nb_p3d()?, ssp.nb_p2d()?);
+        let coef: CurveCoefficients = coefficients(&gradient.scu, [nb_p3d, nb_p2d])?;
+        let (mut points, mut points2d) = (scratch::<Point3>(nb_p3d)?, scratch::<Point2>(nb_p2d)?);
+        let has_2d = nb_p2d != 0;
         for j in first_point + 1..=last_point - 1 {
             let u: f64 = *parameters.value(j)?;
-            *parameters.change_value(j)? = projected(u, projection_terms(ssp, j, u, &coef)?);
+            *parameters.change_value(j)? = projected(
+                u,
+                projection_terms(ssp, j, u, &coef, has_2d, &mut points, &mut points2d)?,
+            );
         }
         if !f.evaluate(parameters, &mut fval)? {
             gradient.scu = MultiCurve::new();

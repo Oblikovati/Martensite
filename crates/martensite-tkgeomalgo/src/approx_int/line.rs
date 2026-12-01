@@ -24,6 +24,14 @@ pub trait ApproxIntLine: Transient + RuntimeTyped + Sized {
     fn point(&self, index: i32) -> Result<IntSurfPntOn2S, Failure>;
     /// `TheLine(Line, Tang)`: the line of the points of `line`.
     fn from_points(line: &Handle<IntSurfLineOn2S>, tang: bool) -> Self;
+    /// Optional contiguous slice access under a single lock; returns `Ok(None)` when
+    /// the line does not expose a contiguous slice.
+    fn with_points_slice<R>(
+        &self,
+        _visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Result<Option<R>, Failure> {
+        Ok(None)
+    }
 }
 
 impl ApproxIntLine for IntPatchWLine {
@@ -35,5 +43,11 @@ impl ApproxIntLine for IntPatchWLine {
     }
     fn from_points(line: &Handle<IntSurfLineOn2S>, tang: bool) -> Self {
         IntPatchWLine::new_undecided(line, tang)
+    }
+    fn with_points_slice<R>(
+        &self,
+        visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Result<Option<R>, Failure> {
+        self.with_contiguous_points("Value", visit)
     }
 }

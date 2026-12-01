@@ -3,6 +3,7 @@ use crate::approx::Status;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::gp::{Point2, Point3, Vector2, Vector3};
+use martensite_tkmath::math::Matrix;
 
 /// The static `ToolLine` members the AppParCurves generics call on their
 /// `MultiLine`, as methods of the line itself (`ToolLine::NbP3d(SSP)` is
@@ -103,4 +104,17 @@ pub trait LineTool {
     ) -> Result<Option<Self>, Failure>
     where
         Self: Sized;
+    /// Optional bulk read of multipoints `first..=last` into `out` (row-major, 3D coords
+    /// then 2D coords per row). Returns `Ok(true)` when filled directly, or `Ok(false)`
+    /// to fall back to per-index `value` calls.
+    fn read_points_into(
+        &self,
+        _first: i32,
+        _last: i32,
+        _nb_p: i32,
+        _nb_p2d: i32,
+        _out: &mut Matrix<'_>,
+    ) -> Result<bool, Failure> {
+        Ok(false)
+    }
 }
