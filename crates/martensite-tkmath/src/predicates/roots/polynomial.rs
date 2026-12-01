@@ -106,11 +106,24 @@ impl IntegerPolynomial {
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Self, RootIsolationError> {
         let mut remainder = self.clone();
+        let mut steps = 0usize;
         while !remainder.0.is_empty() && remainder.degree() >= divisor.degree() {
             poll(cancelled)?;
             remainder.cancel_leading_term(divisor);
-            remainder.reduce_content();
+            while remainder
+                .0
+                .last()
+                .is_some_and(|value| value.sign() == Sign::NoSign)
+            {
+                remainder.0.pop();
+            }
+            steps += 1;
+            if steps >= 2 && !remainder.0.is_empty() && remainder.degree() >= divisor.degree() {
+                remainder.reduce_content();
+                steps = 0;
+            }
         }
+        remainder.reduce_content();
         Ok(remainder.negated())
     }
     pub fn negated(mut self) -> Self {

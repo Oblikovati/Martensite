@@ -150,11 +150,24 @@ impl ExactCoefficientPolynomial {
             return Ok(Self::new(Vec::new()));
         };
         let mut rem = self.clone();
+        let mut steps = 0usize;
         while rem.degree().is_some_and(|deg| deg >= div_deg) {
             poll(cancelled)?;
             cancel_primitive_lead_in_place(&mut rem, divisor, div_deg);
-            reduce_primitive_in_place(&mut rem);
+            while rem
+                .0
+                .last()
+                .is_some_and(|value| value.sign() == Sign::NoSign)
+            {
+                rem.0.pop();
+            }
+            steps += 1;
+            if steps >= 2 && rem.degree().is_some_and(|deg| deg >= div_deg) {
+                reduce_primitive_in_place(&mut rem);
+                steps = 0;
+            }
         }
+        reduce_primitive_in_place(&mut rem);
         Ok(rem)
     }
 }
