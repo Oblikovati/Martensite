@@ -214,7 +214,7 @@ impl ReaderState {
             };
             let mut found = self.gdt_map.find(&association.definition().value()).ok();
             if found.is_none() && fallback_on_item {
-                found = self.gdt_map.find(annotation).ok();
+                found = self.gdt_map.seek(annotation);
             }
             if let Some(label) = found {
                 gdts.push(label.clone());

@@ -114,22 +114,24 @@ pub(super) fn angle_wire_edge(a_wire: &Wire, an_edge: &Edge) -> Result<f64, Fail
 pub(super) fn reconstruct_pcurves(an_edge: &Edge) -> Result<(), Failure> {
     let (c3d, f, l) = BRepTool::curve(an_edge)?;
     let tedge = edge_tshape(an_edge.as_ref(), "ReconstructPCurves")?;
-    for curve_rep in tedge.curves() {
-        let rep = live(&curve_rep, "curve representation")?;
-        if !rep.is_curve_on_surface() {
-            continue;
+    tedge.with_curves(|curves| -> Result<(), Failure> {
+        for curve_rep in curves {
+            let rep = live(curve_rep, "curve representation")?;
+            if !rep.is_curve_on_surface() {
+                continue;
+            }
+            let the_surf = rep.surface()?;
+            let the_loc = (an_edge.location() * &rep.location())?;
+            let transformed: Handle<dyn GeomSurface> = live(&the_surf, "surface")?
+                .transformed(the_loc.transformation())?
+                .into_cast();
+            let proj_pcurve = geom_proj_lib::curve2d_range(&c3d, (f, l), &transformed)?;
+            if !proj_pcurve.is_null() {
+                rep.set_pcurve(&proj_pcurve)?;
+            }
         }
-        let the_surf = rep.surface()?;
-        let the_loc = (an_edge.location() * &rep.location())?;
-        let transformed: Handle<dyn GeomSurface> = live(&the_surf, "surface")?
-            .transformed(the_loc.transformation())?
-            .into_cast();
-        let proj_pcurve = geom_proj_lib::curve2d_range(&c3d, (f, l), &transformed)?;
-        if !proj_pcurve.is_null() {
-            rep.set_pcurve(&proj_pcurve)?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The p-curve of the edge on the face without trimming, and its range.

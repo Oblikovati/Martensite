@@ -267,32 +267,35 @@ impl BRepOffsetInter2d {
         let (mut first_par_on_pc, mut last_par_on_pc) = (f64::MIN, f64::MAX);
         let mut min: Option<MinPCurve> = None;
         let tedge = edge_tshape(ne.as_ref(), "BRepOffset_Inter2d::ExtentEdge")?;
-        for curve_rep in tedge.curves() {
-            let rep = live(&curve_rep, "curve representation")?;
-            if !rep.is_curve_on_surface() {
-                continue;
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for curve_rep in curves {
+                let rep = live(curve_rep, "curve representation")?;
+                if !rep.is_curve_on_surface() {
+                    continue;
+                }
+                nb_pcurves += 1;
+                let (first_par, last_par) = extended_pcurve_range(rep, an_ef, an_el, a2_offset)?;
+                let gc = curve_rep.cast::<dyn BRepGCurve>();
+                live(&gc, "GCurve")?.set_range(first_par, last_par)?;
+                // FirstParOnPC and LastParOnPC.
+                let current = || -> Result<MinPCurve, Failure> {
+                    Ok(MinPCurve {
+                        pc: rep.pcurve()?,
+                        surf: rep.surface()?,
+                        loc: rep.location(),
+                    })
+                };
+                if first_par > first_par_on_pc {
+                    first_par_on_pc = first_par;
+                    min = Some(current()?);
+                }
+                if last_par < last_par_on_pc {
+                    last_par_on_pc = last_par;
+                    min = Some(current()?);
+                }
             }
-            nb_pcurves += 1;
-            let (first_par, last_par) = extended_pcurve_range(rep, an_ef, an_el, a2_offset)?;
-            let gc = curve_rep.cast::<dyn BRepGCurve>();
-            live(&gc, "GCurve")?.set_range(first_par, last_par)?;
-            // FirstParOnPC and LastParOnPC.
-            let current = || -> Result<MinPCurve, Failure> {
-                Ok(MinPCurve {
-                    pc: rep.pcurve()?,
-                    surf: rep.surface()?,
-                    loc: rep.location(),
-                })
-            };
-            if first_par > first_par_on_pc {
-                first_par_on_pc = first_par;
-                min = Some(current()?);
-            }
-            if last_par < last_par_on_pc {
-                last_par_on_pc = last_par;
-                min = Some(current()?);
-            }
-        }
+            Ok(())
+        })?;
         let (mut c3d, f, l) = BRepTool::curve(ne)?;
         if nb_pcurves == 0 {
             extend_curve3d(ne, &c3d, (an_ef, an_el), a2_offset)?;
