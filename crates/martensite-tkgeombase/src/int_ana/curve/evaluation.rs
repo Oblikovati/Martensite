@@ -6,17 +6,18 @@ use super::{Curve, TrigTerms, domain_error};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::epsilon;
-use martensite_tkmath::elslib;
 use martensite_tkmath::geom_abs::SurfaceType;
-use martensite_tkmath::gp::{Point3, Vector3};
+use martensite_tkmath::gp::{Axis3, Point3, Vector3};
 
-/// The outputs of InternalUVValue: the (U, V) on the surface, the polynomial
-/// `A Z² + B Z + C` at the parameter, and the signed square root of its
-/// discriminant (unchanged when A vanishes).
+/// The outputs of InternalUVValue: `V` on the surface, the cached `sin(U)` /
+/// `cos(U)` from `sincos(U)`, the polynomial `A Z² + B Z + C` at the
+/// parameter, and the signed square root of its discriminant (unchanged when
+/// A vanishes).
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct UvValue {
-    pub u: f64,
     pub v: f64,
+    pub sinu: f64,
+    pub cosu: f64,
     pub a: f64,
     pub signe_sqrt_dis: f64,
 }
@@ -86,7 +87,8 @@ impl Curve {
             cos2t: cost * cost - sint * sint,
         };
         let mut result = UvValue {
-            u: theta,
+            sinu: sint,
+            cosu: cost,
             signe_sqrt_dis,
             ..UvValue::default()
         };
@@ -126,17 +128,28 @@ impl Curve {
 
     /// InternalValue(U, V): the point of the cylinder, the cone (V is the radius,
     /// converted to the generatrix length) or the sphere, V clamped to ±100000;
-    /// the origin for another quadric.
-    pub(super) fn internal_value(&self, u: f64, v: f64) -> Point3 {
+    /// reuses `sin(U)` and `cos(U)` already computed in `internal_uv_value`.
+    pub(super) fn internal_value(&self, uv: &UvValue) -> Point3 {
         // retained quirk: V is bounded to ±100000 (a NaN stays NaN, as natively).
-        let v: f64 = v.clamp(-100000.0, 100000.0);
+        let v: f64 = uv.v.clamp(-100000.0, 100000.0);
+        let (sin_u, cos_u) = (uv.sinu, uv.cosu);
         match self.typequadric {
             SurfaceType::Cone => {
-                let generatrix: f64 = (v - self.rcyl) / martensite_cmath::sin(self.angle);
-                elslib::cone_value(u, generatrix, self.ax3, self.rcyl, self.angle)
+                let (sin_a, cos_a) = martensite_cmath::sincos(self.angle);
+                let generatrix: f64 = (v - self.rcyl) / sin_a;
+                let ring = self.rcyl + generatrix * sin_a;
+                let height = generatrix * cos_a;
+                axis_point(&self.ax3, ring * cos_u, ring * sin_u, height)
             }
-            SurfaceType::Cylinder => elslib::cylinder_value(u, v, self.ax3, self.rcyl),
-            SurfaceType::Sphere => elslib::sphere_value(u, v, self.ax3, self.rcyl),
+            SurfaceType::Cylinder => {
+                axis_point(&self.ax3, self.rcyl * cos_u, self.rcyl * sin_u, v)
+            }
+            SurfaceType::Sphere => {
+                let (sin_v, cos_v) = martensite_cmath::sincos(v);
+                let ring = self.rcyl * cos_v;
+                let height = self.rcyl * sin_v;
+                axis_point(&self.ax3, ring * cos_u, ring * sin_u, height)
+            }
             _ => Point3::new(0.0, 0.0, 0.0),
         }
     }
@@ -145,7 +158,7 @@ impl Curve {
     /// the domain. `curve.value(0.5)?`.
     pub fn value(&self, theta: f64) -> Result<Point3, Failure> {
         let uv: UvValue = self.internal_uv_value(theta, 0.0)?;
-        Ok(self.internal_value(uv.u, uv.v))
+        Ok(self.internal_value(&uv))
     }
 
     /// D1u(Theta, P, V): stores the point in `point` and returns false when the
@@ -160,7 +173,7 @@ impl Curve {
         vector: &mut Vector3,
     ) -> Result<bool, Failure> {
         let uv: UvValue = self.internal_uv_value(theta, 0.0)?;
-        *point = self.internal_value(uv.u, uv.v);
+        *point = self.internal_value(&uv);
         if uv.a.abs() < 1.0e-7 || uv.signe_sqrt_dis.abs() < 1.0e-10 {
             return Ok(false);
         }
@@ -183,4 +196,15 @@ impl Curve {
         );
         Ok(true)
     }
+}
+
+/// Evaluates `a1·X + a2·Y + a3·Z + origin` in the local frame of `ax3`.
+#[inline]
+fn axis_point(ax3: &Axis3, a1: f64, a2: f64, a3: f64) -> Point3 {
+    Point3::from(
+        ax3.x_direction().xyz() * a1
+            + ax3.y_direction().xyz() * a2
+            + ax3.direction().xyz() * a3
+            + ax3.location().xyz(),
+    )
 }

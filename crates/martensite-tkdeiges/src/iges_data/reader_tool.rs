@@ -259,9 +259,9 @@ impl InterfaceFileReaderTool for IgesDataIgesReaderTool {
                 return Ok(true);
             }
         }
-        let mut glib = self.theglib.write();
-        let mut rlib = self.therlib.write();
-        self.recognize_by_lib(num, &mut glib, &mut rlib, ach, ent)
+        let glib = self.theglib.read();
+        let rlib = self.therlib.read();
+        self.recognize_by_lib_ref(num, &glib, &rlib, ach, ent)
     }
     fn begin_read(&self, amodel: &Handle<dyn InterfaceInterfaceModel>) -> Result<(), Failure> {
         let amod = amodel.cast::<IgesDataIgesModel>();

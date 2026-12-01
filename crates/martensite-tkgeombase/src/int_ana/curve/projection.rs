@@ -56,7 +56,7 @@ impl Curve {
                 continue;
             }
             let uv = self.internal_uv_value(candidate, 0.0)?;
-            let on_curve: Point3 = self.internal_value(uv.u, uv.v);
+            let on_curve: Point3 = self.internal_value(&uv);
             let square_tolerance: f64 =
                 if candidate == theta || (self.two_curves && candidate == sup + sup - theta) {
                     INTERNAL_PRECISION

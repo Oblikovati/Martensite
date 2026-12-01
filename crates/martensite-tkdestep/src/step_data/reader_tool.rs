@@ -94,9 +94,9 @@ impl StepDataStepReaderTool {
                 }
             } else {
                 let mut ach = Handle::new(InterfaceCheck::new());
-                let mut libs = self.libs.write();
-                let (glib, rlib) = &mut *libs;
-                self.recognize_by_lib(rank, glib, rlib, &mut ach, &mut ent)?;
+                let libs = self.libs.read();
+                let (glib, rlib) = &*libs;
+                self.recognize_by_lib_ref(rank, glib, rlib, &mut ach, &mut ent)?;
             }
             if ent.is_null() {
                 ent = self.unknown_entity()?;
@@ -172,13 +172,15 @@ impl InterfaceFileReaderTool for StepDataStepReaderTool {
         ach: &mut Handle<InterfaceCheck>,
         ent: &mut Handle<dyn Transient>,
     ) -> Result<bool, Failure> {
-        let reco = self.thereco.read().clone();
-        if let Some(live) = reco.get() {
-            return Ok(live.evaluate(&self.data_ref()?.record_type(num), ent));
+        {
+            let reco = self.thereco.read();
+            if let Some(live) = reco.get() {
+                return Ok(live.evaluate(&self.data_ref()?.record_type(num), ent));
+            }
         }
-        let mut libs = self.libs.write();
-        let (glib, rlib) = &mut *libs;
-        self.recognize_by_lib(num, glib, rlib, ach, ent)
+        let libs = self.libs.read();
+        let (glib, rlib) = &*libs;
+        self.recognize_by_lib_ref(num, glib, rlib, ach, ent)
     }
     fn begin_read(&self, amodel: &Handle<dyn InterfaceInterfaceModel>) -> Result<(), Failure> {
         let model = amodel.cast::<StepDataStepModel>();
