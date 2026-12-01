@@ -80,17 +80,20 @@ impl BRepCheckVertex {
         let mut tol: f64 = BRepTool::vertex_tolerance(&vertex(&shape)?)?;
         tol *= tol;
         let mut control: Point3 = point;
-        for representation in tvertex.points() {
-            let Some(pr) = representation.get() else {
-                continue;
-            };
-            control = representation_point(pr, control)?;
-            control.transform(pr.location().transformation());
-            let distance: f64 = point.square_distance(&control);
-            if distance > tol {
-                tol = distance;
+        tvertex.with_points(|points| -> Result<(), Failure> {
+            for representation in points {
+                let Some(pr) = representation.get() else {
+                    continue;
+                };
+                control = representation_point(pr, control)?;
+                control.transform(pr.location().transformation());
+                let distance: f64 = point.square_distance(&control);
+                if distance > tol {
+                    tol = distance;
+                }
             }
-        }
+            Ok(())
+        })?;
         Ok((tol * 1.05).sqrt())
     }
 

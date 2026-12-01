@@ -154,11 +154,9 @@ impl BRepMeshDataStructureOfDelaun {
     pub fn add_node(&self, vertex: &BRepMeshVertex, force: bool) -> Result<i32, Failure> {
         let index = self.nodes.add(vertex, force)?;
         let mut state = self.connectivity.write();
-        if !state.node_links.is_bound(&index) {
-            state
-                .node_links
-                .bind(index, List::with_allocator(resource(&self.allocator)));
-        }
+        state
+            .node_links
+            .try_emplaced(index, || List::with_allocator(resource(&self.allocator)));
         Ok(index)
     }
     /// Reject any already indexed replacement, including the current slot; `mesh.substitute_node(1,&vertex)?`.

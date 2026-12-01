@@ -46,10 +46,13 @@ impl BRepToolsShapeSet {
         stream.insert_real(point.y()).insert_bytes(b" ");
         stream.insert_real(point.z()).insert_bytes(b"\n");
         let tvertex = vertex_tshape(shape, "BRepTools_ShapeSet::WriteGeometry")?;
-        for point in tvertex.points() {
-            let Some(point) = point.get() else { continue };
-            self.write_point_representation(point, stream)?;
-        }
+        tvertex.with_points(|points| -> Result<(), Failure> {
+            for point in points {
+                let Some(point) = point.get() else { continue };
+                self.write_point_representation(point, stream)?;
+            }
+            Ok(())
+        })?;
         stream.insert_bytes(b"0 0\n");
         Ok(())
     }

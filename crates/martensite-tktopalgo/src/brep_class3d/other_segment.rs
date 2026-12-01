@@ -165,12 +165,8 @@ impl BRepClass3dSolidExplorer {
         if classifier.perform_infinite_point()? != State::In {
             return Ok(true);
         }
-        if self.my_map_of_inter.is_bound(face) {
-            self.my_map_of_inter.unbind(face);
-            let intersector =
-                IntCurvesFaceIntersector::new(face, precision::confusion(), false, false)?;
-            self.my_map_of_inter
-                .bind(face.clone().into_shape(), intersector);
+        if let Some(slot) = self.my_map_of_inter.change_seek(face) {
+            *slot = IntCurvesFaceIntersector::new(face, precision::confusion(), false, false)?;
         }
         Ok(false)
     }

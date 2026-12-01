@@ -72,6 +72,14 @@ impl BRepTVertex {
     pub fn points(&self) -> Vec<Handle<dyn BRepPointRepresentation>> {
         self.fields.read().points.clone()
     }
+    /// Borrows the stored point representations under a read lock without cloning the `Vec`;
+    /// `vertex.with_points(|points| points.len())`.
+    pub fn with_points<R>(
+        &self,
+        read: impl FnOnce(&[Handle<dyn BRepPointRepresentation>]) -> R,
+    ) -> R {
+        read(&self.fields.read().points)
+    }
     /// `ChangePoints()`: lends the stored list to `edit`, which must not call this
     /// vertex; `vertex.change_points(|points| points.clear())`.
     pub fn change_points<R>(

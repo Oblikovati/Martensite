@@ -25,12 +25,14 @@ impl BinShapeSet {
 
     fn add_vertex_geometry(&mut self, shape: &Shape) -> Result<(), Failure> {
         let tvertex = vertex_tshape(shape, "BinTools_ShapeSet::AddShape")?;
-        for point in tvertex.points() {
-            let Some(point) = point.get() else { continue };
-            self.add_point_geometry(point)?;
-            self.locations.add(&point.location());
-        }
-        Ok(())
+        tvertex.with_points(|points| {
+            for point in points {
+                let Some(point) = point.get() else { continue };
+                self.add_point_geometry(point)?;
+                self.locations.add(&point.location());
+            }
+            Ok(())
+        })
     }
 
     fn add_point_geometry(&mut self, point: &dyn BRepPointRepresentation) -> Result<(), Failure> {
