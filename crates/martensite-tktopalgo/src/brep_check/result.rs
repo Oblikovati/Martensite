@@ -40,6 +40,7 @@ struct ResultFields {
     blind: bool,
     is_parallel: bool,
     map: DataMap<Shape, SharedStatusList, ShapeMapHasher>,
+    own: Option<SharedStatusList>,
     // `myIter`: the bindings the iterator visits, in the map's order, and its position.
     context: Vec<(Shape, SharedStatusList)>,
     position: usize,
@@ -75,6 +76,7 @@ impl ResultBase {
                 blind: false,
                 is_parallel: false,
                 map: DataMap::default(),
+                own: None,
                 context: Vec::new(),
                 position: 0,
             }),
@@ -118,6 +120,7 @@ impl ResultBase {
         fields.min = false;
         fields.blind = false;
         fields.map.clear(false);
+        fields.own = None;
     }
 
     /// `*myMap.Bound(myShape, new list)`: a fresh list bound to the shape, replacing an
@@ -127,6 +130,7 @@ impl ResultBase {
         let list = new_status_list();
         let key = fields.shape.clone();
         fields.map.bound(key, list.clone());
+        fields.own = Some(list.clone());
         list
     }
 
@@ -139,12 +143,18 @@ impl ResultBase {
         }
         let list = new_status_list();
         fields.map.bound(context.clone(), list.clone());
+        if context.is_same(&fields.shape) {
+            fields.own = Some(list.clone());
+        }
         Some(list)
     }
 
     /// `myMap(myShape)`: Standard_NoSuchObject when the shape has no list.
     pub(crate) fn own_list(&self) -> Result<SharedStatusList, Failure> {
         let fields = self.fields.read();
+        if let Some(own) = &fields.own {
+            return Ok(own.clone());
+        }
         fields.map.find(&fields.shape).cloned()
     }
 
@@ -163,6 +173,9 @@ impl ResultBase {
             } else {
                 let list = new_status_list();
                 fields.map.bind(shape.clone(), list.clone());
+                if shape.is_same(&fields.shape) {
+                    fields.own = Some(list.clone());
+                }
                 list
             }
         };
@@ -173,18 +186,20 @@ impl ResultBase {
     /// when it comes first; Standard_NoSuchObject on an empty map (`myIter.Key()`).
     fn init_context_iterator(&self) -> Result<(), Failure> {
         let mut fields = self.fields.write();
-        let mut context = Vec::with_capacity(fields.map.len());
+        if fields.map.is_empty() {
+            return Err(no_such_object(
+                "NCollection_DataMap::Iterator::Key: no binding for the context iterator",
+            ));
+        }
+        let mut context = std::mem::take(&mut fields.context);
+        context.clear();
+        context.reserve(fields.map.len());
         let mut cursor = fields.map.cursor();
         while cursor.more() {
             context.push((cursor.key()?.clone(), cursor.value()?.clone()));
             cursor.next();
         }
-        let Some((first, _)) = context.first() else {
-            return Err(no_such_object(
-                "NCollection_DataMap::Iterator::Key: no binding for the context iterator",
-            ));
-        };
-        fields.position = usize::from(first.is_same(&fields.shape));
+        fields.position = usize::from(context[0].0.is_same(&fields.shape));
         fields.context = context;
         Ok(())
     }

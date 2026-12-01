@@ -68,6 +68,13 @@ impl FaceSegment {
                 "",
             )
         })?;
+        if first.curve.object_address() == second.curve.object_address() {
+            let curve = first.curve.upgrade();
+            return Ok((
+                curve.get_point(first.index)?,
+                curve.get_point(second.index)?,
+            ));
+        }
         Ok((first.get()?, second.get()?))
     }
     pub(super) fn second_point(&self) -> Result<Point2, Failure> {
@@ -84,11 +91,15 @@ impl FaceSegment {
     }
     pub(super) fn bounds(&self) -> Result<BoundingBox2, Failure> {
         let (first, last) = self.endpoints()?;
+        Ok(Self::bounds_from_endpoints(first, last))
+    }
+    #[inline]
+    pub(super) fn bounds_from_endpoints(first: Point2, last: Point2) -> BoundingBox2 {
         let mut bounds = BoundingBox2::default();
         bounds.add_point(first);
         bounds.add_point(last);
         bounds.enlarge(martensite_tkernel::precision::confusion());
-        Ok(bounds)
+        bounds
     }
 }
 /// Native shared discrete segments; `FaceSegments::default()`.

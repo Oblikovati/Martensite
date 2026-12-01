@@ -11,7 +11,7 @@ use martensite_tkmath::{
 };
 pub(super) struct SegmentSelector {
     segments: Handle<FaceSegments>,
-    current: FaceSegment,
+    current_endpoints: (Point2, Point2),
     self_index: i32,
     bounds: BoundingBox2,
     max_loop_size: f64,
@@ -25,7 +25,7 @@ impl SegmentSelector {
         ));
         Self {
             segments: Handle::default(),
-            current: FaceSegment::default(),
+            current_endpoints: (Point2::default(), Point2::default()),
             self_index: -1,
             bounds: BoundingBox2::default(),
             max_loop_size: std::f64::consts::PI * tolerance * tolerance,
@@ -42,19 +42,17 @@ impl SegmentSelector {
     pub fn reset(&mut self, segment: &FaceSegment, self_index: i32) -> Result<(), Failure> {
         self.indices.clear(false);
         self.self_index = self_index;
-        self.current = segment.clone();
-        self.bounds = segment.bounds()?;
+        let (first, last) = segment.endpoints()?;
+        self.current_endpoints = (first, last);
+        self.bounds = FaceSegment::bounds_from_endpoints(first, last);
         Ok(())
     }
     fn accepts(&mut self, index: i32) -> Result<bool, Failure> {
-        let other = self
-            .segments
-            .read()
-            .value(index)
-            .map_err(array_failure)?
-            .clone();
-        let (first, last) = self.current.endpoints()?;
-        let (start, end) = other.endpoints()?;
+        let (start, end) = {
+            let segments = self.segments.read();
+            segments.value(index).map_err(array_failure)?.endpoints()?
+        };
+        let (first, last) = self.current_endpoints;
         let Some(intersection) = segment_crossing([first, last, start, end]) else {
             return Ok(false);
         };
@@ -72,14 +70,12 @@ impl SegmentSelector {
     fn loop_area(&self, index: i32, intersection: Point2) -> Result<f64, Failure> {
         let mut previous = Xy::default();
         let mut sum = 0.0;
+        let segments = self.segments.read();
         for current_index in self.self_index..index {
-            let segment = self
-                .segments
-                .read()
+            let last = segments
                 .value(current_index)
                 .map_err(array_failure)?
-                .clone();
-            let last = segment.second_point()?;
+                .second_point()?;
             let current = last.xy() - intersection.xy();
             if current.square_modulus() < resolution() {
                 continue;
