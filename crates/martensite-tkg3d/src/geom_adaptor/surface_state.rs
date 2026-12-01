@@ -197,83 +197,70 @@ fn load(
     classify(state, surface)
 }
 
-fn is_class<T: RuntimeTyped>(surface: &Handle<dyn GeomSurface>) -> bool {
-    surface.is_instance(T::static_type())
-}
-
 // Kind and data from the exact dynamic type, as the retained `DynamicType() ==` chain.
+// Kind and data from the exact dynamic type via a single `dynamic_type()` pointer dispatch.
 // A trimmed surface reloads its basis through the public Load on the same bounds,
 // which resets the tolerances to 0 (the defaults of that call).
 fn classify(state: &mut SurfaceState, surface: &Handle<dyn GeomSurface>) -> Result<(), Failure> {
-    if let Some(elementary) = elementary_data(surface)? {
-        state.surface_type = elementary.0;
-        state.data = elementary.1;
+    let Some(dt) = surface.dynamic_type() else {
+        state.surface_type = SurfaceType::OtherSurface;
+        state.data = SurfaceData::None;
         return Ok(());
-    }
-    if let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+    };
+    let (kind, data): (SurfaceType, SurfaceData) = if std::ptr::eq(dt, GeomPlane::static_type()) {
+        let plane = surface
+            .downcast_ref::<GeomPlane>()
+            .expect("dynamic_type matched GeomPlane");
+        (SurfaceType::Plane, SurfaceData::Plane(plane.pln()))
+    } else if std::ptr::eq(dt, GeomCylindricalSurface::static_type()) {
+        let cyl = surface
+            .downcast_ref::<GeomCylindricalSurface>()
+            .expect("dynamic_type matched GeomCylindricalSurface");
+        (SurfaceType::Cylinder, SurfaceData::Cylinder(cyl.cylinder()?))
+    } else if std::ptr::eq(dt, GeomBSplineSurface::static_type()) {
+        (SurfaceType::BSplineSurface, bspline_data(surface))
+    } else if std::ptr::eq(dt, GeomConicalSurface::static_type()) {
+        let cone = surface
+            .downcast_ref::<GeomConicalSurface>()
+            .expect("dynamic_type matched GeomConicalSurface");
+        (SurfaceType::Cone, SurfaceData::Cone(cone.cone()?))
+    } else if std::ptr::eq(dt, GeomSphericalSurface::static_type()) {
+        let sphere = surface
+            .downcast_ref::<GeomSphericalSurface>()
+            .expect("dynamic_type matched GeomSphericalSurface");
+        (SurfaceType::Sphere, SurfaceData::Sphere(sphere.sphere()?))
+    } else if std::ptr::eq(dt, GeomToroidalSurface::static_type()) {
+        let torus = surface
+            .downcast_ref::<GeomToroidalSurface>()
+            .expect("dynamic_type matched GeomToroidalSurface");
+        (SurfaceType::Torus, SurfaceData::Torus(torus.torus()?))
+    } else if std::ptr::eq(dt, GeomRectangularTrimmedSurface::static_type()) {
+        let trimmed = surface
+            .downcast_ref::<GeomRectangularTrimmedSurface>()
+            .expect("dynamic_type matched GeomRectangularTrimmedSurface");
         let basis = trimmed.basis_surface();
         let bounds = (state.u_first, state.u_last, state.v_first, state.v_last);
         return load_range(state, &basis, (bounds, (0.0, 0.0)));
-    }
-    let (kind, data): (SurfaceType, SurfaceData) = swept_or_spline_data(state, surface)?;
-    state.surface_type = kind;
-    state.data = data;
-    Ok(())
-}
-
-fn elementary_data(
-    surface: &Handle<dyn GeomSurface>,
-) -> Result<Option<(SurfaceType, SurfaceData)>, Failure> {
-    if let Some(plane) = surface.downcast_ref::<GeomPlane>() {
-        return Ok(Some((SurfaceType::Plane, SurfaceData::Plane(plane.pln()))));
-    }
-    if let Some(cyl) = surface.downcast_ref::<GeomCylindricalSurface>() {
-        return Ok(Some((
-            SurfaceType::Cylinder,
-            SurfaceData::Cylinder(cyl.cylinder()?),
-        )));
-    }
-    if let Some(cone) = surface.downcast_ref::<GeomConicalSurface>() {
-        return Ok(Some((SurfaceType::Cone, SurfaceData::Cone(cone.cone()?))));
-    }
-    if let Some(sphere) = surface.downcast_ref::<GeomSphericalSurface>() {
-        return Ok(Some((
-            SurfaceType::Sphere,
-            SurfaceData::Sphere(sphere.sphere()?),
-        )));
-    }
-    if let Some(torus) = surface.downcast_ref::<GeomToroidalSurface>() {
-        return Ok(Some((
-            SurfaceType::Torus,
-            SurfaceData::Torus(torus.torus()?),
-        )));
-    }
-    Ok(None)
-}
-
-fn swept_or_spline_data(
-    state: &SurfaceState,
-    surface: &Handle<dyn GeomSurface>,
-) -> Result<(SurfaceType, SurfaceData), Failure> {
-    Ok(if is_class::<GeomSurfaceOfRevolution>(surface) {
-        (
-            SurfaceType::SurfaceOfRevolution,
-            revolution_data(state, surface)?,
-        )
-    } else if is_class::<GeomSurfaceOfLinearExtrusion>(surface) {
+    } else if std::ptr::eq(dt, GeomBezierSurface::static_type()) {
+        (SurfaceType::BezierSurface, bezier_data(surface))
+    } else if std::ptr::eq(dt, GeomSurfaceOfLinearExtrusion::static_type()) {
         (
             SurfaceType::SurfaceOfExtrusion,
             extrusion_data(state, surface)?,
         )
-    } else if is_class::<GeomBezierSurface>(surface) {
-        (SurfaceType::BezierSurface, bezier_data(surface))
-    } else if is_class::<GeomBSplineSurface>(surface) {
-        (SurfaceType::BSplineSurface, bspline_data(surface))
-    } else if is_class::<GeomOffsetSurface>(surface) {
+    } else if std::ptr::eq(dt, GeomSurfaceOfRevolution::static_type()) {
+        (
+            SurfaceType::SurfaceOfRevolution,
+            revolution_data(state, surface)?,
+        )
+    } else if std::ptr::eq(dt, GeomOffsetSurface::static_type()) {
         (SurfaceType::OffsetSurface, offset_data(state, surface)?)
     } else {
         (SurfaceType::OtherSurface, SurfaceData::None)
-    })
+    };
+    state.surface_type = kind;
+    state.data = data;
+    Ok(())
 }
 
 // The basis curve adaptor spans the V range of the adaptor.

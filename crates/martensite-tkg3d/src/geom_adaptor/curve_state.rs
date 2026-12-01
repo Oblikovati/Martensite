@@ -163,11 +163,7 @@ fn drop_caches(data: &mut CurveData) {
     }
 }
 
-fn is_class<T: RuntimeTyped>(curve: &Handle<dyn GeomCurve>) -> bool {
-    curve.is_instance(T::static_type())
-}
-
-// Kind and data from the exact dynamic type, as the retained `DynamicType() ==` chain.
+// Kind and data from the exact dynamic type via a single `dynamic_type()` pointer dispatch.
 // A trimmed curve reloads its basis through the public Load, whose range check
 // applies again; an unknown class keeps the previous kind as `OtherCurve`.
 fn classify(
@@ -176,57 +172,54 @@ fn classify(
     first: f64,
     last: f64,
 ) -> Result<(), Failure> {
-    if let Some(elementary) = elementary_data(curve)? {
-        state.type_curve = elementary.0;
-        state.data = elementary.1;
+    let Some(dt) = curve.dynamic_type() else {
+        state.type_curve = CurveType::OtherCurve;
+        state.data = CurveData::None;
         return Ok(());
-    }
-    if let Some(trimmed) = curve.downcast_ref::<GeomTrimmedCurve>() {
+    };
+    let (kind, data): (CurveType, CurveData) = if std::ptr::eq(dt, GeomLine::static_type()) {
+        let line = curve
+            .downcast_ref::<GeomLine>()
+            .expect("dynamic_type matched GeomLine");
+        (CurveType::Line, CurveData::Line(line.lin()))
+    } else if std::ptr::eq(dt, GeomCircle::static_type()) {
+        let circle = curve
+            .downcast_ref::<GeomCircle>()
+            .expect("dynamic_type matched GeomCircle");
+        (CurveType::Circle, CurveData::Circle(circle.circ()?))
+    } else if std::ptr::eq(dt, GeomBSplineCurve::static_type()) {
+        (CurveType::BSplineCurve, bspline_data(curve))
+    } else if std::ptr::eq(dt, GeomTrimmedCurve::static_type()) {
+        let trimmed = curve
+            .downcast_ref::<GeomTrimmedCurve>()
+            .expect("dynamic_type matched GeomTrimmedCurve");
         let basis: Handle<dyn GeomCurve> = trimmed.basis_curve();
         return load_range(state, &basis, first, last);
-    }
-    let (kind, data): (CurveType, CurveData) = if is_class::<GeomBSplineCurve>(curve) {
-        (CurveType::BSplineCurve, bspline_data(curve))
-    } else if is_class::<GeomBezierCurve>(curve) {
+    } else if std::ptr::eq(dt, GeomEllipse::static_type()) {
+        let ellipse = curve
+            .downcast_ref::<GeomEllipse>()
+            .expect("dynamic_type matched GeomEllipse");
+        (CurveType::Ellipse, CurveData::Ellipse(ellipse.elips()?))
+    } else if std::ptr::eq(dt, GeomBezierCurve::static_type()) {
         (CurveType::BezierCurve, bezier_data(curve))
-    } else if is_class::<GeomOffsetCurve>(curve) {
+    } else if std::ptr::eq(dt, GeomOffsetCurve::static_type()) {
         (CurveType::OffsetCurve, offset_data(curve)?)
+    } else if std::ptr::eq(dt, GeomParabola::static_type()) {
+        let parabola = curve
+            .downcast_ref::<GeomParabola>()
+            .expect("dynamic_type matched GeomParabola");
+        (CurveType::Parabola, CurveData::Parabola(parabola.parab()?))
+    } else if std::ptr::eq(dt, GeomHyperbola::static_type()) {
+        let hyperbola = curve
+            .downcast_ref::<GeomHyperbola>()
+            .expect("dynamic_type matched GeomHyperbola");
+        (CurveType::Hyperbola, CurveData::Hyperbola(hyperbola.hypr()?))
     } else {
         (CurveType::OtherCurve, CurveData::None)
     };
     state.type_curve = kind;
     state.data = data;
     Ok(())
-}
-
-fn elementary_data(
-    curve: &Handle<dyn GeomCurve>,
-) -> Result<Option<(CurveType, CurveData)>, Failure> {
-    if let Some(line) = curve.downcast_ref::<GeomLine>() {
-        return Ok(Some((CurveType::Line, CurveData::Line(line.lin()))));
-    }
-    if let Some(circle) = curve.downcast_ref::<GeomCircle>() {
-        return Ok(Some((CurveType::Circle, CurveData::Circle(circle.circ()?))));
-    }
-    if let Some(ellipse) = curve.downcast_ref::<GeomEllipse>() {
-        return Ok(Some((
-            CurveType::Ellipse,
-            CurveData::Ellipse(ellipse.elips()?),
-        )));
-    }
-    if let Some(parabola) = curve.downcast_ref::<GeomParabola>() {
-        return Ok(Some((
-            CurveType::Parabola,
-            CurveData::Parabola(parabola.parab()?),
-        )));
-    }
-    if let Some(hyperbola) = curve.downcast_ref::<GeomHyperbola>() {
-        return Ok(Some((
-            CurveType::Hyperbola,
-            CurveData::Hyperbola(hyperbola.hypr()?),
-        )));
-    }
-    Ok(None)
 }
 
 fn bezier_data(curve: &Handle<dyn GeomCurve>) -> CurveData {
