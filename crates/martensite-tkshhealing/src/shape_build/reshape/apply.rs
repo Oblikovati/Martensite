@@ -20,15 +20,16 @@ pub(super) fn apply_impl(
     shape: &Shape,
     until: ShapeEnum,
     in_flight: &mut Vec<usize>,
+    status: &mut i32,
 ) -> Result<Shape, Failure> {
-    reshape.set_status(bits(ShapeExtendStatus::Ok));
+    *status = bits(ShapeExtendStatus::Ok);
     if shape.is_null() {
         return Ok(shape.clone());
     }
     // Apply direct replacement
     let replaced = reshape.value(shape)?;
     if replaced.is_null() {
-        reshape.set_status(bits(ShapeExtendStatus::Done2));
+        *status = bits(ShapeExtendStatus::Done2);
         return Ok(replaced);
     }
     let address = shape.tshape_address();
@@ -37,10 +38,10 @@ pub(super) fn apply_impl(
     }
     if is_replaced(reshape, &replaced, shape) {
         in_flight.push(address);
-        let result = apply_impl(reshape, &replaced, until, in_flight);
-        remove_address(in_flight, address);
+        let result = apply_impl(reshape, &replaced, until, in_flight, status);
+        in_flight.pop();
         let result = result?;
-        reshape.set_status(reshape.status_bits() | bits(ShapeExtendStatus::Done1));
+        *status |= bits(ShapeExtendStatus::Done1);
         return Ok(result);
     }
     let kind = shape.shape_type()?;
@@ -50,7 +51,7 @@ pub(super) fn apply_impl(
     if kind == ShapeEnum::Vertex || kind == ShapeEnum::Shape {
         return Ok(shape.clone());
     }
-    rebuild(reshape, shape, kind, until, in_flight)
+    rebuild(reshape, shape, kind, until, in_flight, status)
 }
 
 /// Whether the direct replacement is another shape: another TShape with the location
@@ -62,17 +63,10 @@ fn is_replaced(reshape: &ShapeBuildReShape, replaced: &Shape, shape: &Shape) -> 
     !replaced.is_same(shape)
 }
 
-/// `theInFlight.Remove(theShape.TShape())`.
-fn remove_address(in_flight: &mut Vec<usize>, address: usize) {
-    if let Some(position) = in_flight.iter().position(|&a| a == address) {
-        in_flight.remove(position);
-    }
-}
-
 /// The rebuilt shape and the local status of the sub-shape loop.
 struct Rebuilt {
     result: Option<Shape>,
-    unchanged: Vec<Shape>,
+    unchanged_count: usize,
     modified: bool,
     status: i32,
 }
@@ -82,9 +76,11 @@ impl Rebuilt {
         if self.result.is_none() {
             let mut copy = shape.empty_copied()?;
             copy.set_orientation(Orientation::Forward);
-            let builder = BRepBuilder::default();
-            for prev in self.unchanged.drain(..) {
-                builder.add(&mut copy, &prev)?;
+            if self.unchanged_count > 0 {
+                let builder = BRepBuilder::default();
+                for prev in ShapeIterator::new(shape, false, true).take(self.unchanged_count) {
+                    builder.add(&mut copy, &prev)?;
+                }
             }
             self.result = Some(copy);
         }
@@ -101,28 +97,19 @@ fn rebuild(
     kind: ShapeEnum,
     until: ShapeEnum,
     in_flight: &mut Vec<usize>,
+    status_out: &mut i32,
 ) -> Result<Shape, Failure> {
     let orientation = shape.orientation();
     let address = shape.tshape_address();
     in_flight.push(address);
-    let rebuilt = rebuild_children(reshape, shape, kind, until, in_flight);
-    remove_address(in_flight, address);
+    let rebuilt = rebuild_children(reshape, shape, kind, until, in_flight, status_out);
+    in_flight.pop();
     let mut rebuilt = rebuilt?;
     if !rebuilt.modified {
         return Ok(shape.clone());
     }
-    let mut result = match rebuilt.result.take() {
-        Some(r) => r,
-        None => {
-            let mut copy = shape.empty_copied()?;
-            copy.set_orientation(Orientation::Forward);
-            let builder = BRepBuilder::default();
-            for prev in rebuilt.unchanged.drain(..) {
-                builder.add(&mut copy, &prev)?;
-            }
-            copy
-        }
-    };
+    rebuilt.ensure_result(shape)?;
+    let mut result = rebuilt.result.take().expect("initialized");
     let status = rebuilt.status;
     // Restore range on edge broken by EmptyCopied()
     if kind == ShapeEnum::Edge {
@@ -136,7 +123,7 @@ fn rebuild(
         result.set_closed(BRepTool::is_closed(&result)?)?;
     }
     result.set_orientation(orientation);
-    reshape.set_status(status);
+    *status_out = status;
     let replacement = if result.is_null() {
         ReplacementKind::Remove
     } else {
@@ -153,19 +140,20 @@ fn rebuild_children(
     kind: ShapeEnum,
     until: ShapeEnum,
     in_flight: &mut Vec<usize>,
+    child_status: &mut i32,
 ) -> Result<Rebuilt, Failure> {
     let mut rebuilt = Rebuilt {
         result: None,
-        unchanged: Vec::new(),
+        unchanged_count: 0,
         modified: false,
-        status: reshape.status_bits(),
+        status: *child_status,
     };
     let mut it = ShapeIterator::new(shape, false, true);
     while it.more() {
         let sub = it.value()?.clone();
         it.next();
-        let applied = apply_impl(reshape, &sub, until, in_flight)?;
-        add_applied(reshape, shape, &mut rebuilt, kind, &sub, &applied)?;
+        let applied = apply_impl(reshape, &sub, until, in_flight, child_status)?;
+        add_applied(*child_status, shape, &mut rebuilt, kind, &sub, &applied)?;
     }
     Ok(rebuilt)
 }
@@ -173,7 +161,7 @@ fn rebuild_children(
 /// One sub-shape of the loop: the flags, then the applied shape added as is (in a
 /// compound, or when of the same type), or its items of the sub-shape's type.
 fn add_applied(
-    reshape: &ShapeBuildReShape,
+    child_status: i32,
     parent: &Shape,
     rebuilt: &mut Rebuilt,
     kind: ShapeEnum,
@@ -181,7 +169,7 @@ fn add_applied(
     applied: &Shape,
 ) -> Result<(), Failure> {
     if applied.is_not_equal(sub) {
-        if ShapeExtend::decode_status(reshape.status_bits(), ShapeExtendStatus::Done4) {
+        if ShapeExtend::decode_status(child_status, ShapeExtendStatus::Done4) {
             rebuilt.status |= bits(ShapeExtendStatus::Done4);
         }
         rebuilt.modified = true;
@@ -192,7 +180,7 @@ fn add_applied(
     }
     rebuilt.status |= bits(ShapeExtendStatus::Done3);
     if !rebuilt.modified {
-        rebuilt.unchanged.push(applied.clone());
+        rebuilt.unchanged_count += 1;
         return Ok(());
     }
     rebuilt.ensure_result(parent)?;

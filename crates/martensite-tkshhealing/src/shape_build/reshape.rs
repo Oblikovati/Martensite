@@ -55,11 +55,6 @@ impl ShapeBuildReShape {
     fn set_status(&self, bits: i32) {
         self.reshape_data().with_mut(|fields| fields.status = bits);
     }
-
-    /// Reads `myStatus`.
-    fn status_bits(&self) -> i32 {
-        self.reshape_data().with(|fields| fields.status)
-    }
 }
 
 impl ReShape for ShapeBuildReShape {
@@ -73,7 +68,17 @@ impl ReShape for ShapeBuildReShape {
     /// type, or an empty container, is ignored with FAIL1). The status of the last call
     /// is kept for [`ShapeBuildReShape::status_flag`].
     fn apply(&self, shape: &Shape, until: ShapeEnum) -> Result<Shape, Failure> {
+        if self
+            .reshape_data()
+            .with(|fields| fields.replacements.is_empty())
+        {
+            self.set_status(ShapeExtend::encode_status(ShapeExtendStatus::Ok));
+            return Ok(shape.clone());
+        }
         let mut in_flight = Vec::new();
-        apply::apply_impl(self, shape, until, &mut in_flight)
+        let mut status = ShapeExtend::encode_status(ShapeExtendStatus::Ok);
+        let result = apply::apply_impl(self, shape, until, &mut in_flight, &mut status);
+        self.set_status(status);
+        result
     }
 }
