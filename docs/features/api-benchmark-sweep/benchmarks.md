@@ -44,6 +44,24 @@ Measured with `opt-level = 2` on Linux x86_64 on top of the merged Passes 1–9 
 | `tktopalgo::BRepCheckAnalyzer (filleted)` | 6.688 | 6.246 | 1.07x |
 | **Total (8 workloads)** | **263.924** | **110.355** | **2.39x** |
 
+## Passes 14–16 Incremental Results (`cargo xtask bench`)
+
+Measured with `cargo xtask bench --warmup 2 --iters 9` (`opt-level = 2`, Linux x86_64) comparing the Pass 14 baseline (`23ea15f6c`) against Pass 16 (`b64e3117a`), on top of the Passes 1–13 gains:
+
+| Workload | Pass 14 (ms) | Pass 16 (ms) | Speedup |
+|---|---:|---:|---:|
+| `tktopalgo::BRepGProp::volume_properties` | 18.373 | 10.699 | 1.72x |
+| `tkernel::IoStream::insert_real (50k floats)` | 7.139 | 4.488 | 1.59x |
+| `tkbrep::brep_tools::write (ASCII, meshed)` | 0.823 | 0.558 | 1.48x |
+| `tkdeply::RwPlyWriterContext (25k verts)` | 19.583 | 14.028 | 1.40x |
+| `tkfillet::BRepFilletAPIMakeFillet (12 edges)` | 11.152 | 8.286 | 1.35x |
+| `tkbo::BRepAlgoAPICut (filleted - box)` | 10.228 | 7.888 | 1.30x |
+| `tktopalgo::BRepCheckAnalyzer (filleted)` | 3.442 | 2.650 | 1.30x |
+| `tkdeobj::RwObjWriterContext (25k v+vn+vt)` | 17.783 | 13.878 | 1.28x |
+| `tkmesh::BRepMeshIncrementalMesh (def 0.05)` | 6.579 | 5.963 | 1.10x |
+| `tkshhealing::ShapeFixShape (filleted)` | 4.576 | 4.306 | 1.06x |
+| **Total (all 15 cases)** | **105.732** | **77.995** | **1.36x** |
+
 ## Running Recurring Benchmarks
 
 The benchmark suite lives in `scripts/bench/` and runs through `cargo xtask bench`:
