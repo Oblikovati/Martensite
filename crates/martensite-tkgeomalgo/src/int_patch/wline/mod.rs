@@ -119,6 +119,7 @@ impl IntPatchWLine {
     /// native dereference is undefined behaviour).
     #[inline]
     fn points(&self, member: &str) -> Result<&Handle<IntSurfLineOn2S>, Failure> {
+        drop(self.state.read());
         if self.curv.is_null() {
             return Err(null_object(
                 &format!("{CLASS}::{member}"),

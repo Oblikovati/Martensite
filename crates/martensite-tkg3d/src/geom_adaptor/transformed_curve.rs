@@ -181,12 +181,9 @@ impl GeomAdaptorTransformedCurve {
             None => f(&*self.curve),
         }
     }
-    // Reads both the active source and optional non-identity transform in one lock.
+    // Reads both the active source and transform in one lock.
     #[inline]
-    fn with_source_and_trsf<R>(
-        &self,
-        f: impl FnOnce(&dyn Adaptor3dCurve, Option<Transform3>) -> R,
-    ) -> R {
+    fn with_source_and_trsf<R>(&self, f: impl FnOnce(&dyn Adaptor3dCurve, Transform3) -> R) -> R {
         let (con_surf, trsf) = {
             let state = self.state.read();
             let cs = if state.con_surf.is_null() {
@@ -194,12 +191,7 @@ impl GeomAdaptorTransformedCurve {
             } else {
                 Some(state.con_surf.clone())
             };
-            let trsf = if state.trsf.form() == TransformForm::Identity {
-                None
-            } else {
-                Some(state.trsf)
-            };
-            (cs, trsf)
+            (cs, state.trsf)
         };
         match con_surf.as_ref().and_then(Handle::get) {
             Some(con_surf) => f(con_surf, trsf),
@@ -282,49 +274,19 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
         self.with_source(|src| src.get_type())
     }
     fn line(&self) -> Result<Line3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let value = src.line()?;
-            Ok(match trsf {
-                Some(t) => value.transformed(t),
-                None => value,
-            })
-        })
+        self.with_source_and_trsf(|src, trsf| Ok(src.line()?.transformed(trsf)))
     }
     fn circle(&self) -> Result<Circle3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let value = src.circle()?;
-            match trsf {
-                Some(t) => value.transformed(t),
-                None => Ok(value),
-            }
-        })
+        self.with_source_and_trsf(|src, trsf| src.circle()?.transformed(trsf))
     }
     fn ellipse(&self) -> Result<Ellipse3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let value = src.ellipse()?;
-            match trsf {
-                Some(t) => value.transformed(t),
-                None => Ok(value),
-            }
-        })
+        self.with_source_and_trsf(|src, trsf| src.ellipse()?.transformed(trsf))
     }
     fn hyperbola(&self) -> Result<Hyperbola3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let value = src.hyperbola()?;
-            match trsf {
-                Some(t) => value.transformed(t),
-                None => Ok(value),
-            }
-        })
+        self.with_source_and_trsf(|src, trsf| src.hyperbola()?.transformed(trsf))
     }
     fn parabola(&self) -> Result<Parabola3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let value = src.parabola()?;
-            match trsf {
-                Some(t) => value.transformed(t),
-                None => Ok(value),
-            }
-        })
+        self.with_source_and_trsf(|src, trsf| src.parabola()?.transformed(trsf))
     }
     fn degree(&self) -> Result<i32, Failure> {
         self.with_source(|src| src.degree())
@@ -353,60 +315,39 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
         self.spline(self.curve.offset_curve()?, "OffsetCurve")
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let point = src.eval_d0(u)?;
-            Ok(match trsf {
-                Some(t) => point.transformed(t),
-                None => point,
-            })
-        })
+        self.with_source_and_trsf(|src, trsf| Ok(src.eval_d0(u)?.transformed(trsf)))
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
         self.with_source_and_trsf(|src, trsf| {
             let result: GeomCurveD1 = src.eval_d1(u)?;
-            Ok(match trsf {
-                Some(t) => GeomCurveD1 {
-                    point: result.point.transformed(t),
-                    d1: result.d1.transformed(t),
-                },
-                None => result,
+            Ok(GeomCurveD1 {
+                point: result.point.transformed(trsf),
+                d1: result.d1.transformed(trsf),
             })
         })
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
         self.with_source_and_trsf(|src, trsf| {
             let r: GeomCurveD2 = src.eval_d2(u)?;
-            Ok(match trsf {
-                Some(t) => GeomCurveD2 {
-                    point: r.point.transformed(t),
-                    d1: r.d1.transformed(t),
-                    d2: r.d2.transformed(t),
-                },
-                None => r,
+            Ok(GeomCurveD2 {
+                point: r.point.transformed(trsf),
+                d1: r.d1.transformed(trsf),
+                d2: r.d2.transformed(trsf),
             })
         })
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
         self.with_source_and_trsf(|src, trsf| {
             let r: GeomCurveD3 = src.eval_d3(u)?;
-            Ok(match trsf {
-                Some(t) => GeomCurveD3 {
-                    point: r.point.transformed(t),
-                    d1: r.d1.transformed(t),
-                    d2: r.d2.transformed(t),
-                    d3: r.d3.transformed(t),
-                },
-                None => r,
+            Ok(GeomCurveD3 {
+                point: r.point.transformed(trsf),
+                d1: r.d1.transformed(trsf),
+                d2: r.d2.transformed(trsf),
+                d3: r.d3.transformed(trsf),
             })
         })
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {
-        self.with_source_and_trsf(|src, trsf| {
-            let vec = src.eval_dn(u, n)?;
-            Ok(match trsf {
-                Some(t) => vec.transformed(t),
-                None => vec,
-            })
-        })
+        self.with_source_and_trsf(|src, trsf| Ok(src.eval_dn(u, n)?.transformed(trsf)))
     }
 }

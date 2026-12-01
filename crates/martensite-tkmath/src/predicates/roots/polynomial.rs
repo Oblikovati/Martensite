@@ -144,6 +144,9 @@ impl IntegerPolynomial {
         let mut product = vec![BigInt::from(0); self.0.len() + other.0.len() - 1];
         for (left_power, left) in self.0.iter().enumerate() {
             if left.sign() == Sign::NoSign {
+                for _ in &other.0 {
+                    poll(cancelled)?;
+                }
                 continue;
             }
             for (right_power, right) in other.0.iter().enumerate() {

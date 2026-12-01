@@ -79,7 +79,7 @@ impl ShapeIterator {
     pub fn more(&self) -> bool {
         self.tshape
             .get()
-            .is_some_and(|tshape| self.index < tshape.tshape_base().child_count())
+            .is_some_and(|tshape| self.index < tshape.nb_children() as usize)
     }
 
     /// `Next()`: moves to the next sub-shape; past the end it does nothing, as the
@@ -89,14 +89,13 @@ impl ShapeIterator {
         let Some(tshape) = self.tshape.get() else {
             return;
         };
-        let base = tshape.tshape_base();
-        let count = base.child_count();
+        let count = tshape.nb_children() as usize;
         if self.index >= count {
             return;
         }
         let next_index = self.index + 1;
         let next_child = if next_index < count {
-            base.child(next_index)
+            tshape.tshape_base().child(next_index)
         } else {
             None
         };

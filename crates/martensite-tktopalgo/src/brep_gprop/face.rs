@@ -27,7 +27,12 @@ enum CachedElementary {
     Torus(Torus3),
 }
 
-fn cache_elementary(surface: &BRepAdaptorSurface) -> Option<CachedElementary> {
+fn cache_elementary(surface: &BRepAdaptorSurface, location: &Location) -> Option<CachedElementary> {
+    // Only cache rigid transforms (scale_factor == 1.0): scaled transforms rescale
+    // surface derivatives D1U/D1V by `scale_factor`, which `elslib::*_d1` does not apply.
+    if location.transformation().scale_factor() != 1.0 {
+        return None;
+    }
     match surface.get_type().ok()? {
         SurfaceType::Plane => surface.plane().ok().map(CachedElementary::Plane),
         SurfaceType::Cylinder => surface.cylinder().ok().map(CachedElementary::Cylinder),
@@ -115,8 +120,8 @@ impl BRepGPropFace {
     pub fn load_face(&mut self, face: &Face) -> Result<(), Failure> {
         let forward = Face::unchecked(face.oriented(Orientation::Forward));
         self.surface.initialize(&forward, true)?;
-        self.cached_surface = cache_elementary(&self.surface);
         let (surface, location) = BRepTool::surface_with_location(&self.surface.face())?;
+        self.cached_surface = cache_elementary(&self.surface, &location);
         self.is_face_context_ready = !surface.is_null();
         self.face_surface = surface;
         self.face_location = location;

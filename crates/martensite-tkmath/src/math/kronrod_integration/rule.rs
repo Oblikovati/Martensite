@@ -107,8 +107,7 @@ impl Rule<'_> {
         if asc != 0.0 && *error != 0.0 {
             let ratio = 200.0 * *error / asc;
             if ratio < 1.0 {
-                // `ratio^1.5 = ratio * sqrt(ratio)` for `ratio in (0, 1)`.
-                let scaled: f64 = asc * (ratio * ratio.sqrt());
+                let scaled: f64 = asc * martensite_cmath::pow(ratio, 1.5);
                 if scaled < *error {
                     *error = scaled;
                 }
