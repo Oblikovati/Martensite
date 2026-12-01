@@ -2,10 +2,13 @@
 //! number of the entity it designates.
 use super::InterfaceParamType;
 use martensite_tkernel::tcollection::AsciiString;
+use std::sync::Arc;
 
 /// `InterfaceFileParameter`. Natively the text is a pointer into the buffer of the
-/// `InterfaceParamSet` that holds the parameter; here it is the parameter's own copy
-/// (`None` before `Init` and after `Clear`, where the native pointer is null or unset).
+/// `InterfaceParamSet` that holds the parameter; here it is a shared immutable byte
+/// slice (`None` before `Init` and after `Clear`, where the native pointer is null or
+/// unset) so reading parameters via `InterfaceParamList::value` avoids per-read heap
+/// allocations.
 ///
 /// ```
 /// use martensite_tkxsbase::interface::{InterfaceFileParameter, InterfaceParamType};
@@ -18,7 +21,7 @@ use martensite_tkernel::tcollection::AsciiString;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InterfaceFileParameter {
     thetype: InterfaceParamType,
-    theval: Option<AsciiString>,
+    theval: Option<Arc<[u8]>>,
     thenum: i32,
 }
 
@@ -29,17 +32,20 @@ impl InterfaceFileParameter {
     }
     /// `Init(const AsciiString&, typ)`: a copy of the text; entity 0.
     pub fn init(&mut self, val: &AsciiString, typ: InterfaceParamType) {
-        self.theval = Some(val.clone());
+        self.theval = Some(Arc::from(val.as_bytes()));
         self.thetype = typ;
         self.thenum = 0;
     }
     /// `Init(const char*, typ)`.
     pub fn init_text(&mut self, val: impl AsRef<[u8]>, typ: InterfaceParamType) {
-        self.init(&AsciiString::from_bytes(val), typ);
+        self.theval = Some(Arc::from(val.as_ref()));
+        self.thetype = typ;
+        self.thenum = 0;
     }
     /// `CValue`: the text (empty when unset).
+    #[inline]
     pub fn c_value(&self) -> &[u8] {
-        self.theval.as_ref().map_or(b"", AsciiString::as_bytes)
+        self.theval.as_deref().unwrap_or(b"")
     }
     /// Whether the parameter has a text (natively a non-null `CValue`).
     pub fn has_value(&self) -> bool {
