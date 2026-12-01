@@ -99,8 +99,8 @@ fn build_vose_alias(weights: &[f64], total: f64) -> Vec<EnvAliasEntry> {
     let n = weights.len();
     let scale = n as f64 / total;
     let mut scaled = Vec::with_capacity(n);
-    let mut small = Vec::new();
-    let mut large = Vec::new();
+    let mut small = Vec::with_capacity(n);
+    let mut large = Vec::with_capacity(n);
     let mut entries = vec![EnvAliasEntry::default(); n];
     for (idx, &w) in weights.iter().enumerate() {
         let p = w * scale;

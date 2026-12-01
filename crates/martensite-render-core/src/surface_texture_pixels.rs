@@ -26,7 +26,18 @@ fn snapshot_slices(
     let state = image.data();
     let encoding = image_encoding(state.format, color_map)?;
     let data = &state.data;
-    let mut bytes = Vec::new();
+    let pixel_bytes = match encoding {
+        SurfaceImageEncoding::Srgb8 | SurfaceImageEncoding::Linear8 => 4usize,
+        SurfaceImageEncoding::Linear16 | SurfaceImageEncoding::Float16 => 8,
+        _ => 16,
+    };
+    let capacity = data
+        .size_x
+        .checked_mul(data.size_y)
+        .and_then(|n| n.checked_mul(slices))
+        .and_then(|n| n.checked_mul(pixel_bytes))
+        .unwrap_or(0);
+    let mut bytes = Vec::with_capacity(capacity);
     for (slice, y, x) in memory_order(data.size_x, data.size_y, slices) {
         // Logical rows count from the top; memory row 0 of a bottom-up image is the last one.
         let row = if data.top_to_down == 1 {

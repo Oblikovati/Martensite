@@ -332,8 +332,9 @@ fn draw_mesh_polygon(
         return Ok(());
     };
     let transform = location.transformation();
-    let mut nodes = Vec::new();
-    for index in on_mesh.nodes().iter() {
+    let mesh_nodes = on_mesh.nodes();
+    let mut nodes = Vec::with_capacity(mesh_nodes.len());
+    for index in mesh_nodes.iter() {
         nodes.push(mesh.node(*index)?.transformed(transform));
     }
     draw_polyline(edge, &nodes, display, halt, pick_sink)
