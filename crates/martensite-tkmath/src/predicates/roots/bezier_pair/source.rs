@@ -221,24 +221,21 @@ impl HomogeneousScale {
 impl HomogeneousPolynomials {
     fn reduce_shared_content(mut self) -> Self {
         // Independent primitive reduction of Nx/Ny/D would change the source curve.
-        let content = self
-            .components
-            .iter()
-            .flat_map(|p| &p.0)
-            .fold(BigInt::from(0), positive_gcd);
-        if content.sign() == Sign::NoSign {
+        let content = super::super::certificate_arithmetic::iter_gcd_bigint(
+            self.components.iter().flat_map(|p| &p.0),
+        );
+        if content.bits() <= 1 {
             return self;
         }
         for component in &mut self.components {
             for coefficient in &mut component.0 {
-                *coefficient /= &content;
+                if coefficient.sign() != Sign::NoSign {
+                    *coefficient /= &content;
+                }
             }
         }
         self
     }
-}
-fn positive_gcd(left: BigInt, right: &BigInt) -> BigInt {
-    super::super::certificate_arithmetic::positive_gcd_bigint(&left, right)
 }
 
 pub(super) fn capture_context(curve_index: usize, cause: PairSourceFailure) -> PairSourceFailure {

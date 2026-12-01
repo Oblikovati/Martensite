@@ -72,8 +72,16 @@ impl ExactRatio {
         if self.denominator == other.denominator {
             return Self::new(&self.numerator + &other.numerator, self.denominator.clone());
         }
-        let numerator = &self.numerator * &other.denominator + &other.numerator * &self.denominator;
-        Self::new(numerator, &self.denominator * &other.denominator)
+        let g = positive_gcd_bigint(&self.denominator, &other.denominator);
+        if g.bits() == 1 {
+            let numerator =
+                &self.numerator * &other.denominator + &other.numerator * &self.denominator;
+            return Self::new(numerator, &self.denominator * &other.denominator);
+        }
+        let left_d = &self.denominator / &g;
+        let right_d = &other.denominator / &g;
+        let numerator = &self.numerator * &right_d + &other.numerator * &left_d;
+        Self::new(numerator, left_d * &other.denominator)
     }
     pub(in crate::predicates::roots) fn negated(&self) -> Self {
         Self {
@@ -85,12 +93,50 @@ impl ExactRatio {
         if self.denominator == other.denominator {
             return Self::new(&self.numerator - &other.numerator, self.denominator.clone());
         }
-        let numerator = &self.numerator * &other.denominator - &other.numerator * &self.denominator;
-        Self::new(numerator, &self.denominator * &other.denominator)
+        let g = positive_gcd_bigint(&self.denominator, &other.denominator);
+        if g.bits() == 1 {
+            let numerator =
+                &self.numerator * &other.denominator - &other.numerator * &self.denominator;
+            return Self::new(numerator, &self.denominator * &other.denominator);
+        }
+        let left_d = &self.denominator / &g;
+        let right_d = &other.denominator / &g;
+        let numerator = &self.numerator * &right_d - &other.numerator * &left_d;
+        Self::new(numerator, left_d * &other.denominator)
     }
     pub(in crate::predicates::roots) fn multiply(&self, other: &Self) -> Self {
-        let numerator = &self.numerator * &other.numerator;
-        Self::new(numerator, &self.denominator * &other.denominator)
+        if self.numerator.sign() == Sign::NoSign || other.numerator.sign() == Sign::NoSign {
+            return Self {
+                numerator: BigInt::from(0),
+                denominator: BigInt::from(1),
+            };
+        }
+        let g1 = positive_gcd_bigint(&self.numerator, &other.denominator);
+        let g2 = positive_gcd_bigint(&other.numerator, &self.denominator);
+        let n1 = if g1.bits() == 1 {
+            self.numerator.clone()
+        } else {
+            &self.numerator / &g1
+        };
+        let d2 = if g1.bits() == 1 {
+            other.denominator.clone()
+        } else {
+            &other.denominator / &g1
+        };
+        let n2 = if g2.bits() == 1 {
+            other.numerator.clone()
+        } else {
+            &other.numerator / &g2
+        };
+        let d1 = if g2.bits() == 1 {
+            self.denominator.clone()
+        } else {
+            &self.denominator / &g2
+        };
+        Self {
+            numerator: n1 * n2,
+            denominator: d1 * d2,
+        }
     }
     pub(in crate::predicates::roots) fn divide(&self, other: &Self) -> Self {
         let numerator = &self.numerator * &other.denominator;
@@ -123,6 +169,40 @@ impl PartialOrd for ExactRatio {
         Some(self.cmp(other))
     }
 }
+/// Computes the positive GCD of a sequence of `BigInt`s, starting from the smallest
+/// nonzero element by bit-length and short-circuiting as soon as the GCD reaches 1.
+pub(in crate::predicates::roots) fn iter_gcd_bigint<'a>(
+    values: impl Iterator<Item = &'a BigInt> + Clone,
+) -> BigInt {
+    let mut smallest: Option<(usize, u64, &'a BigInt)> = None;
+    for (idx, value) in values.clone().enumerate() {
+        if value.sign() == Sign::NoSign {
+            continue;
+        }
+        let bits = value.bits();
+        if bits == 1 {
+            return BigInt::from(1);
+        }
+        if smallest.is_none_or(|(_, best_bits, _)| bits < best_bits) {
+            smallest = Some((idx, bits, value));
+        }
+    }
+    let Some((seed_idx, _, seed)) = smallest else {
+        return BigInt::from(0);
+    };
+    let mut gcd = BigInt::from_biguint(Sign::Plus, seed.magnitude().clone());
+    for (idx, value) in values.enumerate() {
+        if idx == seed_idx || value.sign() == Sign::NoSign {
+            continue;
+        }
+        gcd = positive_gcd_bigint(&gcd, value);
+        if gcd.bits() == 1 {
+            return gcd;
+        }
+    }
+    gcd
+}
+
 /// Hybrid multi-precision GCD on magnitudes:
 /// - Strips common factors of 2 up front.
 /// - Uses register-only `u64` / `u128` binary GCD once operands fit in 128 bits.

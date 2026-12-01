@@ -51,6 +51,30 @@ impl IntegerPolynomial {
     pub fn sign_at(&self, point: &DyadicBound) -> Sign {
         let (numerator, denominator) = point.ratio();
         let mut value = BigInt::from(0);
+        if denominator.bits() == 1 {
+            for coefficient in self.0.iter().rev() {
+                value *= &numerator;
+                value += coefficient;
+            }
+            return value.sign();
+        }
+        if let Some(shift) = denominator.trailing_zeros() {
+            if denominator.bits() == shift + 1 {
+                let mut bit_shift = 0usize;
+                for coefficient in self.0.iter().rev() {
+                    value *= &numerator;
+                    if coefficient.sign() != Sign::NoSign {
+                        if bit_shift == 0 {
+                            value += coefficient;
+                        } else {
+                            value += coefficient << bit_shift;
+                        }
+                    }
+                    bit_shift += shift as usize;
+                }
+                return value.sign();
+            }
+        }
         let mut power = BigInt::from(1);
         for coefficient in self.0.iter().rev() {
             value = value * &numerator + coefficient * &power;
@@ -91,7 +115,8 @@ impl IntegerPolynomial {
     }
     pub fn negated(mut self) -> Self {
         for coefficient in &mut self.0 {
-            *coefficient = -coefficient.clone();
+            let owned = std::mem::take(coefficient);
+            *coefficient = -owned;
         }
         self
     }
@@ -105,9 +130,14 @@ impl IntegerPolynomial {
         }
         let mut product = vec![BigInt::from(0); self.0.len() + other.0.len() - 1];
         for (left_power, left) in self.0.iter().enumerate() {
+            if left.sign() == Sign::NoSign {
+                continue;
+            }
             for (right_power, right) in other.0.iter().enumerate() {
                 poll(cancelled)?;
-                product[left_power + right_power] += left * right;
+                if right.sign() != Sign::NoSign {
+                    product[left_power + right_power] += left * right;
+                }
             }
         }
         let mut polynomial = Self(product);
@@ -115,20 +145,34 @@ impl IntegerPolynomial {
         Ok(polynomial)
     }
     fn cancel_leading_term(&mut self, divisor: &Self) {
-        let offset = self.degree() - divisor.degree();
-        let leading = self.0[self.degree()].clone();
-        let divisor_leading = &divisor.0[divisor.degree()];
-        let scale = positive(divisor_leading.clone());
-        let factor = if divisor_leading.sign() == Sign::Minus {
+        let deg = self.degree();
+        let div_deg = divisor.degree();
+        let offset = deg - div_deg;
+        let leading = self.0[deg].clone();
+        let divisor_leading = &divisor.0[div_deg];
+        let g = super::certificate_arithmetic::positive_gcd_bigint(&leading, divisor_leading);
+        let mut scale = positive(divisor_leading.clone());
+        let mut factor = if divisor_leading.sign() == Sign::Minus {
             -leading
         } else {
             leading
         };
-        for coefficient in &mut self.0 {
-            *coefficient *= &scale;
+        if g.bits() > 1 {
+            scale /= &g;
+            factor /= &g;
         }
-        for (index, coefficient) in divisor.0.iter().enumerate() {
-            self.0[index + offset] -= &factor * coefficient;
+        self.0.pop();
+        if scale.bits() > 1 {
+            for coefficient in &mut self.0 {
+                if coefficient.sign() != Sign::NoSign {
+                    *coefficient *= &scale;
+                }
+            }
+        }
+        for (index, coefficient) in divisor.0[..div_deg].iter().enumerate() {
+            if coefficient.sign() != Sign::NoSign {
+                self.0[index + offset] -= &factor * coefficient;
+            }
         }
     }
     fn reduce_content(&mut self) {
@@ -139,14 +183,14 @@ impl IntegerPolynomial {
         {
             self.0.pop();
         }
-        let content = self.0.iter().fold(BigInt::from(0), |gcd, value| {
-            positive_gcd(gcd, positive(value.clone()))
-        });
-        if content <= BigInt::from(1) {
+        let content = super::certificate_arithmetic::iter_gcd_bigint(self.0.iter());
+        if content.bits() <= 1 {
             return;
         }
         for coefficient in &mut self.0 {
-            *coefficient /= &content;
+            if coefficient.sign() != Sign::NoSign {
+                *coefficient /= &content;
+            }
         }
     }
 }
@@ -155,9 +199,6 @@ fn positive(value: BigInt) -> BigInt {
         return -value;
     }
     value
-}
-fn positive_gcd(left: BigInt, right: BigInt) -> BigInt {
-    super::certificate_arithmetic::positive_gcd_bigint(&left, &right)
 }
 
 pub(super) fn integer_coefficients(

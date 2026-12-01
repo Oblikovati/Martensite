@@ -122,16 +122,21 @@ impl ExactCoefficientPolynomial {
         let Some(last) = self.0.last() else {
             return Self(Vec::new());
         };
-        let content = self.0.iter().fold(BigInt::from(0), |acc, value| {
-            positive_gcd(acc, abs_bigint(value))
-        });
+        let content = super::super::certificate_arithmetic::iter_gcd_bigint(self.0.iter());
         let negative_lead = last.sign() == Sign::Minus;
+        let trivial_content = content.bits() <= 1;
         let coefficients = self
             .0
             .iter()
             .map(|value| {
-                let reduced = value / &content;
-                if negative_lead { -reduced } else { reduced }
+                if value.sign() == Sign::NoSign {
+                    BigInt::from(0)
+                } else if trivial_content {
+                    if negative_lead { -value } else { value.clone() }
+                } else {
+                    let reduced = value / &content;
+                    if negative_lead { -reduced } else { reduced }
+                }
             })
             .collect();
         Self::new(coefficients)
@@ -147,38 +152,66 @@ impl ExactCoefficientPolynomial {
         let mut rem = self.clone();
         while rem.degree().is_some_and(|deg| deg >= div_deg) {
             poll(cancelled)?;
-            rem = cancel_primitive_lead(&rem, divisor, div_deg).primitive_part();
+            cancel_primitive_lead_in_place(&mut rem, divisor, div_deg);
+            reduce_primitive_in_place(&mut rem);
         }
         Ok(rem)
     }
 }
-fn cancel_primitive_lead(
-    rem: &ExactCoefficientPolynomial,
+fn reduce_primitive_in_place(poly: &mut ExactCoefficientPolynomial) {
+    while poly
+        .0
+        .last()
+        .is_some_and(|value| value.sign() == Sign::NoSign)
+    {
+        poly.0.pop();
+    }
+    let Some(last) = poly.0.last() else {
+        return;
+    };
+    let negative_lead = last.sign() == Sign::Minus;
+    let content = super::super::certificate_arithmetic::iter_gcd_bigint(poly.0.iter());
+    let trivial_content = content.bits() <= 1;
+    for value in &mut poly.0 {
+        if value.sign() == Sign::NoSign {
+            continue;
+        }
+        if !trivial_content {
+            *value /= &content;
+        }
+        if negative_lead {
+            let owned = std::mem::take(value);
+            *value = -owned;
+        }
+    }
+}
+fn cancel_primitive_lead_in_place(
+    rem: &mut ExactCoefficientPolynomial,
     divisor: &ExactCoefficientPolynomial,
     div_deg: usize,
-) -> ExactCoefficientPolynomial {
+) {
     let rem_deg = rem.0.len() - 1;
     let offset = rem_deg - div_deg;
-    let lead_r = &rem.0[rem_deg];
+    let lead_r = rem.0.pop().unwrap_or_default();
     let lead_d = &divisor.0[div_deg];
-    let gcd = positive_gcd(abs_bigint(lead_r), abs_bigint(lead_d));
-    let scale_r = lead_d / &gcd;
-    let scale_d = lead_r / &gcd;
-    let mut coefficients: Vec<BigInt> = rem.0.iter().map(|c| c * &scale_r).collect();
-    for (index, coeff) in divisor.0.iter().enumerate() {
-        coefficients[offset + index] -= coeff * &scale_d;
-    }
-    ExactCoefficientPolynomial::new(coefficients)
-}
-fn abs_bigint(value: &BigInt) -> BigInt {
-    if value.sign() == Sign::Minus {
-        -value
+    let gcd = super::super::certificate_arithmetic::positive_gcd_bigint(&lead_r, lead_d);
+    let (scale_r, scale_d) = if gcd.bits() > 1 {
+        (lead_d / &gcd, lead_r / &gcd)
     } else {
-        value.clone()
+        (lead_d.clone(), lead_r)
+    };
+    if scale_r.bits() > 1 || scale_r.sign() == Sign::Minus {
+        for c in &mut rem.0 {
+            if c.sign() != Sign::NoSign {
+                *c *= &scale_r;
+            }
+        }
     }
-}
-fn positive_gcd(left: BigInt, right: BigInt) -> BigInt {
-    super::super::certificate_arithmetic::positive_gcd_bigint(&left, &right)
+    for (index, coeff) in divisor.0[..div_deg].iter().enumerate() {
+        if coeff.sign() != Sign::NoSign {
+            rem.0[offset + index] -= coeff * &scale_d;
+        }
+    }
 }
 fn exact_divide_step(
     remainder: &mut [BigInt],
