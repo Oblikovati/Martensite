@@ -467,7 +467,7 @@ impl AisInteractiveContext {
     ) -> Result<(), Failure> {
         self.set_context_to_object(object)?;
         let value = required(object)?;
-        let status = self.fields.read().objects.find(object).ok().cloned();
+        let status = self.fields.read().objects.seek(object).cloned();
         let Some(status) = status else {
             value.set_display_mode(mode);
             return Ok(());
@@ -516,7 +516,7 @@ impl AisInteractiveContext {
         if !value.has_display_mode() {
             return Ok(());
         }
-        let status = self.fields.read().objects.find(object).ok().cloned();
+        let status = self.fields.read().objects.seek(object).cloned();
         let Some(status) = status else {
             value.unset_display_mode();
             return Ok(());
@@ -662,7 +662,7 @@ impl AisInteractiveContext {
         let Some(value) = object.get() else {
             return Ok(());
         };
-        let status = self.fields.read().objects.find(object).ok().cloned();
+        let status = self.fields.read().objects.seek(object).cloned();
         let Some(status) = status else {
             return Ok(());
         };
