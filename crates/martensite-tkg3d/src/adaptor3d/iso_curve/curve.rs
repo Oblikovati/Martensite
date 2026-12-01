@@ -18,19 +18,19 @@ impl Adaptor3dCurve for Adaptor3dIsoCurve {
         Ok(Handle::new(Self::from_state(copy)).into_upcast())
     }
     fn first_parameter(&self) -> Result<f64, Failure> {
-        Ok(self.snapshot().first)
+        Ok(self.state.read().first)
     }
     fn last_parameter(&self) -> Result<f64, Failure> {
-        Ok(self.snapshot().last)
+        Ok(self.state.read().last)
     }
     fn continuity(&self) -> Result<Shape, Failure> {
-        shape::continuity(&self.snapshot())
+        shape::continuity(&self.state.read())
     }
     fn nb_intervals(&self, continuity: Shape) -> Result<i32, Failure> {
-        shape::nb_intervals(&self.snapshot(), continuity)
+        shape::nb_intervals(&self.state.read(), continuity)
     }
     fn intervals(&self, bounds: &mut Array1<'_, f64>, continuity: Shape) -> Result<(), Failure> {
-        shape::intervals(&self.snapshot(), bounds, continuity)
+        shape::intervals(&self.state.read(), bounds, continuity)
     }
     fn trim(
         &self,
@@ -45,20 +45,20 @@ impl Adaptor3dCurve for Adaptor3dIsoCurve {
         Ok(Handle::new(copy).into_upcast())
     }
     fn is_closed(&self) -> Result<bool, Failure> {
-        shape::is_closed(&self.snapshot())
+        shape::is_closed(&self.state.read())
     }
     fn is_periodic(&self) -> Result<bool, Failure> {
-        shape::is_periodic(&self.snapshot())
+        shape::is_periodic(&self.state.read())
     }
     fn period(&self) -> Result<f64, Failure> {
-        shape::period(&self.snapshot())
+        shape::period(&self.state.read())
     }
     fn resolution(&self, r3d: f64) -> Result<f64, Failure> {
         // Peut-on faire mieux ?? (retained comment): the parametric default.
         Ok(precision::parametric(r3d))
     }
     fn get_type(&self) -> Result<CurveType, Failure> {
-        kinds::get_type(&self.snapshot())
+        kinds::get_type(&self.state.read())
     }
     fn line(&self) -> Result<Line3, Failure> {
         kinds::line(self.d1(0.0)?)
@@ -67,7 +67,7 @@ impl Adaptor3dCurve for Adaptor3dIsoCurve {
         kinds::circle(&self.snapshot(), || self.value(0.0))
     }
     fn ellipse(&self) -> Result<Ellipse3, Failure> {
-        kinds::ellipse(&self.snapshot())
+        kinds::ellipse(&self.state.read())
     }
     fn hyperbola(&self) -> Result<Hyperbola3, Failure> {
         Err(kinds::hyperbola())
@@ -77,42 +77,42 @@ impl Adaptor3dCurve for Adaptor3dIsoCurve {
     }
     fn degree(&self) -> Result<i32, Failure> {
         let splines = [SurfaceType::BezierSurface, SurfaceType::BSplineSurface];
-        kinds::swept_or_spline(&self.snapshot(), &splines, spline_degree, |c| c.degree())
+        kinds::swept_or_spline(&self.state.read(), &splines, spline_degree, |c| c.degree())
     }
     fn is_rational(&self) -> Result<bool, Failure> {
         let splines = [SurfaceType::BezierSurface, SurfaceType::BSplineSurface];
-        kinds::swept_or_spline(&self.snapshot(), &splines, spline_rational, |c| {
+        kinds::swept_or_spline(&self.state.read(), &splines, spline_rational, |c| {
             c.is_rational()
         })
     }
     fn nb_poles(&self) -> Result<i32, Failure> {
         let splines = [SurfaceType::BezierSurface, SurfaceType::BSplineSurface];
-        kinds::swept_or_spline(&self.snapshot(), &splines, spline_poles, |c| c.nb_poles())
+        kinds::swept_or_spline(&self.state.read(), &splines, spline_poles, |c| c.nb_poles())
     }
     fn nb_knots(&self) -> Result<i32, Failure> {
         let splines = [SurfaceType::BSplineSurface];
-        kinds::swept_or_spline(&self.snapshot(), &splines, spline_knots, |c| c.nb_knots())
+        kinds::swept_or_spline(&self.state.read(), &splines, spline_knots, |c| c.nb_knots())
     }
     fn bezier(&self) -> Result<Handle<GeomBezierCurve>, Failure> {
-        kinds::bezier(&self.snapshot())
+        kinds::bezier(&self.state.read())
     }
     fn bspline(&self) -> Result<Handle<GeomBSplineCurve>, Failure> {
-        kinds::bspline(&self.snapshot())
+        kinds::bspline(&self.state.read())
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
-        shape::d0(&self.snapshot(), u)
+        shape::d0(&self.state.read(), u)
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
-        shape::d1(&self.snapshot(), u)
+        shape::d1(&self.state.read(), u)
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
-        shape::d2(&self.snapshot(), u)
+        shape::d2(&self.state.read(), u)
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
-        shape::d3(&self.snapshot(), u)
+        shape::d3(&self.state.read(), u)
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {
-        shape::dn(&self.snapshot(), u, n)
+        shape::dn(&self.state.read(), u, n)
     }
 }
 
