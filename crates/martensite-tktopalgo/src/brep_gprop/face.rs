@@ -5,17 +5,18 @@ use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
-use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine};
+use martensite_tkg2d::geom2d::{Geom2dCircle, Geom2dCurve, Geom2dLine};
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkg3d::top_abs::Orientation;
-use martensite_tkmath::elslib;
 use martensite_tkmath::geom_abs::{IsoType, SurfaceType};
 use martensite_tkmath::gp::{
-    Cone3, Cylinder3, Direction2, Plane3, Point2, Point3, Sphere3, Torus3, Vector2, Vector3,
+    Circle2, Cone3, Cylinder3, Direction2, Line2, Plane3, Point2, Point3, Sphere3, Torus3, Vector2,
+    Vector3,
 };
 use martensite_tkmath::toploc::Location;
+use martensite_tkmath::{elclib, elslib};
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -43,6 +44,22 @@ fn cache_elementary(surface: &BRepAdaptorSurface, location: &Location) -> Option
     }
 }
 
+#[derive(Clone, Copy)]
+enum CachedElementary2d {
+    Line(Line2),
+    Circle(Circle2),
+}
+
+fn cache_elementary_2d(curve: &Handle<dyn Geom2dCurve>) -> Option<CachedElementary2d> {
+    if let Some(line) = curve.downcast_ref::<Geom2dLine>() {
+        return Some(CachedElementary2d::Line(line.lin2d()));
+    }
+    if let Some(circle) = curve.downcast_ref::<Geom2dCircle>() {
+        return circle.circ2d().ok().map(CachedElementary2d::Circle);
+    }
+    None
+}
+
 /// `BRepGProp_Face`: a face (loaded FORWARD, its orientation kept for the normal) and
 /// its current boundary curve, with the integration orders and knots the Gauss and
 /// Gauss-Kronrod integrators read.
@@ -59,6 +76,7 @@ pub struct BRepGPropFace {
     pub(super) surface: Arc<BRepAdaptorSurface>,
     cached_surface: Option<CachedElementary>,
     pub(super) curve: Geom2dAdaptorCurve,
+    cached_curve: Option<CachedElementary2d>,
     face_surface: Handle<dyn GeomSurface>,
     face_location: Location,
     is_face_context_ready: bool,
@@ -72,6 +90,7 @@ impl Clone for BRepGPropFace {
             surface: Arc::clone(&self.surface),
             cached_surface: self.cached_surface,
             curve: copy_curve(&self.curve),
+            cached_curve: self.cached_curve,
             face_surface: self.face_surface.clone(),
             face_location: self.face_location.clone(),
             is_face_context_ready: self.is_face_context_ready,
@@ -96,6 +115,7 @@ impl BRepGPropFace {
             surface: Arc::new(BRepAdaptorSurface::default()),
             cached_surface: None,
             curve: Geom2dAdaptorCurve::default(),
+            cached_curve: None,
             face_surface: Handle::default(),
             face_location: Location::default(),
             is_face_context_ready: false,
@@ -142,14 +162,24 @@ impl BRepGPropFace {
     }
 
     /// `Value2d(U)`: the point of the boundary curve; `tool.value2d(0.5)?`.
+    #[inline]
     pub fn value2d(&self, u: f64) -> Result<Point2, Failure> {
-        self.curve.value(u)
+        match self.cached_curve {
+            Some(CachedElementary2d::Line(line)) => Ok(elclib::value(u, &line)),
+            Some(CachedElementary2d::Circle(circle)) => Ok(elclib::value(u, &circle)),
+            None => self.curve.value(u),
+        }
     }
 
     /// `D12d(U, P, V1)`: the point and first derivative of the boundary curve;
     /// `let (p, v) = tool.d12d(0.5)?;`.
+    #[inline]
     pub fn d12d(&self, u: f64) -> Result<(Point2, Vector2), Failure> {
-        self.curve.d1(u)
+        match self.cached_curve {
+            Some(CachedElementary2d::Line(line)) => Ok(elclib::d1(u, &line)),
+            Some(CachedElementary2d::Circle(circle)) => Ok(elclib::d1(u, &circle)),
+            None => self.curve.d1(u),
+        }
     }
 
     /// `FirstParameter()` of the boundary curve; `tool.first_parameter()?`.
@@ -228,6 +258,7 @@ impl BRepGPropFace {
             curve = pcurve.reversed()?;
         }
         self.curve.load_range(&curve, a, b)?;
+        self.cached_curve = cache_elementary_2d(&curve);
         Ok(true)
     }
 
@@ -245,8 +276,11 @@ impl BRepGPropFace {
             _ => return Ok(()),
         };
         let direction = Direction2::new(direction.0, direction.1)?;
+        let lin2d = Line2::new(location, direction);
         let line: Handle<dyn Geom2dCurve> =
-            Handle::new(Geom2dLine::from_point(location, direction)).into_upcast();
-        self.curve.load_range(&line, 0., length)
+            Handle::new(Geom2dLine::from_lin2d(lin2d)).into_upcast();
+        self.curve.load_range(&line, 0., length)?;
+        self.cached_curve = Some(CachedElementary2d::Line(lin2d));
+        Ok(())
     }
 }

@@ -225,36 +225,44 @@ impl RwPlyPlyWriterContext {
         let Some(output) = self.output.as_mut() else {
             return Ok(false);
         };
-        let write_pos = |out: &mut dyn Write, value: f64| -> std::io::Result<()> {
+        let mut line = [0u8; 256];
+        let prec = if self.is_double_prec { 17 } else { 9 };
+        let to_f64 = |v: f64| {
             if self.is_double_prec {
-                write_general(out, value, 17)
+                v
             } else {
-                write_general(out, f64::from(value as f32), 9)
+                f64::from(v as f32)
             }
         };
-        let ok = (|| -> std::io::Result<()> {
-            write_pos(&mut **output, point.x())?;
-            output.write_all(b" ")?;
-            write_pos(&mut **output, point.y())?;
-            output.write_all(b" ")?;
-            write_pos(&mut **output, point.z())?;
+        let ok = (|| -> std::io::Result<usize> {
+            let mut cursor = std::io::Cursor::new(&mut line[..]);
+            write_general(&mut cursor, to_f64(point.x()), prec)?;
+            cursor.write_all(b" ")?;
+            write_general(&mut cursor, to_f64(point.y()), prec)?;
+            cursor.write_all(b" ")?;
+            write_general(&mut cursor, to_f64(point.z()), prec)?;
             if self.has_normals {
                 for c in [normal.x, normal.y, normal.z] {
-                    output.write_all(b" ")?;
-                    write_general(&mut **output, f64::from(c), 9)?;
+                    cursor.write_all(b" ")?;
+                    write_general(&mut cursor, f64::from(c), 9)?;
                 }
             }
             if self.has_tex_coords {
-                output.write_all(b" ")?;
-                write_general(&mut **output, f64::from(uv.x), 9)?;
-                output.write_all(b" ")?;
-                write_general(&mut **output, f64::from(uv.y), 9)?;
+                cursor.write_all(b" ")?;
+                write_general(&mut cursor, f64::from(uv.x), 9)?;
+                cursor.write_all(b" ")?;
+                write_general(&mut cursor, f64::from(uv.y), 9)?;
             }
             if self.has_colors {
-                write!(output, " {} {} {}", color.x, color.y, color.z)?;
+                for c in [color.x, color.y, color.z] {
+                    cursor.write_all(b" ")?;
+                    write_u8_ascii(&mut cursor, c)?;
+                }
             }
-            output.write_all(b"\n")
+            cursor.write_all(b"\n")?;
+            Ok(cursor.position() as usize)
         })()
+        .and_then(|len| output.write_all(&line[..len]))
         .is_ok();
         if !ok {
             self.is_good = false;
@@ -347,6 +355,21 @@ impl RwPlyPlyWriterContext {
             }
         }
         true
+    }
+}
+
+#[inline]
+fn write_u8_ascii(out: &mut impl Write, value: u8) -> std::io::Result<()> {
+    if value >= 100 {
+        out.write_all(&[
+            b'0' + value / 100,
+            b'0' + (value / 10) % 10,
+            b'0' + value % 10,
+        ])
+    } else if value >= 10 {
+        out.write_all(&[b'0' + value / 10, b'0' + value % 10])
+    } else {
+        out.write_all(&[b'0' + value])
     }
 }
 
