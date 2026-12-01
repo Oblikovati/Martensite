@@ -21,15 +21,27 @@ pub fn class_begin(stream: &mut DumpStream, class_name: &str) -> io::Result<()> 
 pub fn field_string(stream: &mut DumpStream, field: &str, value: &str) -> io::Result<()> {
     let name = key(field)?;
     add_values_separator(stream)?;
-    stream.write_fragment(format!("\"{name}\": \"{value}\"").as_bytes())
+    stream.write_fragment(b"\"")?;
+    stream.write_fragment(name.as_bytes())?;
+    stream.write_fragment(b"\": \"")?;
+    stream.write_fragment(value.as_bytes())?;
+    stream.write_fragment(b"\"")
 }
 
 /// `DUMP_FIELD_VALUE_NUMERICAL` of an integer or a boolean (printed 0/1);
 /// `field_integer(&mut stream, "Version", 1)?`.
 pub fn field_integer(stream: &mut DumpStream, field: &str, value: i32) -> io::Result<()> {
+    use std::io::Write as _;
     let name = key(field)?;
     add_values_separator(stream)?;
-    stream.write_fragment(format!("\"{name}\": {value}").as_bytes())
+    stream.write_fragment(b"\"")?;
+    stream.write_fragment(name.as_bytes())?;
+    stream.write_fragment(b"\": ")?;
+    let mut buf = [0u8; 16];
+    let mut cursor = io::Cursor::new(&mut buf[..]);
+    write!(cursor, "{value}")?;
+    let written = cursor.position() as usize;
+    stream.write_fragment(&buf[..written])
 }
 
 /// `DUMP_FIELD_VALUE_NUMERICAL` of a `uint8_t`, which a character stream writes as the
@@ -37,7 +49,9 @@ pub fn field_integer(stream: &mut DumpStream, field: &str, value: i32) -> io::Re
 pub fn field_byte_char(stream: &mut DumpStream, field: &str, value: u8) -> io::Result<()> {
     let name = key(field)?;
     add_values_separator(stream)?;
-    stream.write_fragment(format!("\"{name}\": ").as_bytes())?;
+    stream.write_fragment(b"\"")?;
+    stream.write_fragment(name.as_bytes())?;
+    stream.write_fragment(b"\": ")?;
     stream.write_fragment(&[value])
 }
 
@@ -90,7 +104,9 @@ pub fn base_class(stream: &mut DumpStream, depth: i32, base: DumpChild<'_>) -> i
 fn key_to_class(stream: &mut DumpStream, name: &str, text: &[u8]) -> io::Result<()> {
     let text = text.split(|&byte| byte == 0).next().unwrap_or_default();
     add_values_separator(stream)?;
-    stream.write_fragment(format!("\"{name}\": {{").as_bytes())?;
+    stream.write_fragment(b"\"")?;
+    stream.write_fragment(name.as_bytes())?;
+    stream.write_fragment(b"\": {")?;
     stream.write_fragment(text)?;
     stream.write_fragment(b"}")
 }

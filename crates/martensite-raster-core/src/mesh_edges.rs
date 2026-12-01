@@ -23,7 +23,9 @@ impl MeshEdgeSets {
             return Ok(edges);
         };
         let connect = Connect::new(triangulation)?;
-        for index in 1..=mesh.nb_triangles() {
+        let nb_triangles = mesh.nb_triangles();
+        edges.internal.reserve(nb_triangles.max(0) as usize);
+        for index in 1..=nb_triangles {
             edges.classify_triangle(mesh, &connect, index)?;
         }
         Ok(edges)

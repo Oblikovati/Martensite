@@ -80,10 +80,18 @@ impl LdomCharReference {
     pub fn encode(source: &[u8], length: &mut i32, is_attribute: bool) -> Vec<u8> {
         let source = c_str(source);
         let mut encoded = Vec::with_capacity(source.len());
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         for byte in source {
             match Self::class(*byte) {
                 NORMAL_C => encoded.push(*byte),
-                CHAR_REF => encoded.extend_from_slice(format!("&#x{byte:02x};").as_bytes()),
+                CHAR_REF => encoded.extend_from_slice(&[
+                    b'&',
+                    b'#',
+                    b'x',
+                    HEX[(*byte >> 4) as usize],
+                    HEX[(*byte & 0x0f) as usize],
+                    b';',
+                ]),
                 ENTI_QUOT if !is_attribute => encoded.push(*byte),
                 code => encoded.extend_from_slice(ENTITIES[code as usize]),
             }

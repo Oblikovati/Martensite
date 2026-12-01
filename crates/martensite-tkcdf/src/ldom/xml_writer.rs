@@ -140,20 +140,19 @@ impl LdomXmlWriter {
     fn write_attribute(&mut self, stream: &mut dyn Write, attribute: &LdomNode) -> io::Result<()> {
         let name = attribute.get_node_name();
         let value = attribute.get_node_value();
-        let mut text = Vec::new();
-        let mut integer = 0;
-        if value.string_type() == LdomStringType::LdomInteger && value.get_integer(&mut integer) {
-            text.extend_from_slice(integer.to_string().as_bytes());
-        } else if value.string_type() == LdomStringType::LdomAsciiDocClear {
-            text.extend_from_slice(c_str(value.get_string()));
-        } else {
-            let mut length = 0;
-            text = LdomCharReference::encode(value.get_string(), &mut length, true);
-        }
         stream.write_all(b" ")?;
         stream.write_all(c_str(name.get_string()))?;
         stream.write_all(b"=\"")?;
-        stream.write_all(c_str(&text))?;
+        let mut integer = 0;
+        if value.string_type() == LdomStringType::LdomInteger && value.get_integer(&mut integer) {
+            write!(stream, "{integer}")?;
+        } else if value.string_type() == LdomStringType::LdomAsciiDocClear {
+            stream.write_all(c_str(value.get_string()))?;
+        } else {
+            let mut length = 0;
+            let text = LdomCharReference::encode(value.get_string(), &mut length, true);
+            stream.write_all(c_str(&text))?;
+        }
         stream.write_all(b"\"")
     }
 }
@@ -164,7 +163,7 @@ fn write_string(stream: &mut dyn Write, text: &LdomBasicString) -> io::Result<()
     let mut integer = 0;
     match text.string_type() {
         LdomStringType::LdomInteger if text.get_integer(&mut integer) => {
-            stream.write_all(integer.to_string().as_bytes())
+            write!(stream, "{integer}")
         }
         LdomStringType::LdomAsciiHashed | LdomStringType::LdomAsciiDocClear => {
             stream.write_all(c_str(text.get_string()))
