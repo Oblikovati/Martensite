@@ -1,8 +1,8 @@
 //! The integration orders, interval counts and knots of `BRepGProp_Face`.
 use super::face::BRepGPropFace;
 use martensite_tkernel::ncollection::Array1;
+use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::real_to_int;
-use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::{Geom2dBSplineCurve, Geom2dBezierCurve};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
@@ -17,24 +17,22 @@ const TURN_THIRDS: [f64; 4] = [0.0, PI * 2.0 / 3.0, PI * 4.0 / 3.0, PI * 6.0 / 3
 /// The `(Degree, NbKnots)` of the Bezier or B-spline geometry a face tool reads.
 fn degree_and_knots_u(tool: &BRepGPropFace) -> Result<(i32, i32), Failure> {
     let original = tool.surface.transformed_surface().geom_surface_original();
-    if let Some(bezier) = original.cast::<GeomBezierSurface>().get() {
+    if let Some(bezier) = original.downcast_ref::<GeomBezierSurface>() {
         return Ok((bezier.u_degree(), 2));
     }
-    let bspline: Handle<GeomBSplineSurface> = original.cast();
-    let bspline = bspline
-        .get()
+    let bspline = original
+        .downcast_ref::<GeomBSplineSurface>()
         .ok_or_else(|| not_spline("GeomSurfaceOriginal"))?;
     Ok((bspline.u_degree(), bspline.nb_u_knots()))
 }
 
 fn degree_and_knots_v(tool: &BRepGPropFace) -> Result<(i32, i32), Failure> {
     let original = tool.surface.transformed_surface().geom_surface_original();
-    if let Some(bezier) = original.cast::<GeomBezierSurface>().get() {
+    if let Some(bezier) = original.downcast_ref::<GeomBezierSurface>() {
         return Ok((bezier.v_degree(), 2));
     }
-    let bspline: Handle<GeomBSplineSurface> = original.cast();
-    let bspline = bspline
-        .get()
+    let bspline = original
+        .downcast_ref::<GeomBSplineSurface>()
         .ok_or_else(|| not_spline("GeomSurfaceOriginal"))?;
     Ok((bspline.v_degree(), bspline.nb_v_knots()))
 }
@@ -45,9 +43,8 @@ pub(super) fn bspline_surface_knots(
     in_u: bool,
 ) -> Result<Array1<'static, f64>, Failure> {
     let original = tool.surface.transformed_surface().geom_surface_original();
-    let bspline: Handle<GeomBSplineSurface> = original.cast();
-    let bspline = bspline
-        .get()
+    let bspline = original
+        .downcast_ref::<GeomBSplineSurface>()
         .ok_or_else(|| not_spline("GeomSurfaceOriginal"))?;
     Ok(if in_u {
         bspline.u_knots()
@@ -59,18 +56,21 @@ pub(super) fn bspline_surface_knots(
 /// The degree and knot count of the boundary curve (Bezier: 2 knots).
 pub(super) fn curve_degree_and_knots(tool: &BRepGPropFace) -> Result<(i32, i32), Failure> {
     let curve = tool.curve.curve();
-    if let Some(bezier) = curve.cast::<Geom2dBezierCurve>().get() {
+    if let Some(bezier) = curve.downcast_ref::<Geom2dBezierCurve>() {
         return Ok((bezier.degree(), 2));
     }
-    let bspline: Handle<Geom2dBSplineCurve> = curve.cast();
-    let bspline = bspline.get().ok_or_else(|| not_spline("Curve"))?;
+    let bspline = curve
+        .downcast_ref::<Geom2dBSplineCurve>()
+        .ok_or_else(|| not_spline("Curve"))?;
     Ok((bspline.degree(), bspline.nb_knots()))
 }
 
 /// The knots of the boundary curve of a tool whose curve type is a B-spline curve.
 pub(super) fn bspline_curve_knots(tool: &BRepGPropFace) -> Result<Array1<'static, f64>, Failure> {
-    let bspline: Handle<Geom2dBSplineCurve> = tool.curve.curve().cast();
-    let bspline = bspline.get().ok_or_else(|| not_spline("Curve"))?;
+    let curve = tool.curve.curve();
+    let bspline = curve
+        .downcast_ref::<Geom2dBSplineCurve>()
+        .ok_or_else(|| not_spline("Curve"))?;
     Ok(bspline.knots())
 }
 
