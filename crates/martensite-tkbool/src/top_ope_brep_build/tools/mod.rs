@@ -248,8 +248,8 @@ impl TopOpeBRepBuildTools {
         let mut non_passed = MapOfShape::default();
         for s in rest.iter() {
             let subsh = sub_shapes(s, subsh_enum)?.find_key(1)?.clone();
-            if map_ss.is_bound(&subsh) {
-                let mut state = *map_ss.find(&subsh)?;
+            if let Some(&mapped) = map_ss.seek(&subsh) {
+                let mut state = mapped;
                 if state == State::On {
                     state = classifier.state_shape_reference(s, &Shape::default())?;
                 }
