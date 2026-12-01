@@ -271,7 +271,12 @@ fn read_carrier(segment: &MixedWireSegment, edge: &Edge) -> Result<EdgeCurve3D, 
         entity,
     )?;
     require(
-        matches!(owner.curves().as_slice(), [representation] if representation.downcast_ref::<BRepCurve3D>().is_some()),
+        owner.with_curves(|curves| {
+            matches!(
+                curves,
+                [representation] if representation.downcast_ref::<BRepCurve3D>().is_some()
+            )
+        }),
         entity,
         "one literal spatial representation",
     )?;

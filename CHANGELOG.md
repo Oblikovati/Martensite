@@ -6,8 +6,13 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added `martensite_tkernel::storage::write_general` for stack-buffered, zero-allocation `%g` float streaming to any `std::io::Write` sink.
+
 ### Changed
 
+- Extended the behavior-preserving hot-path optimization sweep across `martensite-tkernel`, `martensite-tkbrep`, `martensite-tktopalgo`, `martensite-tkbo`, `martensite-tkoffset`, `martensite-tkmesh`, `martensite-tkfeat`, `martensite-tkhlr`, `martensite-tkfillet`, `martensite-tksketch`, `martensite-tksketch3d`, `martensite-tkcdf`, `martensite-tklcaf`, `martensite-tkcaf`, `martensite-tkxcaf`, `martensite-tkvcaf`, `martensite-tkexpress`, `martensite-tkde`, `martensite-tkrwmesh`, `martensite-tkdestep`, `martensite-tkdeobj`, `martensite-tkdeply`, `martensite-tkservice`, `martensite-tkv3d`, `martensite-tkmeshvs`, `martensite-raster-core`, `martensite-geometry-raster`, `martensite-render-core`, and `martensite-webgpu`: zero-allocation `IoStream::insert_real`, OBJ/PLY vertex streaming, XML/JSON/DE serialization, `TEdge::with_curves` and `downcast_ref` borrowing, single-lookup `DataMap::seek`/`change_seek`/`try_emplaced` and `HashMap::entry` caches, cached `SegmentSelector` endpoints and `BRepCheck_Result::own_list`, pre-allocated texture/CDF/mesh-edge buffers, and zero-copy `Cow::Borrowed` RGBA8 texture uploads in `martensite-webgpu`.
 - Optimized hot paths across `martensite-tkernel`, `martensite-tkmath`, `martensite-tkg2d`, `martensite-tkg3d`, `martensite-tkbrep`, `martensite-tkgeombase`, `martensite-tkgeomalgo`, `martensite-tktopalgo`, `martensite-tkbool`, `martensite-tkbo`, `martensite-tkoffset`, `martensite-tkshhealing`, `martensite-tkxsbase`, `martensite-tkdestl`, `martensite-tkdestep`, and `martensite-tkdeiges` without changing observable behavior or corpus replay outputs: `OnceLock`-cached `BaseAllocator::common`/`global_heap`, hybrid binary/Lehmer `BigInt` GCD and in-place Bernstein/Taylor-shift arithmetic in `predicates::roots`, read-lock fast paths and single-`dynamic_type()` dispatch in geometry adaptors, fused slice-based least-squares assembly in `app_par_curves` and `app_cont`, single-lock `BRepTool` and `ReShape` lookups, `DataMap::seek()` replacing discarded `Failure` allocations, direct `MakeShapeOnMesh` in `StlApiReader`, zero-allocation `IgesDataIgesWriter::print` and ASCII BRep `IoStream::insert_bytes`, and shared `Arc<[u8]>` STEP/IGES file parameters. Benchmark measurements are recorded in `docs/features/api-benchmark-sweep/benchmarks.md`.
 
 ### Fixed

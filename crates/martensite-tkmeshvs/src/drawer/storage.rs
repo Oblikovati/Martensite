@@ -14,10 +14,8 @@ pub(super) struct DrawerMaps {
 }
 pub(super) fn set_channel<T: Clone>(map: &SharedState<DataMap<i32, T>>, key: i32, value: &T) {
     let mut map = map.write();
-    if map.is_bound(&key) {
-        map.change_find(&key)
-            .expect("bound drawer key")
-            .clone_from(value);
+    if let Some(slot) = map.change_seek(&key) {
+        slot.clone_from(value);
         return;
     }
     map.bind_ref(&key, value);

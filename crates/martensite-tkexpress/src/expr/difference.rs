@@ -25,8 +25,7 @@ declare_binary_class!(
 /// The value of a numeric operand, `None` otherwise.
 fn value_of(operand: &ExprHandle) -> Option<f64> {
     operand
-        .downcast::<ExprNumericValue>()
-        .get()
+        .downcast_ref::<ExprNumericValue>()
         .map(ExprNumericValue::get_value)
 }
 

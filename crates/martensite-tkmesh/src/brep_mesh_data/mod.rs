@@ -21,11 +21,15 @@ pub(crate) fn arena_vector<T>(allocator: &MeshAllocator) -> ArenaVec<T, BaseAllo
         .unwrap_or_else(BaseAllocator::common);
     ArenaVec::new_in(resource)
 }
+#[cold]
+#[inline(never)]
+fn mesh_index_out_of_range(index: i32, length: usize, member: &str) -> Failure {
+    Failure::out_of_range(&format!("{member}: index {index}; expected 0..{length}"))
+}
+#[inline]
 pub(crate) fn mesh_index(index: i32, length: usize, member: &str) -> Result<usize, Failure> {
     if index < 0 || index as usize >= length {
-        return Err(Failure::out_of_range(&format!(
-            "{member}: index {index}; expected 0..{length}"
-        )));
+        return Err(mesh_index_out_of_range(index, length, member));
     }
     Ok(index as usize)
 }

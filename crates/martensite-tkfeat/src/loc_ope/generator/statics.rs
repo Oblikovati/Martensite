@@ -48,8 +48,8 @@ pub(super) fn to_fuse_edges(e1: &Edge, e2: &Edge) -> Result<bool, Failure> {
     }
     let (c1, _, _) = basis_curve(e1)?;
     let (c2, _, _) = basis_curve(e2)?;
-    let (l1, l2) = (c1.downcast::<GeomLine>(), c2.downcast::<GeomLine>());
-    let (Some(l1), Some(l2)) = (l1.get(), l2.get()) else {
+    let (Some(l1), Some(l2)) = (c1.downcast_ref::<GeomLine>(), c2.downcast_ref::<GeomLine>())
+    else {
         return Ok(false);
     };
     Ok(l1.lin().position().is_coaxial(
@@ -93,8 +93,7 @@ pub(super) fn new_parameter(
     if let Some(line) = c.downcast_ref::<GeomLine>() {
         return Ok(elclib::line_parameter(line.lin().position(), p));
     }
-    let circle = c.downcast::<GeomCircle>();
-    let Some(circle) = circle.get() else {
+    let Some(circle) = c.downcast_ref::<GeomCircle>() else {
         return Ok(0.);
     };
     let mut prm = elclib::circle_parameter(circle.circ()?.position(), p);

@@ -34,16 +34,18 @@ pub struct Pipe {
 /// The located surface of a face, a rectangular trimmed surface standing for its basis.
 fn basis_surface(f: &Face) -> Result<Handle<dyn GeomSurface>, Failure> {
     let s = BRepTool::surface(f)?;
-    let trimmed: Handle<GeomRectangularTrimmedSurface> = s.downcast();
-    Ok(trimmed.get().map_or(s.clone(), |t| t.basis_surface()))
+    if let Some(t) = s.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        Ok(t.basis_surface())
+    } else {
+        Ok(s)
+    }
 }
 
 /// The plane of a face known to be planar.
 fn plane_of(f: &Face) -> Result<(Plane3, Handle<dyn GeomSurface>), Failure> {
     let s = basis_surface(f)?;
-    let plane = s.downcast::<GeomPlane>();
-    let pln = plane
-        .get()
+    let pln = s
+        .downcast_ref::<GeomPlane>()
         .ok_or_else(|| null_object("LocOpe_Pipe", "the fused face is not planar"))?
         .pln();
     Ok((pln, s))

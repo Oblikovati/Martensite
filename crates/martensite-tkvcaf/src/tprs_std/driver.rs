@@ -107,7 +107,7 @@ impl TPrsStdDriverTable {
     }
     /// `FindDriver(guid, driver)`: true and the driver when the GUID is bound.
     pub fn find_driver(&self, guid: &Guid, driver: &mut Handle<dyn TPrsStdDriver>) -> bool {
-        let found = self.drivers.read().find(guid).ok().cloned();
+        let found = self.drivers.read().seek(guid).cloned();
         let Some(found) = found else {
             return false;
         };

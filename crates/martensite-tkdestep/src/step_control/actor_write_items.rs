@@ -356,29 +356,38 @@ pub(super) fn has_geometry(shape: &Shape) -> Result<bool, Failure> {
     match shape.shape_type()? {
         ShapeEnum::Vertex => Ok(true),
         ShapeEnum::Edge => {
-            let edge: Handle<BRepTEdge> = shape.tshape().cast();
-            let live = step_live(&edge, WHERE)?;
-            for representation in live.curves() {
-                let live_rep = step_live(&representation, WHERE)?;
-                let has_curve3d =
-                    live_rep.is_curve3d() && live_rep.curve3d().is_ok_and(|c| c.is_some());
-                let has_polygon =
-                    live_rep.is_polygon3d() && live_rep.polygon3d().is_ok_and(|p| p.is_some());
-                if !(has_curve3d
-                    || live_rep.is_curve_on_surface()
-                    || live_rep.is_regularity()
-                    || has_polygon
-                    || live_rep.is_polygon_on_triangulation()
-                    || live_rep.is_polygon_on_surface())
-                {
-                    return Ok(false);
+            let live = shape.tshape().downcast_ref::<BRepTEdge>().ok_or_else(|| {
+                martensite_tkernel::standard::exceptions::null_object(&format!(
+                    "{WHERE}: null handle"
+                ))
+            })?;
+            live.with_curves(|curves| -> Result<bool, Failure> {
+                for representation in curves {
+                    let live_rep = step_live(representation, WHERE)?;
+                    let has_curve3d =
+                        live_rep.is_curve3d() && live_rep.curve3d().is_ok_and(|c| c.is_some());
+                    let has_polygon =
+                        live_rep.is_polygon3d() && live_rep.polygon3d().is_ok_and(|p| p.is_some());
+                    if !(has_curve3d
+                        || live_rep.is_curve_on_surface()
+                        || live_rep.is_regularity()
+                        || has_polygon
+                        || live_rep.is_polygon_on_triangulation()
+                        || live_rep.is_polygon_on_surface())
+                    {
+                        return Ok(false);
+                    }
                 }
-            }
-            Ok(true)
+                Ok(true)
+            })
         }
         ShapeEnum::Face => {
-            let face: Handle<BRepTFace> = shape.tshape().cast();
-            Ok(step_live(&face, WHERE)?.surface().is_some())
+            let face = shape.tshape().downcast_ref::<BRepTFace>().ok_or_else(|| {
+                martensite_tkernel::standard::exceptions::null_object(&format!(
+                    "{WHERE}: null handle"
+                ))
+            })?;
+            Ok(face.surface().is_some())
         }
         _ => {
             let mut children = ShapeIterator::new(shape, false, false);

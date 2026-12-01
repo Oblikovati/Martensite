@@ -55,16 +55,15 @@ impl Data {
             b.w.i_face_test = !b.w.i_face_simp;
             b.w.intersector.load();
             b.w.loaded_face = Some(fi);
-            let face = Shape::from(fd.geometry().surface().face());
-            let classifier = if mst.is_bound(&face) {
-                mst.find(&face)?.get_topol_tool()
-            } else {
-                let brt = BRepTopAdaptorTool::with_face(
-                    &fd.geometry().surface().face(),
-                    precision::p_confusion(),
-                )?;
-                mst.bind(face, brt.clone());
+            let face_handle = fd.geometry().surface().face();
+            let face = Shape::from(face_handle.clone());
+            let classifier = if let Some(brt) = mst.seek(&face) {
                 brt.get_topol_tool()
+            } else {
+                let brt = BRepTopAdaptorTool::with_face(&face_handle, precision::p_confusion())?;
+                let topol = brt.get_topol_tool();
+                mst.bind(face, brt);
+                topol
             };
             b.w.classifier = super::face_classifier::retain_face_classifier(classifier);
             if b.w.i_face_test {

@@ -324,27 +324,30 @@ impl WebGpuPipelines {
         device: &wgpu::Device,
         key: SurfacePipelineKey,
     ) -> &wgpu::RenderPipeline {
-        if !self.surface_pipelines.contains_key(&key) {
+        let surface_uniform_bgl = &self.surface_uniform_bgl;
+        let surface_tex_bgl = &self.surface_tex_bgl;
+        let lighting = &self.lighting;
+        let surface_pbr_module = &self.surface_pbr_module;
+        let surface_phong_module = &self.surface_phong_module;
+        self.surface_pipelines.entry(key).or_insert_with(|| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("surface-layout"),
                 bind_group_layouts: &[
-                    Some(&self.surface_uniform_bgl),
-                    Some(&self.surface_tex_bgl),
-                    Some(&self.lighting.env_layout),
-                    Some(&self.lighting.shadow_layout),
+                    Some(surface_uniform_bgl),
+                    Some(surface_tex_bgl),
+                    Some(&lighting.env_layout),
+                    Some(&lighting.shadow_layout),
                 ],
                 immediate_size: 0,
             });
             // OpenPBR draws (shading mode 2) evaluate the generated PBR module.
             let module = if key.shading_mode == 2 {
-                &self.surface_pbr_module
+                surface_pbr_module
             } else {
-                &self.surface_phong_module
+                surface_phong_module
             };
-            let pipeline = build_surface_pipeline(device, &layout, module, key);
-            self.surface_pipelines.insert(key, pipeline);
-        }
-        &self.surface_pipelines[&key]
+            build_surface_pipeline(device, &layout, module, key)
+        })
     }
 
     /// Get or lazily compile the background pipeline for `sample_count`.
@@ -616,44 +619,47 @@ impl WebGpuPipelines {
         depth_test: bool,
     ) -> Result<&wgpu::RenderPipeline, RenderError> {
         let cache_key = (key, sample_count, depth_test);
-        if !self.user_wgsl_pipelines.contains_key(&cache_key) {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("user-wgsl-program"),
-                source: wgpu::ShaderSource::Wgsl(wgsl.source.as_ref().into()),
-            });
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("user-wgsl-layout"),
-                bind_group_layouts: &[Some(&self.surface_uniform_bgl), Some(&self.surface_tex_bgl)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("user-wgsl-pipeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some(wgsl.vertex_entry.as_ref()),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(surface_vertex_layout())],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(scene_depth_stencil(
-                    depth_test,
-                    depth_test,
-                    RenderCappingPass::None,
-                )),
-                multisample: multisample_state(sample_count),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(wgsl.fragment_entry.as_ref()),
-                    compilation_options: Default::default(),
-                    targets: &[Some(color_target(false))],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-            self.user_wgsl_pipelines.insert(cache_key, pipeline);
-        }
-        Ok(&self.user_wgsl_pipelines[&cache_key])
+        let surface_uniform_bgl = &self.surface_uniform_bgl;
+        let surface_tex_bgl = &self.surface_tex_bgl;
+        Ok(self
+            .user_wgsl_pipelines
+            .entry(cache_key)
+            .or_insert_with(|| {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("user-wgsl-program"),
+                    source: wgpu::ShaderSource::Wgsl(wgsl.source.as_ref().into()),
+                });
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("user-wgsl-layout"),
+                    bind_group_layouts: &[Some(surface_uniform_bgl), Some(surface_tex_bgl)],
+                    immediate_size: 0,
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("user-wgsl-pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some(wgsl.vertex_entry.as_ref()),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(surface_vertex_layout())],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: Some(scene_depth_stencil(
+                        depth_test,
+                        depth_test,
+                        RenderCappingPass::None,
+                    )),
+                    multisample: multisample_state(sample_count),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(wgsl.fragment_entry.as_ref()),
+                        compilation_options: Default::default(),
+                        targets: &[Some(color_target(false))],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            }))
     }
 
     /// Select a cached surface sampler matching `policy` (`repeat` and `filter`).
@@ -679,23 +685,24 @@ impl WebGpuPipelines {
             revision: image.revision,
             extent: image.extent,
         };
-        if !self.texture_cache.contains_key(&key) {
-            let rgba = convert_surface_image_to_rgba8(image);
-            let format = match image.encoding {
-                SurfaceImageEncoding::Srgb8 => wgpu::TextureFormat::Rgba8UnormSrgb,
-                _ => wgpu::TextureFormat::Rgba8Unorm,
-            };
-            let view = upload_rgba8_texture_format(
-                device,
-                queue,
-                "surface-texture",
-                image.extent,
-                format,
-                &rgba,
-            );
-            self.texture_cache.insert(key.clone(), view);
-        }
-        self.texture_cache[&key].clone()
+        self.texture_cache
+            .entry(key)
+            .or_insert_with(|| {
+                let rgba = convert_surface_image_to_rgba8(image);
+                let format = match image.encoding {
+                    SurfaceImageEncoding::Srgb8 => wgpu::TextureFormat::Rgba8UnormSrgb,
+                    _ => wgpu::TextureFormat::Rgba8Unorm,
+                };
+                upload_rgba8_texture_format(
+                    device,
+                    queue,
+                    "surface-texture",
+                    image.extent,
+                    format,
+                    &rgba,
+                )
+            })
+            .clone()
     }
 
     /// The RGBA8 texture view of a `RasterImage` (text glyph atlas or marker sprite), uploaded
@@ -799,23 +806,23 @@ fn upload_rgba8_texture_format(
     tex.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-fn convert_surface_image_to_rgba8(image: &SurfaceTextureImage) -> Vec<u8> {
+fn convert_surface_image_to_rgba8(image: &SurfaceTextureImage) -> std::borrow::Cow<'_, [u8]> {
     let px_count = (image.extent[0] as usize) * (image.extent[1] as usize);
     if image.alpha_only && image.bytes.len() >= px_count {
         let mut out = Vec::with_capacity(px_count * 4);
         for &a in &image.bytes[..px_count] {
             out.extend_from_slice(&[255, 255, 255, a]);
         }
-        return out;
+        return std::borrow::Cow::Owned(out);
     }
     if matches!(
         image.encoding,
         SurfaceImageEncoding::Srgb8 | SurfaceImageEncoding::Linear8
     ) && image.bytes.len() >= px_count * 4
     {
-        return image.bytes[..px_count * 4].to_vec();
+        return std::borrow::Cow::Borrowed(&image.bytes[..px_count * 4]);
     }
-    vec![255u8; px_count.max(1) * 4]
+    std::borrow::Cow::Owned(vec![255u8; px_count.max(1) * 4])
 }
 
 fn surface_vertex_layout() -> wgpu::VertexBufferLayout<'static> {

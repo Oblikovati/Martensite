@@ -90,7 +90,12 @@ fn concatenated(parts: &[&[u8]]) -> AsciiString {
 }
 
 fn with_counter(prefix: &AsciiString, counter: i32) -> AsciiString {
-    concatenated(&[prefix.as_bytes(), counter.to_string().as_bytes()])
+    use std::io::Write as _;
+    let mut digits = [0u8; 16];
+    let mut cursor = std::io::Cursor::new(&mut digits[..]);
+    let _ = write!(cursor, "{counter}");
+    let len = cursor.position() as usize;
+    concatenated(&[prefix.as_bytes(), &digits[..len]])
 }
 
 /// A named material takes its own counter from zero; others share the map's counter.

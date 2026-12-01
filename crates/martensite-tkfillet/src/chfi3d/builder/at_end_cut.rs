@@ -290,8 +290,7 @@ impl ChFi3dBuilder {
         let ns = self.ds.add_surface(&TopOpeBRepDSSurface::new(&gs1, tol));
         lock(&ae.fd).change_surf(ns);
         let key = ae.edge_spine.clone().into();
-        if self.my_evi_map.is_bound(&key) {
-            let l = self.my_evi_map.change_find(&key)?;
+        if let Some(l) = self.my_evi_map.change_seek(&key) {
             if let Some(pos) = l.iter().position(|i| *i == ae.isurf) {
                 l.remove(pos);
             }

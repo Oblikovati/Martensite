@@ -57,9 +57,8 @@ impl FaceSurface {
                 }
             });
         }
-        let circle = c.downcast::<GeomCircle>();
-        let ci = circle
-            .get()
+        let ci = c
+            .downcast_ref::<GeomCircle>()
             .ok_or_else(|| null_object("LocOpe_FindEdgesInFace::Set", "null circle"))?
             .circ()?;
         Ok(match self {

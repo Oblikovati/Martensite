@@ -154,12 +154,10 @@ impl dyn ChFi3dBuilderOps + '_ {
     fn bind_generated(&mut self, ej: &Edge, sd: &SurfDataHandle) {
         let surf = lock(sd).surf();
         let key = ej.clone().into();
-        if !self.base().my_evi_map.is_bound(&key) {
-            self.base_mut().my_evi_map.bind(key.clone(), Vec::new());
-        }
-        if let Ok(l) = self.base_mut().my_evi_map.change_find(&key) {
-            l.push(surf);
-        }
+        self.base_mut()
+            .my_evi_map
+            .try_emplaced(key, Vec::new)
+            .push(surf);
     }
 
     /// The parameters on the elementary spine of the vertices between the edges `if_`

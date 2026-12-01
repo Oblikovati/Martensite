@@ -1,5 +1,5 @@
 //! Formatted stream extraction and insertion of libstdc++ in the "C" locale.
-use super::{IoStream, format_general, is_c_space, state};
+use super::{IoStream, is_c_space, number_text::with_formatted_general, state};
 
 /// The digits `num_get::_M_extract_int` read for a decimal integer.
 struct ScannedInteger {
@@ -263,6 +263,9 @@ impl IoStream {
     /// `stream.insert_real(0.1)`.
     pub fn insert_real(&mut self, value: f64) -> &mut Self {
         let precision = self.precision;
-        self.insert_bytes(format_general(value, precision).as_bytes())
+        with_formatted_general(value, precision, |bytes| {
+            self.insert_bytes(bytes);
+        });
+        self
     }
 }

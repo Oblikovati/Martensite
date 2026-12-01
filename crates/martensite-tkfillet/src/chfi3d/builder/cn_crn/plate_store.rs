@@ -81,10 +81,7 @@ impl ChFi3dBuilder {
             .ds
             .add_surface(&TopOpeBRepDSSurface::new(&surf, approx_error));
         let key = c.v1.as_ref().clone();
-        if !self.my_evi_map.is_bound(&key) {
-            self.my_evi_map.bind(key.clone(), Vec::new());
-        }
-        self.my_evi_map.change_find(&key)?.push(isurf);
+        self.my_evi_map.try_emplaced(key, Vec::new).push(isurf);
         let sol_ind = lock(c.cd(0)?).solid_index();
         if c.deuxconges {
             self.vertex_off_spines(c)?;

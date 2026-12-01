@@ -1,8 +1,9 @@
 //! `RwObjObjWriterContext`: the low-level writing of an OBJ file.
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::{IndexedDataMap, Vec2, Vec3, Vec4};
+use martensite_tkernel::storage::write_general;
 use martensite_tkernel::tcollection::AsciiString;
-use martensite_tkrwmesh::rw_mesh::{single_precision_text, split_text_lines};
+use martensite_tkrwmesh::rw_mesh::split_text_lines;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 
@@ -204,27 +205,39 @@ impl RwObjObjWriterContext {
     }
     /// Writes a vertex; `writer.write_vertex(&Vec3::new(0.0, 0.0, 0.0))`.
     pub fn write_vertex(&mut self, value: &Vec3<f32>) -> bool {
-        let Some(file) = self.file.as_mut() else {
-            return false;
-        };
-        let [x, y, z] = [value.x, value.y, value.z].map(single_precision_text);
-        writeln!(file, "v {x} {y} {z}").is_ok()
+        self.write_vec3(b"v", value)
     }
     /// Writes a normal; `writer.write_normal(&Vec3::new(0.0, 0.0, 1.0))`.
     pub fn write_normal(&mut self, value: &Vec3<f32>) -> bool {
+        self.write_vec3(b"vn", value)
+    }
+    fn write_vec3(&mut self, tag: &[u8], value: &Vec3<f32>) -> bool {
         let Some(file) = self.file.as_mut() else {
             return false;
         };
-        let [x, y, z] = [value.x, value.y, value.z].map(single_precision_text);
-        writeln!(file, "vn {x} {y} {z}").is_ok()
+        let res = (|| -> io::Result<()> {
+            file.write_all(tag)?;
+            for component in [value.x, value.y, value.z] {
+                file.write_all(b" ")?;
+                write_general(file, f64::from(component), 9)?;
+            }
+            file.write_all(b"\n")
+        })();
+        res.is_ok()
     }
     /// Writes texture coordinates; `writer.write_tex_coord(&Vec2::new(0.5, 0.5))`.
     pub fn write_tex_coord(&mut self, value: &Vec2<f32>) -> bool {
         let Some(file) = self.file.as_mut() else {
             return false;
         };
-        let [u, v] = [value.x, value.y].map(single_precision_text);
-        writeln!(file, "vt {u} {v}").is_ok()
+        let res = (|| -> io::Result<()> {
+            file.write_all(b"vt ")?;
+            write_general(file, f64::from(value.x), 9)?;
+            file.write_all(b" ")?;
+            write_general(file, f64::from(value.y), 9)?;
+            file.write_all(b"\n")
+        })();
+        res.is_ok()
     }
     /// Writes a group name; `writer.write_group(&name)`.
     pub fn write_group(&mut self, value: &AsciiString) -> bool {

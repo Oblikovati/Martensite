@@ -9,7 +9,7 @@ use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{Face, Shape};
 use martensite_tkernel::ncollection::Sequence;
 use martensite_tkernel::precision;
-use martensite_tkernel::standard::{Failure, Handle};
+use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::geom::{GeomPlane, GeomRectangularTrimmedSurface};
 use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkmath::gp::{Plane3, Point3, Xyz};
@@ -31,12 +31,10 @@ pub(crate) fn sample_barycentre(base: &Shape) -> Result<Point3, Failure> {
 /// not identity, None for another surface.
 fn face_plane(f: &Face) -> Result<Option<Plane3>, Failure> {
     let (mut s, loc) = BRepTool::surface_with_location(f)?;
-    let trimmed: Handle<GeomRectangularTrimmedSurface> = s.downcast();
-    if let Some(t) = trimmed.get() {
+    if let Some(t) = s.downcast_ref::<GeomRectangularTrimmedSurface>() {
         s = t.basis_surface();
     }
-    let plane = s.downcast::<GeomPlane>();
-    let Some(plane) = plane.get() else {
+    let Some(plane) = s.downcast_ref::<GeomPlane>() else {
         return Ok(None);
     };
     let mut pln = plane.pln();

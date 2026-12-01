@@ -22,9 +22,8 @@ impl DPrism {
         let (p1, p2) = (BRepTool::pnt(&v1)?, BRepTool::pnt(&v2)?);
         let (dy, dz) = (p2.y() - p1.y(), p2.z() - p1.z());
         let s = basis_surface(&self.spine)?;
-        let pp = s.downcast::<GeomPlane>();
-        let p = pp
-            .get()
+        let p = s
+            .downcast_ref::<GeomPlane>()
             .ok_or_else(|| construction_error("LocOpe_DPrism::Curves", "the spine is not planar"))?
             .pln();
         let mut normale = p.axis().direction();

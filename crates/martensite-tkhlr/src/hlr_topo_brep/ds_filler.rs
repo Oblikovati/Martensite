@@ -86,14 +86,14 @@ impl DSFiller {
         with_p_curve: bool,
     ) -> Result<(), Failure> {
         let key = Shape::from(s1.clone());
-        if !mst.is_bound(&key) {
-            mst.bind(
-                key.clone(),
-                BRepTopAdaptorTool::with_face(s1, precision::p_confusion())?,
-            );
-        }
-        let brt = mst.find(&key)?;
-        let (domain, surface) = (brt.get_topol_tool(), brt.get_surface());
+        let (domain, surface) = if let Some(brt) = mst.seek(&key) {
+            (brt.get_topol_tool(), brt.get_surface())
+        } else {
+            let brt = BRepTopAdaptorTool::with_face(s1, precision::p_confusion())?;
+            let pair = (brt.get_topol_tool(), brt.get_surface());
+            mst.bind(key, brt);
+            pair
+        };
         let domain = domain
             .get()
             .ok_or_else(|| null_object("the topological tool"))?;

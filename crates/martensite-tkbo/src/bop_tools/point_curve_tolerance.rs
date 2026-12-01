@@ -36,16 +36,18 @@ pub fn correct_point_on_curve(
 fn check_edge(edge: &Edge, avoided: &IndexedMapOfShape, maximum: f64) -> Result<(), Failure> {
     let mut edge = edge.clone();
     edge.set_orientation(Orientation::Forward);
-    let curves = edge_tshape(&edge, "CorrectPointOnCurve")?.curves();
-    for shape in ShapeIterator::new(&edge, true, true) {
-        let vertex = Vertex::unchecked(shape);
-        let correction =
-            VertexCorrection::new(&vertex, BRepTool::edge_tolerance(&edge)?, maximum, avoided)?;
-        for curve in &curves {
-            correction.check_representation(curve, edge.location())?;
+    let tedge = edge_tshape(&edge, "CorrectPointOnCurve")?;
+    let edge_tol = tedge.tolerance();
+    tedge.with_curves(|curves| -> Result<(), Failure> {
+        for shape in ShapeIterator::new(&edge, true, true) {
+            let vertex = Vertex::unchecked(shape);
+            let correction = VertexCorrection::new(&vertex, edge_tol, maximum, avoided)?;
+            for curve in curves {
+                correction.check_representation(curve, edge.location())?;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 impl<'a> VertexCorrection<'a> {
     fn new(

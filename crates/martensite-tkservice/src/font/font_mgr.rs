@@ -427,7 +427,7 @@ impl FontFontMgr {
 
     /// Looks up in-memory font bytes previously stored by [`Self::register_font_bytes`].
     pub(crate) fn memory_font_bytes(&self, path: &AsciiString) -> Option<Arc<[u8]>> {
-        self.state.read().memory_fonts.find(path).ok().cloned()
+        self.state.read().memory_fonts.seek(path).cloned()
     }
 
     /// `ClearFontDataBase`: forgets every font; `manager.clear_font_data_base()`.

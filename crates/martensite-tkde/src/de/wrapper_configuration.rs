@@ -146,7 +146,8 @@ fn append_priority_line(
     format: &AsciiString,
     nodes: &[(AsciiString, Handle<dyn DeConfigurationNode>)],
 ) {
-    *result += format!("{CONFIGURATION_SCOPE}.priority.").as_str();
+    *result += CONFIGURATION_SCOPE;
+    *result += ".priority.";
     *result += format;
     *result += " :\t ";
     for (_, node) in nodes {
@@ -162,11 +163,13 @@ fn append_priority_line(
 fn append_units(result: &mut AsciiString, units: DeSectionGlobal) {
     *result += "!Global parameters. Used for all providers\n";
     *result += "!Length scale unit value. Should be more than 0. Default value: 1.0(MM)\n";
-    *result += format!("{CONFIGURATION_SCOPE}.general.length.unit :\t ").as_str();
+    *result += CONFIGURATION_SCOPE;
+    *result += ".general.length.unit :\t ";
     *result += units.length_unit;
     *result += "\n";
     *result += "!System unit value. Should be more than 0. Default value: 1.0(MM)\n";
-    *result += format!("{CONFIGURATION_SCOPE}.general.system.unit :\t ").as_str();
+    *result += CONFIGURATION_SCOPE;
+    *result += ".general.system.unit :\t ";
     *result += units.system_unit;
     *result += "\n";
 }
