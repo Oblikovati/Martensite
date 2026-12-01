@@ -10,7 +10,9 @@ use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkmath::elclib;
 use martensite_tkmath::elslib;
 use martensite_tkmath::geom_abs::SurfaceType;
-use martensite_tkmath::gp::{Axis3, Cone3, Cylinder3, Plane3, Point3, Sphere3, Torus3, Transform3};
+use martensite_tkmath::gp::{
+    Axis3, Cone3, Cylinder3, Plane3, Point3, Sphere3, Torus3, Transform3, Xyz,
+};
 use martensite_tkmath::math::{MultipleVarFunction, Vector};
 use std::f64::consts::PI;
 
@@ -31,6 +33,10 @@ fn normalize_angle(mut angle: f64) -> f64 {
 #[derive(Clone, Copy, Debug)]
 struct CachedCone {
     to_local: Transform3,
+    x: Xyz,
+    y: Xyz,
+    z: Xyz,
+    origin: Xyz,
     radius: f64,
     sin_a: f64,
     cos_a: f64,
@@ -44,6 +50,10 @@ impl CachedCone {
         let (sin_a, cos_a) = martensite_cmath::sincos(semi_angle);
         Self {
             to_local: Transform3::transformation_to(pos),
+            x: Xyz::from(pos.x_direction()),
+            y: Xyz::from(pos.y_direction()),
+            z: Xyz::from(pos.direction()),
+            origin: pos.location().xyz(),
             radius: cone.ref_radius(),
             sin_a,
             cos_a,
@@ -51,74 +61,35 @@ impl CachedCone {
         }
     }
 
-    // Local-frame squared distance to the cone projection when `(u, v)` lies in `[uf, ul] x [vf, vl]`.
-    // Avoids `sincos`, world-space reconstruction, and (for full 2*PI cones or out-of-v points) `atan2`.
+    // Identical to `elslib::cone_parameters` + `elslib::cone_value`, reusing precomputed
+    // `to_local`, `sin_a`, `cos_a`, `tan_a` and computing `sincos(u)` once.
     #[inline]
-    fn square_distance_if_inside(
-        &self,
-        point: Point3,
-        (uf, ul): (f64, f64),
-        (vf, vl): (f64, f64),
-        shift_u: bool,
-    ) -> Option<f64> {
+    fn parameters_and_point(&self, point: Point3, shift_u: bool) -> ((f64, f64), Point3) {
         let local = point.transformed(self.to_local);
         let (x, y, z) = (local.x(), local.y(), local.z());
-        let on_axis = x.abs() < f64::MIN_POSITIVE && y.abs() < f64::MIN_POSITIVE;
-        let neg = !on_axis && (-self.radius > z * self.tan_a);
-        let signed_r = if on_axis {
+        let raw_u = if x.abs() < f64::MIN_POSITIVE && y.abs() < f64::MIN_POSITIVE {
             0.0
-        } else {
-            let r = (x * x + y * y).sqrt();
-            if neg { -r } else { r }
-        };
-        let v = self.sin_a * (signed_r - self.radius) + self.cos_a * z;
-        if !(v >= vf && v <= vl) {
-            return None;
-        }
-        let u_shift = if shift_u { 2. * PI } else { 0.0 };
-        if !(uf <= u_shift && ul >= u_shift + 2. * PI) {
-            let raw_u = if on_axis {
-                0.0
-            } else if neg {
-                martensite_cmath::atan2(-y, -x)
-            } else {
-                martensite_cmath::atan2(y, x)
-            };
-            let u = normalize_angle(raw_u) + u_shift;
-            if !(u >= uf && u <= ul) {
-                return None;
-            }
-        }
-        let ring = self.radius + v * self.sin_a;
-        let height = v * self.cos_a;
-        let dr = signed_r - ring;
-        let dz = z - height;
-        Some(dr * dr + dz * dz)
-    }
-
-    // Identical to `elslib::cone_parameters`.
-    #[inline]
-    fn parameters(&self, point: Point3) -> (f64, f64) {
-        let local = point.transformed(self.to_local);
-        let (x, y, z) = (local.x(), local.y(), local.z());
-        let on_axis = x.abs() < f64::MIN_POSITIVE && y.abs() < f64::MIN_POSITIVE;
-        let neg = !on_axis && (-self.radius > z * self.tan_a);
-        let raw_u = if on_axis {
-            0.0
-        } else if neg {
+        } else if -self.radius > z * self.tan_a {
             martensite_cmath::atan2(-y, -x)
         } else {
             martensite_cmath::atan2(y, x)
         };
-        let u = normalize_angle(raw_u);
-        let signed_r = if on_axis {
-            0.0
+        let u_norm = normalize_angle(raw_u);
+        let (sin_un, cos_un) = martensite_cmath::sincos(u_norm);
+        let v = self.sin_a * (x * cos_un + y * sin_un - self.radius) + self.cos_a * z;
+        let (u, sin_u, cos_u) = if shift_u {
+            let shifted = u_norm + 2. * PI;
+            let (s, c) = martensite_cmath::sincos(shifted);
+            (shifted, s, c)
         } else {
-            let r = (x * x + y * y).sqrt();
-            if neg { -r } else { r }
+            (u_norm, sin_un, cos_un)
         };
-        let v = self.sin_a * (signed_r - self.radius) + self.cos_a * z;
-        (u, v)
+        let ring = self.radius + v * self.sin_a;
+        let height = v * self.cos_a;
+        let proj = Point3::from(
+            self.x * (ring * cos_u) + self.y * (ring * sin_u) + self.z * height + self.origin,
+        );
+        ((u, v), proj)
     }
 }
 
@@ -126,6 +97,10 @@ impl CachedCone {
 #[derive(Clone, Copy, Debug)]
 struct CachedCylinder {
     to_local: Transform3,
+    x: Xyz,
+    y: Xyz,
+    z: Xyz,
+    origin: Xyz,
     radius: f64,
 }
 
@@ -134,39 +109,28 @@ impl CachedCylinder {
         let pos: Axis3 = cyl.position();
         Self {
             to_local: Transform3::transformation_to(pos),
+            x: Xyz::from(pos.x_direction()),
+            y: Xyz::from(pos.y_direction()),
+            z: Xyz::from(pos.direction()),
+            origin: pos.location().xyz(),
             radius: cyl.radius(),
         }
     }
 
     #[inline]
-    fn square_distance_if_inside(
-        &self,
-        point: Point3,
-        (uf, ul): (f64, f64),
-        (vf, vl): (f64, f64),
-        shift_u: bool,
-    ) -> Option<f64> {
+    fn parameters_and_point(&self, point: Point3, shift_u: bool) -> ((f64, f64), Point3) {
         let local = point.transformed(self.to_local);
-        let (x, y, v) = (local.x(), local.y(), local.z());
-        if !(v >= vf && v <= vl) {
-            return None;
-        }
-        let u_shift = if shift_u { 2. * PI } else { 0.0 };
-        if !(uf <= u_shift && ul >= u_shift + 2. * PI) {
-            let u = normalize_angle(martensite_cmath::atan2(y, x)) + u_shift;
-            if !(u >= uf && u <= ul) {
-                return None;
-            }
-        }
-        let dr = (x * x + y * y).sqrt() - self.radius;
-        Some(dr * dr)
-    }
-
-    #[inline]
-    fn parameters(&self, point: Point3) -> (f64, f64) {
-        let local = point.transformed(self.to_local);
-        let u = normalize_angle(martensite_cmath::atan2(local.y(), local.x()));
-        (u, local.z())
+        let u_norm = normalize_angle(martensite_cmath::atan2(local.y(), local.x()));
+        let v = local.z();
+        let u = if shift_u { u_norm + 2. * PI } else { u_norm };
+        let (sin_u, cos_u) = martensite_cmath::sincos(u);
+        let proj = Point3::from(
+            self.x * (self.radius * cos_u)
+                + self.y * (self.radius * sin_u)
+                + self.z * v
+                + self.origin,
+        );
+        ((u, v), proj)
     }
 }
 
@@ -174,6 +138,10 @@ impl CachedCylinder {
 #[derive(Clone, Copy, Debug)]
 struct CachedSphere {
     to_local: Transform3,
+    x: Xyz,
+    y: Xyz,
+    z: Xyz,
+    origin: Xyz,
     radius: f64,
 }
 
@@ -182,53 +150,20 @@ impl CachedSphere {
         let pos: Axis3 = sphere.position();
         Self {
             to_local: Transform3::transformation_to(pos),
+            x: Xyz::from(pos.x_direction()),
+            y: Xyz::from(pos.y_direction()),
+            z: Xyz::from(pos.direction()),
+            origin: pos.location().xyz(),
             radius: sphere.radius(),
         }
     }
 
     #[inline]
-    fn square_distance_if_inside(
-        &self,
-        point: Point3,
-        (uf, ul): (f64, f64),
-        (vf, vl): (f64, f64),
-        shift_u: bool,
-    ) -> Option<f64> {
-        let local = point.transformed(self.to_local);
-        let (x, y, z) = (local.x(), local.y(), local.z());
-        let u_shift = if shift_u { 2. * PI } else { 0.0 };
-        let full_u = uf <= u_shift && ul >= u_shift + 2. * PI;
-        let full_v = vf <= -std::f64::consts::FRAC_PI_2 && vl >= std::f64::consts::FRAC_PI_2;
-        if !full_u || !full_v {
-            let planar = (x * x + y * y).sqrt();
-            let (u_norm, v) = if planar < f64::MIN_POSITIVE {
-                let v = if z > 0.0 {
-                    std::f64::consts::FRAC_PI_2
-                } else {
-                    -std::f64::consts::FRAC_PI_2
-                };
-                (0.0, v)
-            } else {
-                (
-                    normalize_angle(martensite_cmath::atan2(y, x)),
-                    martensite_cmath::atan(z / planar),
-                )
-            };
-            let u = u_norm + u_shift;
-            if !(u >= uf && u <= ul && v >= vf && v <= vl) {
-                return None;
-            }
-        }
-        let dr = (x * x + y * y + z * z).sqrt() - self.radius;
-        Some(dr * dr)
-    }
-
-    #[inline]
-    fn parameters(&self, point: Point3) -> (f64, f64) {
+    fn parameters_and_point(&self, point: Point3, shift_u: bool) -> ((f64, f64), Point3) {
         let local = point.transformed(self.to_local);
         let (x, y, z) = (local.x(), local.y(), local.z());
         let planar = (x * x + y * y).sqrt();
-        if planar < f64::MIN_POSITIVE {
+        let (u_norm, v) = if planar < f64::MIN_POSITIVE {
             let v = if z > 0.0 {
                 std::f64::consts::FRAC_PI_2
             } else {
@@ -240,7 +175,16 @@ impl CachedSphere {
                 normalize_angle(martensite_cmath::atan2(y, x)),
                 martensite_cmath::atan(z / planar),
             )
-        }
+        };
+        let u = if shift_u { u_norm + 2. * PI } else { u_norm };
+        let (sin_v, cos_v) = martensite_cmath::sincos(v);
+        let (sin_u, cos_u) = martensite_cmath::sincos(u);
+        let ring = self.radius * cos_v;
+        let height = self.radius * sin_v;
+        let proj = Point3::from(
+            self.x * (ring * cos_u) + self.y * (ring * sin_u) + self.z * height + self.origin,
+        );
+        ((u, v), proj)
     }
 }
 
@@ -259,9 +203,9 @@ impl Quadric {
     fn parameters(&self, point: Point3) -> (f64, f64) {
         match self {
             Quadric::Plane(s) => elslib::parameters(s, point),
-            Quadric::Cylinder(c) => c.parameters(point),
-            Quadric::Cone(c) => c.parameters(point),
-            Quadric::Sphere(s) => s.parameters(point),
+            Quadric::Cylinder(c) => c.parameters_and_point(point, false).0,
+            Quadric::Cone(c) => c.parameters_and_point(point, false).0,
+            Quadric::Sphere(s) => s.parameters_and_point(point, false).0,
             Quadric::Torus(s) => elslib::parameters(s, point),
         }
     }
@@ -415,33 +359,21 @@ impl<'a> GlobOptFuncCQuadric<'a> {
         let shift_u = loaded.ul > 2. * PI + precision::p_confusion();
         match loaded.quadric {
             Some(Quadric::Cone(cone)) => {
-                if let Some(d) = cone.square_distance_if_inside(
-                    cp,
-                    (loaded.uf, loaded.ul),
-                    (loaded.vf, loaded.vl),
-                    shift_u,
-                ) {
-                    f = std_min(f, d);
+                let ((u, v), proj) = cone.parameters_and_point(cp, shift_u);
+                if u >= loaded.uf && u <= loaded.ul && v >= loaded.vf && v <= loaded.vl {
+                    f = std_min(f, cp.square_distance(&proj));
                 }
             }
             Some(Quadric::Cylinder(cyl)) => {
-                if let Some(d) = cyl.square_distance_if_inside(
-                    cp,
-                    (loaded.uf, loaded.ul),
-                    (loaded.vf, loaded.vl),
-                    shift_u,
-                ) {
-                    f = std_min(f, d);
+                let ((u, v), proj) = cyl.parameters_and_point(cp, shift_u);
+                if u >= loaded.uf && u <= loaded.ul && v >= loaded.vf && v <= loaded.vl {
+                    f = std_min(f, cp.square_distance(&proj));
                 }
             }
             Some(Quadric::Sphere(sphere)) => {
-                if let Some(d) = sphere.square_distance_if_inside(
-                    cp,
-                    (loaded.uf, loaded.ul),
-                    (loaded.vf, loaded.vl),
-                    shift_u,
-                ) {
-                    f = std_min(f, d);
+                let ((u, v), proj) = sphere.parameters_and_point(cp, shift_u);
+                if u >= loaded.uf && u <= loaded.ul && v >= loaded.vf && v <= loaded.vl {
+                    f = std_min(f, cp.square_distance(&proj));
                 }
             }
             _ => {

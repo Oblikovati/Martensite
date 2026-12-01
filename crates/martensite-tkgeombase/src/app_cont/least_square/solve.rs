@@ -79,16 +79,22 @@ impl LeastSquare {
         let ib_col_lo = ib.lower_col();
         let ib_stride = ib.col_size();
         let ib_cells = ib.cells();
+        let rhs_row_lo = rhs.lower_row();
+        let rhs_col0 = (1 - rhs.lower_col()) as usize;
         let rhs_stride = rhs.col_size();
         let rhs_cells = rhs.cells();
+        let poles_row_lo = self.my_poles.lower_row();
+        let poles_col0 = (1 - self.my_poles.lower_col()) as usize;
         let poles_stride = self.my_poles.col_size();
         let poles_cells = self.my_poles.cells_mut();
         for i in rows.bdeb..=rows.bfin {
-            let p_row = &mut poles_cells[((i - 1) as usize) * poles_stride..][..nbcol];
+            let p_row = &mut poles_cells[((i - poles_row_lo) as usize) * poles_stride + poles_col0..]
+                [..nbcol];
             let ib_row = &ib_cells[((i - ib_row_lo) as usize) * ib_stride..];
             for j in rows.bdeb..=rows.bfin {
                 let ibij = ib_row[(j - ib_col_lo) as usize];
-                let r_row = &rhs_cells[((j - 1) as usize) * rhs_stride..][..nbcol];
+                let r_row = &rhs_cells[((j - rhs_row_lo) as usize) * rhs_stride + rhs_col0..]
+                    [..nbcol];
                 for k in 0..nbcol {
                     p_row[k] += ibij * r_row[k];
                 }

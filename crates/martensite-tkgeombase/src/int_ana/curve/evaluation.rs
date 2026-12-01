@@ -80,11 +80,12 @@ impl Curve {
             second = self.take_z_positive;
         }
         let (sint, cost) = martensite_cmath::sincos(theta);
+        let (sin2t, cos2t) = martensite_cmath::sincos(theta + theta);
         let angles = Angles {
             cost,
             sint,
-            sin2t: 2.0 * sint * cost,
-            cos2t: cost * cost - sint * sint,
+            sin2t,
+            cos2t,
         };
         let mut result = UvValue {
             sinu: sint,
