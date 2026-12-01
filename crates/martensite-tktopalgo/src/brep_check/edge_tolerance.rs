@@ -64,38 +64,40 @@ impl BRepCheckEdge {
     pub fn tolerance(&self) -> Result<f64, Failure> {
         let shape = self.edge();
         let tedge = edge_tshape(&shape, "BRepCheck_Edge::Tolerance")?;
-        let curves = tedge.curves();
-        let nb: i32 = i32::try_from(curves.len()).unwrap_or(i32::MAX);
-        if nb <= 1 {
+        if tedge.with_curves(|curves| curves.len()) <= 1 {
             return Ok(precision::confusion());
         }
         let range = self.tolerance_range(&shape)?;
-        let mut reps = Representations {
-            items: vec![Handle::default(); 2 * curves.len()],
-            count: nb,
-        };
-        let mut next: i32 = 1;
-        for cr in &curves {
-            let Some(r) = cr.get() else {
-                reps.count -= 1;
-                continue;
+        let reps = tedge.with_curves(|curves| -> Result<Representations, Failure> {
+            let nb: i32 = i32::try_from(curves.len()).unwrap_or(i32::MAX);
+            let mut reps = Representations {
+                items: vec![Handle::default(); 2 * curves.len()],
+                count: nb,
             };
-            if r.is_curve3d() && !tedge.degenerated() {
-                let adaptor = self.moved_curve3d(r, range)?;
-                let mut slot = next;
-                if next > 1 {
-                    let first = reps.items[0].clone();
-                    reps.set(next, first)?;
-                    slot = 1;
+            let mut next: i32 = 1;
+            for cr in curves {
+                let Some(r) = cr.get() else {
+                    reps.count -= 1;
+                    continue;
+                };
+                if r.is_curve3d() && !tedge.degenerated() {
+                    let adaptor = self.moved_curve3d(r, range)?;
+                    let mut slot = next;
+                    if next > 1 {
+                        let first = reps.items[0].clone();
+                        reps.set(next, first)?;
+                        slot = 1;
+                    }
+                    reps.set(slot, adaptor)?;
+                    next += 1;
+                } else if r.is_curve_on_surface() {
+                    next = self.add_curves_on_surface(r, range, &mut reps, next)?;
+                } else {
+                    reps.count -= 1;
                 }
-                reps.set(slot, adaptor)?;
-                next += 1;
-            } else if r.is_curve_on_surface() {
-                next = self.add_curves_on_surface(r, range, &mut reps, next)?;
-            } else {
-                reps.count -= 1;
             }
-        }
+            Ok(reps)
+        })?;
         spread_of(&reps, range)
     }
 

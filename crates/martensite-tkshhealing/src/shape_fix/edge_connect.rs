@@ -63,18 +63,20 @@ fn append_curve_end_positions(
     let Ok(tedge) = edge_tshape(edge, "ShapeFix_EdgeConnect") else {
         return Ok(());
     };
-    for representation in tedge.curves() {
-        let handle = as_gcurve(&representation);
-        let Some(curve) = handle.get() else { continue };
-        let (first, last) = curve.range();
-        if usage.uses_first {
-            positions.push(curve.d0(first)?.xyz());
+    tedge.with_curves(|curves| {
+        for representation in curves {
+            let handle = as_gcurve(representation);
+            let Some(curve) = handle.get() else { continue };
+            let (first, last) = curve.range();
+            if usage.uses_first {
+                positions.push(curve.d0(first)?.xyz());
+            }
+            if usage.uses_last {
+                positions.push(curve.d0(last)?.xyz());
+            }
         }
-        if usage.uses_last {
-            positions.push(curve.d0(last)?.xyz());
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The static `positionAndTolerance`: the centre of the bounding box of the positions

@@ -113,23 +113,27 @@ impl BRepCheckEdge {
         if !tedge.same_range() && tedge.same_parameter() {
             add_status(list, BRepCheckStatus::InvalidSameParameterFlag);
         }
-        let curves = tedge.curves();
-        let (mut cref, exist, unique) = first_curve3d(&curves)?;
-        if !exist {
-            add_status(list, BRepCheckStatus::No3DCurve);
-        } else if !unique {
-            add_status(list, BRepCheckStatus::Multiple3DCurve);
-        }
-        if cref.is_null() && !degenerated {
-            let found = curves
-                .iter()
-                .find(|cr| cr.get().is_some_and(|r| r.is_curve_on_surface()));
-            if let Some(cr) = found {
-                cref = cr.clone();
-            }
-        } else if cref.is_some() && degenerated {
-            add_status(list, BRepCheckStatus::InvalidDegeneratedFlag);
-        }
+        let cref = tedge.with_curves(
+            |curves| -> Result<Handle<dyn BRepCurveRepresentation>, Failure> {
+                let (mut cref, exist, unique) = first_curve3d(curves)?;
+                if !exist {
+                    add_status(list, BRepCheckStatus::No3DCurve);
+                } else if !unique {
+                    add_status(list, BRepCheckStatus::Multiple3DCurve);
+                }
+                if cref.is_null() && !degenerated {
+                    let found = curves
+                        .iter()
+                        .find(|cr| cr.get().is_some_and(|r| r.is_curve_on_surface()));
+                    if let Some(cr) = found {
+                        cref = cr.clone();
+                    }
+                } else if cref.is_some() && degenerated {
+                    add_status(list, BRepCheckStatus::InvalidDegeneratedFlag);
+                }
+                Ok(cref)
+            },
+        )?;
         self.fields.write().cref = cref;
         Ok(())
     }

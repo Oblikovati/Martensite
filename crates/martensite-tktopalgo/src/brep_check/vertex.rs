@@ -109,17 +109,20 @@ impl BRepCheckVertex {
         };
         let edge_location = context.location();
         let tedge = edge_tshape(context, "BRepCheck_Vertex::InContext")?;
-        for cr in tedge.curves() {
-            let Some(r) = cr.get() else {
-                continue;
-            };
-            let location = (edge_location * &r.location())?.predivided(shape.location())?;
-            if r.is_curve3d() {
-                check_curve3d(&check, &cr, &location, (found, multiple))?;
-            } else if r.is_curve_on_surface() {
-                check_curve_on_surface(&check, r, &location)?;
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for cr in curves {
+                let Some(r) = cr.get() else {
+                    continue;
+                };
+                let location = (edge_location * &r.location())?.predivided(shape.location())?;
+                if r.is_curve3d() {
+                    check_curve3d(&check, cr, &location, (found, multiple))?;
+                } else if r.is_curve_on_surface() {
+                    check_curve_on_surface(&check, r, &location)?;
+                }
             }
-        }
+            Ok(())
+        })?;
         super::result::close_status_list(list);
         Ok(())
     }
