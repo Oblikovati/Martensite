@@ -1,13 +1,16 @@
 //! Gauss-Kronrod integration, error estimates and adaptive interval splitting.
-use super::{Function, Vector, kronrod_points_and_weights, ordered_gauss_points_and_weights};
+use super::{
+    Function, Vector, kronrod_points_and_weights, ordered_gauss_points_and_weights,
+    quadrature_tables::fill_kronrod_half_tables,
+};
 mod adaptive;
 mod results;
 mod rule;
 struct Quadrature<'a> {
-    gp: Vector<'a>,
-    gw: Vector<'a>,
-    kp: Vector<'a>,
-    kw: Vector<'a>,
+    gw: &'a [f64],
+    kp: &'a [f64],
+    kw: &'a [f64],
+    half: usize,
 }
 /// Integration result and error estimates; `KronrodSingleIntegration::new(&mut f,0.0,1.0,15)`.
 #[derive(Default)]
@@ -21,49 +24,72 @@ pub struct KronrodSingleIntegration {
     absolute_floor: f64,
 }
 impl<'a> Quadrature<'a> {
-    fn from_slices(
-        order: i32,
-        gp_buf: &'a mut [f64],
-        gw_buf: &'a mut [f64],
-        kp_buf: &'a mut [f64],
-        kw_buf: &'a mut [f64],
-    ) -> Option<Self> {
-        let half = order / 2;
-        let mut q = Self {
-            gp: Vector::from_buffer(gp_buf, 1, half).ok()?,
-            gw: Vector::from_buffer(gw_buf, 1, half).ok()?,
-            kp: Vector::from_buffer(kp_buf, 1, order).ok()?,
-            kw: Vector::from_buffer(kw_buf, 1, order).ok()?,
-        };
-        if !kronrod_points_and_weights(order, &mut q.kp, &mut q.kw)
-            || !ordered_gauss_points_and_weights(half, &mut q.gp, &mut q.gw)
-        {
-            return None;
-        }
-        Some(q)
-    }
     fn with_order<R>(order: i32, f: impl FnOnce(&Quadrature<'_>) -> R) -> Option<R> {
-        let half = (order / 2) as usize;
-        let n = order as usize;
-        if order <= 123 {
-            let mut gp_buf = [0.0_f64; 64];
-            let mut gw_buf = [0.0_f64; 64];
-            let mut kp_buf = [0.0_f64; 128];
-            let mut kw_buf = [0.0_f64; 128];
-            let q = Quadrature::from_slices(
+        let half = ((order + 1) / 2) as usize;
+        let gw_len = half / 2;
+        if order <= 15 {
+            let mut gw_buf = [0.0_f64; 4];
+            let mut kp_buf = [0.0_f64; 8];
+            let mut kw_buf = [0.0_f64; 8];
+            if !fill_kronrod_half_tables(
                 order,
-                &mut gp_buf[..half],
-                &mut gw_buf[..half],
-                &mut kp_buf[..n],
-                &mut kw_buf[..n],
-            )?;
+                &mut gw_buf[..gw_len],
+                &mut kp_buf[..half],
+                &mut kw_buf[..half],
+            ) {
+                return None;
+            }
+            let q = Quadrature {
+                gw: &gw_buf[..gw_len],
+                kp: &kp_buf[..half],
+                kw: &kw_buf[..half],
+                half,
+            };
             return Some(f(&q));
         }
-        let mut gp_buf = vec![0.0_f64; half];
-        let mut gw_buf = vec![0.0_f64; half];
+        if order <= 123 {
+            let mut gw_buf = [0.0_f64; 31];
+            let mut kp_buf = [0.0_f64; 62];
+            let mut kw_buf = [0.0_f64; 62];
+            if !fill_kronrod_half_tables(
+                order,
+                &mut gw_buf[..gw_len],
+                &mut kp_buf[..half],
+                &mut kw_buf[..half],
+            ) {
+                return None;
+            }
+            let q = Quadrature {
+                gw: &gw_buf[..gw_len],
+                kp: &kp_buf[..half],
+                kw: &kw_buf[..half],
+                half,
+            };
+            return Some(f(&q));
+        }
+        let g_order = order / 2;
+        let n = order as usize;
+        let mut gp_buf = vec![0.0_f64; g_order as usize];
+        let mut gw_buf = vec![0.0_f64; g_order as usize];
         let mut kp_buf = vec![0.0_f64; n];
         let mut kw_buf = vec![0.0_f64; n];
-        let q = Quadrature::from_slices(order, &mut gp_buf, &mut gw_buf, &mut kp_buf, &mut kw_buf)?;
+        {
+            let mut gp = Vector::from_buffer(&mut gp_buf, 1, g_order).ok()?;
+            let mut gw = Vector::from_buffer(&mut gw_buf, 1, g_order).ok()?;
+            let mut kp = Vector::from_buffer(&mut kp_buf, 1, order).ok()?;
+            let mut kw = Vector::from_buffer(&mut kw_buf, 1, order).ok()?;
+            if !kronrod_points_and_weights(order, &mut kp, &mut kw)
+                || !ordered_gauss_points_and_weights(g_order, &mut gp, &mut gw)
+            {
+                return None;
+            }
+        }
+        let q = Quadrature {
+            gw: &gw_buf[..gw_len],
+            kp: &kp_buf[..half],
+            kw: &kw_buf[..half],
+            half,
+        };
         Some(f(&q))
     }
     fn evaluate(
@@ -73,8 +99,8 @@ impl<'a> Quadrature<'a> {
         value: &mut f64,
         error: &mut f64,
     ) -> bool {
-        KronrodSingleIntegration::gk_rule(
-            f, bounds[0], bounds[1], &self.gp, &self.gw, &self.kp, &self.kw, value, error,
+        KronrodSingleIntegration::gk_rule_slices(
+            f, bounds[0], bounds[1], self.gw, self.kp, self.kw, self.half, value, error,
         )
     }
 }
