@@ -184,20 +184,22 @@ pub(super) fn new_uv(
 /// B-spline or Bezier surface, or is not itself a B-spline or Bezier curve.
 pub(super) fn is_convert(edge: &Edge) -> Result<bool, Failure> {
     let tedge = edge_tshape(edge, "BRepTools_NurbsConvertModification::IsConvert")?;
-    for representation in tedge.curves() {
-        let gcurve = as_gcurve(&representation);
-        let Some(gcurve) = gcurve.get().filter(|g| g.is_curve_on_surface()) else {
-            continue;
-        };
-        let surface = gcurve.surface()?;
-        let pcurve = gcurve.pcurve()?;
-        let spline_surface = surface.downcast::<GeomBSplineSurface>().is_some()
-            || surface.downcast::<GeomBezierSurface>().is_some();
-        let spline_pcurve = pcurve.downcast::<Geom2dBSplineCurve>().is_some()
-            || pcurve.downcast::<Geom2dBezierCurve>().is_some();
-        if !spline_surface || !spline_pcurve {
-            return Ok(true);
+    tedge.with_curves(|curves| {
+        for representation in curves {
+            let gcurve = as_gcurve(representation);
+            let Some(gcurve) = gcurve.get().filter(|g| g.is_curve_on_surface()) else {
+                continue;
+            };
+            let surface = gcurve.surface()?;
+            let pcurve = gcurve.pcurve()?;
+            let spline_surface = surface.downcast_ref::<GeomBSplineSurface>().is_some()
+                || surface.downcast_ref::<GeomBezierSurface>().is_some();
+            let spline_pcurve = pcurve.downcast_ref::<Geom2dBSplineCurve>().is_some()
+                || pcurve.downcast_ref::<Geom2dBezierCurve>().is_some();
+            if !spline_surface || !spline_pcurve {
+                return Ok(true);
+            }
         }
-    }
-    Ok(false)
+        Ok(false)
+    })
 }

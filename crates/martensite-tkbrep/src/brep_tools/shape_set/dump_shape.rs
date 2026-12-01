@@ -109,10 +109,12 @@ impl BRepToolsShapeSet {
         if tedge.degenerated() {
             stream.insert_bytes(b"     degenerated\n");
         }
-        for representation in tedge.curves() {
-            self.dump_curve_representation(&representation, stream)?;
-        }
-        Ok(())
+        tedge.with_curves(|curves| {
+            for representation in curves {
+                self.dump_curve_representation(representation, stream)?;
+            }
+            Ok(())
+        })
     }
 
     fn dump_curve_representation(

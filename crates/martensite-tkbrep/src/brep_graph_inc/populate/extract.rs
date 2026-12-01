@@ -85,26 +85,28 @@ fn find_stored_pcurve(
     location: &Location,
     reversed: bool,
 ) -> Result<Option<StoredPCurve>, Failure> {
-    for representation in tedge.curves() {
-        let Some(curve) = representation.get() else {
-            continue;
-        };
-        if !curve.is_curve_on_surface_at(surface, location) {
-            continue;
+    tedge.with_curves(|curves| {
+        for representation in curves {
+            let Some(curve) = representation.get() else {
+                continue;
+            };
+            if !curve.is_curve_on_surface_at(surface, location) {
+                continue;
+            }
+            let gcurve = crate::brep::update_curves::as_gcurve(representation);
+            let Some(parametric) = gcurve.get() else {
+                return Ok(None);
+            };
+            let (first, last) = parametric.range();
+            let pcurve = if parametric.is_curve_on_closed_surface() && reversed {
+                parametric.pcurve2()?
+            } else {
+                parametric.pcurve()?
+            };
+            return Ok(Some((pcurve, first, last)));
         }
-        let gcurve = crate::brep::update_curves::as_gcurve(&representation);
-        let Some(parametric) = gcurve.get() else {
-            return Ok(None);
-        };
-        let (first, last) = parametric.range();
-        let pcurve = if parametric.is_curve_on_closed_surface() && reversed {
-            parametric.pcurve2()?
-        } else {
-            parametric.pcurve()?
-        };
-        return Ok(Some((pcurve, first, last)));
-    }
-    Ok(None)
+        Ok(None)
+    })
 }
 
 // `extractStoredPCurve`: the p-curve stored in the TEdge for the face's raw surface at

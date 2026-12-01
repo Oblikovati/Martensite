@@ -47,13 +47,15 @@ impl BinShapeSet {
 
     fn add_edge_geometry(&mut self, shape: &Shape) -> Result<(), Failure> {
         let tedge = edge_tshape(shape, "BinTools_ShapeSet::AddShape")?;
-        for representation in tedge.curves() {
-            let Some(representation) = representation.get() else {
-                continue;
-            };
-            self.add_curve_geometry(representation)?;
-        }
-        Ok(())
+        tedge.with_curves(|curves| {
+            for representation in curves {
+                let Some(representation) = representation.get() else {
+                    continue;
+                };
+                self.add_curve_geometry(representation)?;
+            }
+            Ok(())
+        })
     }
 
     fn add_curve_geometry(&mut self, curve: &dyn BRepCurveRepresentation) -> Result<(), Failure> {

@@ -92,9 +92,12 @@ impl BRepToolsShapeSet {
         stream.insert_bytes(b" ");
         put_flag(stream, tedge.degenerated());
         stream.insert_bytes(b"\n");
-        for representation in tedge.curves() {
-            self.write_curve_representation(&representation, stream)?;
-        }
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                self.write_curve_representation(representation, stream)?;
+            }
+            Ok(())
+        })?;
         stream.insert_bytes(b"0\n");
         Ok(())
     }
