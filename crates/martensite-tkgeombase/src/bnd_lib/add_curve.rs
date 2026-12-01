@@ -1,12 +1,13 @@
 //! `Add3dCurve` and `Add2dCurve`: add the box of a curve to a box, through
 //! Curve and Curve2d.
-use crate::geom_bnd_lib::{Curve, Curve2d};
+use crate::geom_bnd_lib::{Curve, Curve2d, Line, Line2d};
 use martensite_tkernel::standard::{Failure, Handle, project_concrete};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
-use martensite_tkg2d::geom2d::Geom2dCurve;
+use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine};
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
 use martensite_tkmath::bnd::{BoundingBox2, BoundingBox3};
+use martensite_tkmath::geom_abs::CurveType;
 
 /// `Add3dCurve`: the box of an `Adaptor3dCurve` added to a `BoundingBox3`.
 pub struct Add3dCurve;
@@ -35,6 +36,10 @@ impl Add3dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox3,
     ) -> Result<(), Failure> {
+        if curve.get_type()? == CurveType::Line {
+            bounds.add_box(&Line::lin_box(&curve.line()?, u1, u2, tolerance)?);
+            return Ok(());
+        }
         Curve::from_adaptor(curve)?.add_range(u1, u2, tolerance, bounds)
     }
     /// `AddOptimal(C, Tol, B)`; `Add3dCurve::add_optimal(&adaptor, 0.0, &mut bounds)?`.
@@ -60,6 +65,10 @@ impl Add3dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox3,
     ) -> Result<(), Failure> {
+        if curve.get_type()? == CurveType::Line {
+            bounds.add_box(&Line::lin_box(&curve.line()?, u1, u2, tolerance)?);
+            return Ok(());
+        }
         Curve::from_adaptor(curve)?.add_optimal_range(u1, u2, tolerance, bounds)
     }
 }
@@ -136,6 +145,10 @@ impl Add2dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox2,
     ) -> Result<(), Failure> {
+        if let Some(line) = curve.downcast_ref::<Geom2dLine>() {
+            bounds.add_box(&Line2d::lin_box(&line.lin2d(), t1, t2, tolerance)?);
+            return Ok(());
+        }
         Curve2d::from_curve_for_range(curve)?.add_range(t1, t2, tolerance, bounds)
     }
     /// `AddOptimal(occ::handle<Curve>, T1, T2, Tol, B)`;
@@ -147,6 +160,10 @@ impl Add2dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox2,
     ) -> Result<(), Failure> {
+        if let Some(line) = curve.downcast_ref::<Geom2dLine>() {
+            bounds.add_box(&Line2d::lin_box(&line.lin2d(), t1, t2, tolerance)?);
+            return Ok(());
+        }
         Curve2d::from_curve_for_range(curve)?.add_optimal_range(t1, t2, tolerance, bounds)
     }
 }
