@@ -65,12 +65,7 @@ impl ChFi3dChBuilder {
         self.ch_trim_contours(tc);
         let isurf = lock(&coin).surf();
         let key: martensite_tkbrep::topods::Shape = tc.vtx.clone().into();
-        if !self.base.my_evi_map.is_bound(&key) {
-            self.base.my_evi_map.bind(key.clone(), Vec::new());
-        }
-        if let Some(l) = self.base.my_evi_map.change_seek(&key) {
-            l.push(isurf);
-        }
+        self.base.my_evi_map.try_emplaced(key, Vec::new).push(isurf);
         let solid = lock(&tc.cd[pivot]).solid_index();
         lock(&corner).set_solid_index(solid);
         self.base.my_list_stripe.push(corner);

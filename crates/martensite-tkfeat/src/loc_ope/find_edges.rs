@@ -198,9 +198,10 @@ fn same_ellipses(cf: &EdgeCurve, ct: &EdgeCurve) -> Result<bool, Failure> {
 fn same_bsplines(cf: &EdgeCurve, ct: &EdgeCurve, edgt: &Edge) -> Result<bool, Failure> {
     let tol = precision::confusion();
     let null = || null_object("LocOpe_FindEdges::Set", "null B-spline curve");
-    let bf = cf.c.downcast::<GeomBSplineCurve>();
-    let bt = ct.c.downcast::<GeomBSplineCurve>();
-    let (bf, bt) = (bf.get().ok_or_else(null)?, bt.get().ok_or_else(null)?);
+    let (bf, bt) = (
+        cf.c.downcast_ref::<GeomBSplineCurve>().ok_or_else(null)?,
+        ct.c.downcast_ref::<GeomBSplineCurve>().ok_or_else(null)?,
+    );
     let nbpoles = bf.nb_poles();
     if nbpoles != bt.nb_poles() || bf.nb_knots() != bt.nb_knots() {
         return Ok(false);
@@ -235,9 +236,10 @@ fn same_bsplines(cf: &EdgeCurve, ct: &EdgeCurve, edgt: &Edge) -> Result<bool, Fa
 fn same_beziers(cf: &EdgeCurve, ct: &EdgeCurve) -> Result<bool, Failure> {
     let tol = precision::confusion();
     let null = || null_object("LocOpe_FindEdges::Set", "null Bezier curve");
-    let bf = cf.c.downcast::<GeomBezierCurve>();
-    let bt = ct.c.downcast::<GeomBezierCurve>();
-    let (bf, bt) = (bf.get().ok_or_else(null)?, bt.get().ok_or_else(null)?);
+    let (bf, bt) = (
+        cf.c.downcast_ref::<GeomBezierCurve>().ok_or_else(null)?,
+        ct.c.downcast_ref::<GeomBezierCurve>().ok_or_else(null)?,
+    );
     let nbpoles = bf.nb_poles();
     if nbpoles != bt.nb_poles() {
         return Ok(false);

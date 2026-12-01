@@ -98,13 +98,11 @@ impl Body<'_> {
         if ed.vertical() || (self.w.fe_double && !self.w.fe_out_line) {
             return Ok(false);
         }
+        let fe_min_max = *ed.min_max();
         if self.w.cache()?.no_intersection(le as usize, fe as usize) {
             return Ok(false);
         }
-        if box_rejected(
-            self.edge(fe)?.min_max(),
-            self.edge(self.w.le_min_max)?.min_max(),
-        ) {
+        if box_rejected(&fe_min_max, self.edge(self.w.le_min_max)?.min_max()) {
             return Ok(false);
         }
         if le == fe && self.edge(le)?.auto_intersection_done() {

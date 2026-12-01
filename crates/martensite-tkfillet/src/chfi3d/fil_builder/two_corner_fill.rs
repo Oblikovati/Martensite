@@ -110,12 +110,7 @@ impl ChFi3dFilBuilder {
     /// `myEVIMap.ChangeFind(Vtx).Append(isurf)`, the list bound first when needed.
     pub(super) fn append_evi(&mut self, vtx: &Vertex, isurf: i32) {
         let key: martensite_tkbrep::topods::Shape = vtx.clone().into();
-        if !self.base.my_evi_map.is_bound(&key) {
-            self.base.my_evi_map.bind(key.clone(), Vec::new());
-        }
-        if let Some(l) = self.base.my_evi_map.change_seek(&key) {
-            l.push(isurf);
-        }
+        self.base.my_evi_map.try_emplaced(key, Vec::new).push(isurf);
     }
 
     /// The direct construction: the torus joint of `ChFiKPartComputeData::ComputeCorner`.
