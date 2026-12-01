@@ -385,18 +385,39 @@ fn lehmer_cofactors_u128(mut x: u128, mut y: u128) -> (u64, u64, u64, u64, bool)
             u128::from(u1),
             u128::from(v1),
         );
-        let (q_min, q_max) = if even {
+        let (num_lo, den_hi, num_hi, den_lo) = if even {
             if y <= u1w || x < v0w {
                 break;
             }
-            ((x - v0w) / (y + v1w), (x + u0w) / (y - u1w))
+            (x - v0w, y + v1w, x + u0w, y - u1w)
         } else {
             if y <= v1w || x < u0w {
                 break;
             }
-            ((x - u0w) / (y + u1w), (x + v0w) / (y - v1w))
+            (x - u0w, y + u1w, x + v0w, y - v1w)
         };
-        if q_min != q_max {
+        // Fast-path small quotients (q = 1, 2, 3 cover ~68% of Euclidean steps without u128
+        // software division __udivti3), and verify q_max == q with one multiply instead of
+        // a second u128 division.
+        if num_lo < den_hi {
+            break;
+        }
+        let d2 = den_hi << 1;
+        let q_min = if num_lo < d2 {
+            1u128
+        } else if num_lo < d2 + den_hi {
+            2u128
+        } else if num_lo < (den_hi << 2) {
+            3u128
+        } else {
+            num_lo / den_hi
+        };
+        // Since num_lo <= num_hi and den_hi >= den_lo, q_min <= q_max = num_hi / den_lo.
+        // Thus q_min == q_max iff num_hi - q_min * den_lo < den_lo.
+        let Some(prod) = q_min.checked_mul(den_lo) else {
+            break;
+        };
+        if num_hi - prod >= den_lo {
             break;
         }
         let Ok(q) = u64::try_from(q_min) else {
