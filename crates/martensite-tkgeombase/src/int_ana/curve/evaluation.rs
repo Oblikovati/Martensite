@@ -142,9 +142,7 @@ impl Curve {
                 let height = generatrix * cos_a;
                 axis_point(&self.ax3, ring * cos_u, ring * sin_u, height)
             }
-            SurfaceType::Cylinder => {
-                axis_point(&self.ax3, self.rcyl * cos_u, self.rcyl * sin_u, v)
-            }
+            SurfaceType::Cylinder => axis_point(&self.ax3, self.rcyl * cos_u, self.rcyl * sin_u, v),
             SurfaceType::Sphere => {
                 let (sin_v, cos_v) = martensite_cmath::sincos(v);
                 let ring = self.rcyl * cos_v;

@@ -484,9 +484,12 @@ impl<'a> GlobOptFuncCQuadric<'a> {
                 }
             }
             Some(Quadric::Cone(cone)) => {
-                if let Some(proj) =
-                    cone.point_if_inside(cp, (loaded.uf, loaded.ul), (loaded.vf, loaded.vl), shift_u)
-                {
+                if let Some(proj) = cone.point_if_inside(
+                    cp,
+                    (loaded.uf, loaded.ul),
+                    (loaded.vf, loaded.vl),
+                    shift_u,
+                ) {
                     f = std_min(f, cp.square_distance(&proj));
                 }
             }

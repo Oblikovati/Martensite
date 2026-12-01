@@ -224,8 +224,10 @@ impl LeastSquare {
         let mp_cells = self.mypoints.cells();
         let mp_col0 = (1 - mp_col_lo) as usize;
         let na_usize = self.na as usize;
-        let first_mp_row = &mp_cells[((self.myfirstp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
-        let last_mp_row = &mp_cells[((self.mylastp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
+        let first_mp_row =
+            &mp_cells[((self.myfirstp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
+        let last_mp_row =
+            &mp_cells[((self.mylastp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
         let v1t_lo = self.vec1t.lower();
         let v1t_slice = self.vec1t.as_slice();
         let v1t_off = (1 - v1t_lo) as usize;
@@ -259,8 +261,16 @@ impl LeastSquare {
             let a_span = &a_row[(jinit - a_col_lo) as usize..(jinit - a_col_lo) as usize + j_len];
             for i in 0..self.na {
                 let col = i as usize;
-                let v1 = if first { ai2 * v1t_slice[v1t_off + col] } else { 0.0 };
-                let v2 = if last { -aid * v2t_slice[v2t_off + col] } else { 0.0 };
+                let v1 = if first {
+                    ai2 * v1t_slice[v1t_off + col]
+                } else {
+                    0.0
+                };
+                let v2 = if last {
+                    -aid * v2t_slice[v2t_off + col]
+                } else {
+                    0.0
+                };
                 let b: f64 = mp_row[col] - xx * first_mp_row[col] - yy * last_mp_row[col];
                 let u0 = i * nincx - self.resinit + 1 + jinit;
                 if j_len > 0 {

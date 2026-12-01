@@ -213,7 +213,10 @@ fn classify(
         let hyperbola = curve
             .downcast_ref::<GeomHyperbola>()
             .expect("dynamic_type matched GeomHyperbola");
-        (CurveType::Hyperbola, CurveData::Hyperbola(hyperbola.hypr()?))
+        (
+            CurveType::Hyperbola,
+            CurveData::Hyperbola(hyperbola.hypr()?),
+        )
     } else {
         (CurveType::OtherCurve, CurveData::None)
     };

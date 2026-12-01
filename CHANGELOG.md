@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Optimized hot paths across `martensite-tkernel`, `martensite-tkmath`, `martensite-tkg2d`, `martensite-tkg3d`, `martensite-tkbrep`, `martensite-tkgeombase`, `martensite-tkgeomalgo`, `martensite-tktopalgo`, `martensite-tkbool`, `martensite-tkbo`, `martensite-tkoffset`, `martensite-tkshhealing`, `martensite-tkxsbase`, `martensite-tkdestl`, `martensite-tkdestep`, and `martensite-tkdeiges` without changing observable behavior or corpus replay outputs: `OnceLock`-cached `BaseAllocator::common`/`global_heap`, hybrid binary/Lehmer `BigInt` GCD and in-place Bernstein/Taylor-shift arithmetic in `predicates::roots`, read-lock fast paths and single-`dynamic_type()` dispatch in geometry adaptors, fused slice-based least-squares assembly in `app_par_curves` and `app_cont`, single-lock `BRepTool` and `ReShape` lookups, `DataMap::seek()` replacing discarded `Failure` allocations, direct `MakeShapeOnMesh` in `StlApiReader`, zero-allocation `IgesDataIgesWriter::print` and ASCII BRep `IoStream::insert_bytes`, and shared `Arc<[u8]>` STEP/IGES file parameters. Benchmark measurements are recorded in `docs/features/api-benchmark-sweep/benchmarks.md`.
+
 ### Fixed
 
 - Fixed `BezierPairGeometricReport` (`PlanarProofVersion::GeometricCompositeV6`) in `martensite-tkmath` rejecting curves with non-unit positive weights, which forced every circular arc, circle, and rational curve pair in `build_planar_regions_with_proof_and_cancel` onto the algebraic fallback solver; all four exact geometric leaves (box exclusion, hull exclusion, endpoint sector, and monotone self-injectivity) now admit strictly positive finite weights (#655).

@@ -85,8 +85,12 @@ pub(super) fn enclose_span(
     let level = i64::from(span.level) + 1;
     let factor_exp = level * degrees - level - 1;
     Ok(ContributionBounds {
-        lower: series_integral.add(&low.scale_pow2(1)).scale_pow2(factor_exp),
-        upper: series_integral.add(&high.scale_pow2(1)).scale_pow2(factor_exp),
+        lower: series_integral
+            .add(&low.scale_pow2(1))
+            .scale_pow2(factor_exp),
+        upper: series_integral
+            .add(&high.scale_pow2(1))
+            .scale_pow2(factor_exp),
     })
 }
 

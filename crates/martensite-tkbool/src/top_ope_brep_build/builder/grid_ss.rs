@@ -368,8 +368,7 @@ impl TopOpeBRepBuildBuilder {
         }
         let mut neworif = neworif0;
         for new_f in self.splits(for_, tb1).clone().iter() {
-            let anc =
-                GLOBAL_SPLIT_ANC.with_borrow(|m| m.as_ref().map(|m| m.seek(new_f).copied()));
+            let anc = GLOBAL_SPLIT_ANC.with_borrow(|m| m.as_ref().map(|m| m.seek(new_f).copied()));
             if let Some(Some(ianc)) = anc {
                 neworif = self.ancestor_orientation(ianc, neworif)?;
             }

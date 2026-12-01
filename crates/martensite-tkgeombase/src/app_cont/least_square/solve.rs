@@ -88,13 +88,13 @@ impl LeastSquare {
         let poles_stride = self.my_poles.col_size();
         let poles_cells = self.my_poles.cells_mut();
         for i in rows.bdeb..=rows.bfin {
-            let p_row = &mut poles_cells[((i - poles_row_lo) as usize) * poles_stride + poles_col0..]
-                [..nbcol];
+            let p_row = &mut poles_cells
+                [((i - poles_row_lo) as usize) * poles_stride + poles_col0..][..nbcol];
             let ib_row = &ib_cells[((i - ib_row_lo) as usize) * ib_stride..];
             for j in rows.bdeb..=rows.bfin {
                 let ibij = ib_row[(j - ib_col_lo) as usize];
-                let r_row = &rhs_cells[((j - rhs_row_lo) as usize) * rhs_stride + rhs_col0..]
-                    [..nbcol];
+                let r_row =
+                    &rhs_cells[((j - rhs_row_lo) as usize) * rhs_stride + rhs_col0..][..nbcol];
                 for k in 0..nbcol {
                     p_row[k] += ibij * r_row[k];
                 }

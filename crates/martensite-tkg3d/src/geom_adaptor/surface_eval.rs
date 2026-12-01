@@ -56,9 +56,9 @@ pub(super) fn try_evaluate<O: SurfaceEvalOrder>(
             data.curve()
                 .and_then(|c| O::revolution(su, sv, c, data.axis)),
         ),
-        SurfaceData::Offset(data) => Some(
-            O::offset(su, sv, data).and_then(|res| res.ok_or_else(O::failure)),
-        ),
+        SurfaceData::Offset(data) => {
+            Some(O::offset(su, sv, data).and_then(|res| res.ok_or_else(O::failure)))
+        }
         _ => Some(state.surface().and_then(|s| O::surface(s, su, sv))),
     }
 }
@@ -81,7 +81,9 @@ pub(super) fn try_cached_bspline<O: CachedOrder>(
     data: &BSplineData,
     (u, v): (f64, f64),
 ) -> Option<Result<O::Output, Failure>> {
-    data.cache.with(|cache| O::try_cached(cache, u, v)).flatten()
+    data.cache
+        .with(|cache| O::try_cached(cache, u, v))
+        .flatten()
 }
 
 /// Read-only B-spline D1/D2 evaluation: boundary span or warm span cache.

@@ -143,7 +143,9 @@ impl IgesDataIgesWriter {
             for i in 1..=nb {
                 buf.clear();
                 write!(buf, "{section}{i:07}")?;
-                let line = usize::try_from(i).ok().and_then(|idx| items.value(idx).ok());
+                let line = usize::try_from(i)
+                    .ok()
+                    .and_then(|idx| items.value(idx).ok());
                 write_section_line(s, fnes, line, MAXCARS_G, buf)?;
             }
             Ok(nb)
@@ -220,7 +222,9 @@ impl IgesDataIgesWriter {
                 for j in start..next {
                     buf.clear();
                     write!(buf, " {:07}P{j:07}", 2 * i - 1)?;
-                    let line = usize::try_from(j).ok().and_then(|idx| items.value(idx).ok());
+                    let line = usize::try_from(j)
+                        .ok()
+                        .and_then(|idx| items.value(idx).ok());
                     write_section_line(s, fnes, line, MAXCARS_P, buf)?;
                 }
             }

@@ -189,10 +189,16 @@ fn classify(
         (CurveType::OffsetCurve, offset_data(curve, first, last)?)
     } else if std::ptr::eq(dt, Geom2dHyperbola::static_type()) {
         let hyperbola = borrow_curve::<Geom2dHyperbola>(curve)?;
-        (CurveType::Hyperbola, CurveData::Hyperbola(hyperbola.hypr2d()?))
+        (
+            CurveType::Hyperbola,
+            CurveData::Hyperbola(hyperbola.hypr2d()?),
+        )
     } else if std::ptr::eq(dt, Geom2dParabola::static_type()) {
         let parabola = borrow_curve::<Geom2dParabola>(curve)?;
-        (CurveType::Parabola, CurveData::Parabola(parabola.parab2d()?))
+        (
+            CurveType::Parabola,
+            CurveData::Parabola(parabola.parab2d()?),
+        )
     } else {
         (CurveType::OtherCurve, CurveData::None)
     };

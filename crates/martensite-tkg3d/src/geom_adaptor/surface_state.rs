@@ -216,7 +216,10 @@ fn classify(state: &mut SurfaceState, surface: &Handle<dyn GeomSurface>) -> Resu
         let cyl = surface
             .downcast_ref::<GeomCylindricalSurface>()
             .expect("dynamic_type matched GeomCylindricalSurface");
-        (SurfaceType::Cylinder, SurfaceData::Cylinder(cyl.cylinder()?))
+        (
+            SurfaceType::Cylinder,
+            SurfaceData::Cylinder(cyl.cylinder()?),
+        )
     } else if std::ptr::eq(dt, GeomBSplineSurface::static_type()) {
         (SurfaceType::BSplineSurface, bspline_data(surface))
     } else if std::ptr::eq(dt, GeomConicalSurface::static_type()) {
