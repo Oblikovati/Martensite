@@ -51,7 +51,7 @@ pub use stream::borrowed_failure::{
     StreamRejoinCause, StreamRejoinFailure,
 };
 pub use stream::borrowed_input::with_borrowed_input_stream;
-pub use stream::{IoStream, StreamDevice, format_general, state};
+pub use stream::{IoStream, StreamDevice, format_general, state, write_general};
 pub use type_data::TypeData;
 
 use crate::tcollection::AsciiString;

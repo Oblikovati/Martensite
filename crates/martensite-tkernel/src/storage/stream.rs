@@ -15,7 +15,7 @@ mod number_text;
 mod pending_read;
 mod pending_sync;
 mod shared_device;
-pub use number_text::format_general;
+pub use number_text::{format_general, write_general};
 
 /// Byte device behind a stream: a file, an in-memory buffer or a named test fake.
 pub trait StreamDevice: Read + Write + Seek {}

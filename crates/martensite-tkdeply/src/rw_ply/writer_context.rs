@@ -2,11 +2,10 @@
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::{IndexedDataMap, Vec2, Vec3, Vec4};
 use martensite_tkernel::standard::Failure;
+use martensite_tkernel::storage::write_general;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkmath::gp::Point3;
-use martensite_tkrwmesh::rw_mesh::{
-    double_precision_text, single_precision_text, split_text_lines,
-};
+use martensite_tkrwmesh::rw_mesh::split_text_lines;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -226,26 +225,37 @@ impl RwPlyPlyWriterContext {
         let Some(output) = self.output.as_mut() else {
             return Ok(false);
         };
-        let [px, py, pz] =
-            [point.x(), point.y(), point.z()].map(|value| match self.is_double_prec {
-                true => double_precision_text(value),
-                false => single_precision_text(value as f32),
-            });
-        let mut ok = write!(output, "{px} {py} {pz}").is_ok();
-        if ok && self.has_normals {
-            let [x, y, z] = [normal.x, normal.y, normal.z].map(single_precision_text);
-            ok = write!(output, " {x} {y} {z}").is_ok();
-        }
-        if ok && self.has_tex_coords {
-            let [u, v] = [uv.x, uv.y].map(single_precision_text);
-            ok = write!(output, " {u} {v}").is_ok();
-        }
-        if ok && self.has_colors {
-            ok = write!(output, " {} {} {}", color.x, color.y, color.z).is_ok();
-        }
-        if ok {
-            ok = output.write_all(b"\n").is_ok();
-        }
+        let write_pos = |out: &mut dyn Write, value: f64| -> std::io::Result<()> {
+            if self.is_double_prec {
+                write_general(out, value, 17)
+            } else {
+                write_general(out, f64::from(value as f32), 9)
+            }
+        };
+        let ok = (|| -> std::io::Result<()> {
+            write_pos(&mut **output, point.x())?;
+            output.write_all(b" ")?;
+            write_pos(&mut **output, point.y())?;
+            output.write_all(b" ")?;
+            write_pos(&mut **output, point.z())?;
+            if self.has_normals {
+                for c in [normal.x, normal.y, normal.z] {
+                    output.write_all(b" ")?;
+                    write_general(&mut **output, f64::from(c), 9)?;
+                }
+            }
+            if self.has_tex_coords {
+                output.write_all(b" ")?;
+                write_general(&mut **output, f64::from(uv.x), 9)?;
+                output.write_all(b" ")?;
+                write_general(&mut **output, f64::from(uv.y), 9)?;
+            }
+            if self.has_colors {
+                write!(output, " {} {} {}", color.x, color.y, color.z)?;
+            }
+            output.write_all(b"\n")
+        })()
+        .is_ok();
         if !ok {
             self.is_good = false;
         }
