@@ -119,6 +119,24 @@ impl BRepCurveOnClosedSurface {
         (fields.uv21, fields.uv22)
     }
 
+    #[inline]
+    pub(crate) fn pcurve_if_on(
+        &self,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+        reversed: bool,
+    ) -> Option<(Handle<dyn Geom2dCurve>, f64, f64)> {
+        if !reversed {
+            return self.first_curve.pcurve_if_on(surface, location);
+        }
+        if !self.first_curve.is_on(surface, location) {
+            return None;
+        }
+        let pcurve = self.fields.read().pcurve2.clone();
+        let (first, last) = self.first_curve.gcurve.range();
+        Some((pcurve, first, last))
+    }
+
     /// The second p-curve's UV points at the finite range ends.
     fn update_uv_points2(&self) -> Result<(), Failure> {
         let first = self.first();

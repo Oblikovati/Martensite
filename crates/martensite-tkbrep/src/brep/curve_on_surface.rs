@@ -211,6 +211,26 @@ impl CurveOnSurfaceState {
             && self.gcurve.representation().is_location_equal(location)
     }
 
+    #[inline]
+    pub(crate) fn pcurve_if_on(
+        &self,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+    ) -> Option<(Handle<dyn Geom2dCurve>, f64, f64)> {
+        let pcurve = {
+            let fields = self.fields.read();
+            if *surface != fields.surface {
+                return None;
+            }
+            if !self.gcurve.representation().is_location_equal(location) {
+                return None;
+            }
+            fields.pcurve.clone()
+        };
+        let (first, last) = self.gcurve.range();
+        Some((pcurve, first, last))
+    }
+
     pub(super) fn surface(&self) -> Handle<dyn GeomSurface> {
         self.fields.read().surface.clone()
     }

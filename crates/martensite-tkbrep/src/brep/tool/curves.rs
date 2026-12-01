@@ -2,7 +2,9 @@
 use super::{BRepTool, EdgeCurve3D, EdgeCurveOnSurface, EdgePCurve};
 use crate::brep::access::edge_tshape;
 use crate::brep::builder::update_curves::as_gcurve;
-use crate::brep::{BRepCurve3D, BRepCurveRepresentation, BRepGCurve};
+use crate::brep::{
+    BRepCurve3D, BRepCurveOnClosedSurface, BRepCurveOnSurface, BRepCurveRepresentation, BRepGCurve,
+};
 use crate::topods::{EdgeView, FaceView};
 use martensite_tkernel::standard::{Failure, Handle, project_concrete, project_interface};
 use martensite_tkg3d::geom::{GeomCurve, GeomSurface};
@@ -159,6 +161,34 @@ impl BRepTool {
                     let Some(r) = rep.get() else {
                         continue;
                     };
+                    if !r.is_curve_on_surface() {
+                        continue;
+                    }
+                    if let Some(cos) = project_concrete::<BRepCurveOnSurface>(r) {
+                        if let Some((pcurve, first, last)) = cos.state.pcurve_if_on(surface, relative)
+                        {
+                            return Ok(Some(EdgePCurve {
+                                pcurve,
+                                first,
+                                last,
+                                is_stored: true,
+                            }));
+                        }
+                        continue;
+                    }
+                    if let Some(closed) = project_concrete::<BRepCurveOnClosedSurface>(r) {
+                        if let Some((pcurve, first, last)) =
+                            closed.pcurve_if_on(surface, relative, reversed)
+                        {
+                            return Ok(Some(EdgePCurve {
+                                pcurve,
+                                first,
+                                last,
+                                is_stored: true,
+                            }));
+                        }
+                        continue;
+                    }
                     if r.is_curve_on_surface_at(surface, relative) {
                         return Ok(Some(stored_pcurve_ref(r, reversed)?));
                     }
