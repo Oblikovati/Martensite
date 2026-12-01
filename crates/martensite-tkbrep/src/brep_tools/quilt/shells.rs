@@ -27,7 +27,7 @@ struct ShellBuild {
 }
 
 fn find(map: &ShapeToShape, key: &Shape) -> Result<Shape, Failure> {
-    map.find(key).cloned().map_err(|_| {
+    map.seek(key).cloned().ok_or_else(|| {
         Failure::with_type(
             "Standard_NoSuchObject",
             "BRepTools_Quilt::Shells: unbound shape",
@@ -115,7 +115,7 @@ impl ShellBuild {
     /// a null shell when there is none.
     fn shell_of_first_free_edge(&mut self, face: &Shape) -> Result<Shell, Failure> {
         for edge in Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)? {
-            if let Ok(bound) = self.free_edges.find(&edge) {
+            if let Some(bound) = self.free_edges.seek(&edge) {
                 let shell = topods::shell(bound)?;
                 let orientation = if shell.orientation() == edge.orientation() {
                     top_abs::reverse(face.orientation())
@@ -174,7 +174,7 @@ impl ShellBuild {
         }
         // gka BUG 6491: the free edges of the old shell move to the new one.
         for edge in Explorer::new(shell, ShapeEnum::Edge, ShapeEnum::Shape)? {
-            let Ok(bound) = self.free_edges.find(&edge).cloned() else {
+            let Some(bound) = self.free_edges.seek(&edge).cloned() else {
                 continue;
             };
             if bound.is_same(old_shell) {

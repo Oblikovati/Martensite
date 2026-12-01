@@ -150,6 +150,15 @@ impl LeastSquare {
 
     // mypoints: the coordinates of every multipoint FirstPoint..=LastPoint.
     fn read_points(&mut self, ssp: &impl LineTool) -> Result<(), Failure> {
+        if ssp.read_points_into(
+            self.myfirstp,
+            self.mylastp,
+            self.nb_p,
+            self.nb_p2d,
+            &mut self.mypoints,
+        )? {
+            return Ok(());
+        }
         let (mut points, mut points2d) = (
             scratch::<Point3>(self.nb_p)?,
             scratch::<Point2>(self.nb_p2d)?,

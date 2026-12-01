@@ -41,11 +41,20 @@ impl BRepTool {
     /// is not the identity; `BRepTool::surface(&face)?`.
     pub fn surface(face: &FaceView<'_>) -> Result<Handle<dyn GeomSurface>, Failure> {
         let tface = face_tshape(face, "BRep_Tool::Surface")?;
-        let surface = tface.surface();
+        let (surface, tface_loc) = tface.surface_and_location();
         let Some(stored) = surface.get() else {
             return Ok(surface);
         };
-        let location = (face.location() * &tface.location())?;
+        if face.location().is_identity() && tface_loc.is_identity() {
+            return Ok(surface);
+        }
+        let location = if face.location().is_identity() {
+            tface_loc
+        } else if tface_loc.is_identity() {
+            face.location().clone()
+        } else {
+            (face.location() * &tface_loc)?
+        };
         if location.is_identity() {
             return Ok(surface);
         }

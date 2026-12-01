@@ -110,13 +110,13 @@ pub trait StepDataProtocolOps: InterfaceProtocol {
     fn descr_of_case(&self, num: i32) -> Handle<dyn StepDataEDescr> {
         let state = self.protocol_tables().state.read();
         let key = AsciiString::new(&num.to_string());
-        state.thedscnam.find(&key).cloned().unwrap_or_default()
+        state.thedscnam.seek(&key).cloned().unwrap_or_default()
     }
     /// `descr(name, anylevel = true)`.
     fn descr(&self, name: &str, anylevel: bool) -> Handle<dyn StepDataEDescr> {
         {
             let state = self.protocol_tables().state.read();
-            if let Ok(found) = state.thedscnam.find(&AsciiString::new(name)) {
+            if let Some(found) = state.thedscnam.seek(&AsciiString::new(name)) {
                 return found.clone();
             }
         }
@@ -170,7 +170,7 @@ pub trait StepDataProtocolOps: InterfaceProtocol {
     fn p_descr(&self, name: &str, anylevel: bool) -> Handle<StepDataPDescr> {
         {
             let state = self.protocol_tables().state.read();
-            if let Ok(found) = state.thepdescr.find(&AsciiString::new(name)) {
+            if let Some(found) = state.thepdescr.seek(&AsciiString::new(name)) {
                 return found.clone();
             }
         }
@@ -199,7 +199,7 @@ pub trait StepDataProtocolOps: InterfaceProtocol {
     fn basic_descr(&self, name: &str, anylevel: bool) -> Handle<dyn StepDataEDescr> {
         {
             let state = self.protocol_tables().state.read();
-            if let Ok(found) = state.thedscbas.find(&AsciiString::new(name)) {
+            if let Some(found) = state.thedscbas.seek(&AsciiString::new(name)) {
                 return found.cast();
             }
         }

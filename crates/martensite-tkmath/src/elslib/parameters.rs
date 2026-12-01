@@ -33,9 +33,9 @@ pub fn cone_parameters(position: Axis3, radius: f64, semi_angle: f64, point: Poi
         martensite_cmath::atan2(y, x)
     };
     let u = normalize_angle(u);
-    let v = martensite_cmath::sin(semi_angle)
-        * (x * martensite_cmath::cos(u) + y * martensite_cmath::sin(u) - radius)
-        + martensite_cmath::cos(semi_angle) * z;
+    let (sin_a, cos_a) = martensite_cmath::sincos(semi_angle);
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let v = sin_a * (x * cos_u + y * sin_u - radius) + cos_a * z;
     (u, v)
 }
 /// Normalized longitude and latitude in `[-PI/2, PI/2]`; on the axis the latitude is ±PI/2 and
@@ -70,7 +70,7 @@ pub fn torus_parameters(position: Axis3, major: f64, minor: f64, point: Point3) 
     (u, tube_angle(x, y, z, u, major))
 }
 fn nearer_opposite_section(x: f64, y: f64, z: f64, u: f64, major: f64, minor: f64) -> bool {
-    let (cos_u, sin_u) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
     let squared_z = z * z;
     let squared_minor = minor * minor;
     let (radial_x, radial_y) = (major * cos_u, major * sin_u);
@@ -81,7 +81,7 @@ fn nearer_opposite_section(x: f64, y: f64, z: f64, u: f64, major: f64, minor: f6
     far.abs() < near.abs()
 }
 fn tube_angle(x: f64, y: f64, z: f64, u: f64, major: f64) -> f64 {
-    let (cos_u, sin_u) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
     // Surface parameter evaluation uses unchecked normalization to preserve its zero-norm policy.
     let radial = Direction3::normalize_unchecked([cos_u, sin_u, 0.0]);
     let offset = [x - major * cos_u, y - major * sin_u, z];

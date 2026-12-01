@@ -138,9 +138,9 @@ impl HBuilderState {
             2 => &self.my_ds_edges_ds_faces2,
             _ => return Ok(self.my_empty_integer_list.clone()),
         };
-        Ok(m.find(&index_edg)
+        Ok(m.seek(&index_edg)
             .cloned()
-            .unwrap_or_else(|_| self.my_empty_integer_list.clone()))
+            .unwrap_or_else(|| self.my_empty_integer_list.clone()))
     }
 
     /// `GetDSEdgeFromSectEdge(E, rank)`.
@@ -151,7 +151,7 @@ impl HBuilderState {
             2 => &self.my_sect_edge_ds_edges2,
             _ => return Ok(0),
         };
-        Ok(m.find(e).copied().unwrap_or(0))
+        Ok(m.seek(e).copied().unwrap_or(0))
     }
 
     /// `GetDSFaceFromDSCurve(indexCur, rank)`.
@@ -176,7 +176,7 @@ impl HBuilderState {
     /// `GetDSCurveFromSectEdge(SectEdge)`.
     fn ds_curve_of_sect_edge(&mut self, e: &Shape) -> Result<i32, Failure> {
         self.make_curve_ancestor_map()?;
-        Ok(self.my_sect_edge_ds_curve.find(e).copied().unwrap_or(0))
+        Ok(self.my_sect_edge_ds_curve.seek(e).copied().unwrap_or(0))
     }
 
     /// The DS shape of an index.

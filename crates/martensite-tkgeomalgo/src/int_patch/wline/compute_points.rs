@@ -63,7 +63,28 @@ fn remove_point_and_shift(pass: &mut VertexPass<'_>, i: i32) -> Result<(), Failu
 /// while it keeps more than `min_points` points.
 fn remove_confused(pass: &mut VertexPass<'_>, min_points: i32) -> Result<(), Failure> {
     let dmini: f64 = precision::square_confusion();
-    let mut i: i32 = 2;
+    if pass.nbponline <= min_points || pass.nbponline < 2 {
+        return Ok(());
+    }
+    // Single-lock fast path: check for the first confused pair before taking per-point locks.
+    let first_confused: Option<Option<i32>> = pass.curv.with_contiguous_points(|points| {
+        let limit = (pass.nbponline as usize).min(points.len());
+        for idx in 1..limit {
+            if points[idx - 1]
+                .value()
+                .square_distance(&points[idx].value())
+                < dmini
+            {
+                return Some((idx + 1) as i32);
+            }
+        }
+        None
+    });
+    let mut i: i32 = match first_confused {
+        Some(None) => return Ok(()),
+        Some(Some(pos)) => pos,
+        None => 2,
+    };
     while i <= pass.nbponline && pass.nbponline > min_points {
         let (p1, p2) = (pass.curv.value(i - 1)?, pass.curv.value(i)?);
         if p1.value().square_distance(&p2.value()) < dmini {

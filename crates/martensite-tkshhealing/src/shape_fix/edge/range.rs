@@ -27,11 +27,16 @@ pub(super) fn temporary_same_range(edge: &Edge, tolerance: f64) -> Result<(), Fa
         first_output: Handle::default(),
         second_output: Handle::default(),
     };
-    for representation in edge_tshape(edge, "ShapeFix_Edge::TempSameRange")?.curves() {
-        if let Some(geometric) = as_gcurve(&representation).get() {
-            repair.repair_representation(geometric)?;
-        }
-    }
+    edge_tshape(edge, "ShapeFix_Edge::TempSameRange")?.with_curves(
+        |curves| -> Result<(), Failure> {
+            for representation in curves {
+                if let Some(geometric) = as_gcurve(representation).get() {
+                    repair.repair_representation(geometric)?;
+                }
+            }
+            Ok(())
+        },
+    )?;
     let (first, last) = repair.current.unwrap_or((curve.first, curve.last));
     BRepBuilder::default().range(edge, first, last, false)?;
     BRepBuilder::default().same_range(edge, true)

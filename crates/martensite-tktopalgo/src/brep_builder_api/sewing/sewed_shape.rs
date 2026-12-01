@@ -168,9 +168,9 @@ impl BRepBuilderAPISewing {
         let mut edge_sections = IndexedDataMapOfShapeListOfShape::default();
         for i in 1..=self.my_bound_faces.extent() {
             let bound = self.my_bound_faces.find_key(i)?;
-            let lsect: Vec<Shape> = match self.my_bound_sections.find(bound) {
-                Ok(sections) => sections.iter().cloned().collect(),
-                Err(_) => Vec::new(),
+            let lsect: Vec<Shape> = match self.my_bound_sections.seek(bound) {
+                Some(sections) => sections.iter().cloned().collect(),
+                None => Vec::new(),
             };
             for edge in Explorer::new(
                 &reshape.apply(bound, ShapeEnum::Shape)?,
@@ -232,7 +232,7 @@ impl BRepBuilderAPISewing {
         let reshape = live_reshape(&reshape_handle)?;
         for i in 1..=self.my_bound_faces.extent() {
             let bound = self.my_bound_faces.find_key(i)?.clone();
-            let Ok(sections) = self.my_bound_sections.find(&bound) else {
+            let Some(sections) = self.my_bound_sections.seek(&bound) else {
                 continue;
             };
             let sections: Vec<Shape> = sections.iter().cloned().collect();

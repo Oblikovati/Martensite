@@ -334,7 +334,7 @@ impl TopOpeBRepBuildBuilder {
                     let lst = self.change_split(&e, state).clone();
                     let new: List<Shape> = lst
                         .iter()
-                        .map(|f| mlf.find(f).cloned().unwrap_or_else(|_| f.clone()))
+                        .map(|f| mlf.seek(f).cloned().unwrap_or_else(|| f.clone()))
                         .collect();
                     *self.change_split(&e, state) = new;
                 }

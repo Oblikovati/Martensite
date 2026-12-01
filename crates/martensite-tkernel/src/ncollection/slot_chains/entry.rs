@@ -66,6 +66,19 @@ impl<K, V> SlotPayload<K, V> {
         self.keys.swap(first, second);
         self.values.swap(first, second);
     }
+    /// Clears both vectors in place, keeping capacity.
+    #[inline]
+    pub(in crate::ncollection) fn clear(&mut self) {
+        self.keys.clear();
+        self.values.clear();
+    }
+    /// Drops every pair in slot order (`0..len`), key then value, without extra allocations.
+    pub(in crate::ncollection) fn drop_in_slot_order(self) {
+        for (key, value) in self.keys.into_iter().zip(self.values) {
+            drop(key);
+            drop(value);
+        }
+    }
     /// Drops every pair in `order` (bucket/chain destruction order), key then value as
     /// the node members. The map that owned them is already empty, so a destructor panic
     /// cannot expose a removed entry.

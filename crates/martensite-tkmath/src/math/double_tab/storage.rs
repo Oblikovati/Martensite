@@ -14,6 +14,7 @@ impl TableStorage<'_> {
             Self::Owned(vec![0.0; length])
         }
     }
+    #[inline]
     pub(super) fn slice(&self) -> &[f64] {
         match self {
             Self::Inline(values) => values,
@@ -21,6 +22,7 @@ impl TableStorage<'_> {
             Self::Borrowed(values) => values,
         }
     }
+    #[inline]
     pub(super) fn slice_mut(&mut self) -> &mut [f64] {
         match self {
             Self::Inline(values) => values,
@@ -53,24 +55,37 @@ impl TableShape {
     pub(super) fn dimensions(self) -> (usize, usize) {
         (self.size[0], self.size[1])
     }
+    #[inline]
     pub(super) fn upper(self, axis: usize) -> i32 {
         (i64::from(self.lower[axis]) + self.size[axis] as i64 - 1) as i32
     }
+    #[inline]
     pub(super) fn indices(self, row: i32, col: i32) -> Result<[usize; 2], ArrayError> {
         Ok([
             bounded(row, self.lower[0], self.upper(0))?,
             bounded(col, self.lower[1], self.upper(1))?,
         ])
     }
+    #[inline]
+    pub(super) fn linear_index(self, row: i32, col: i32) -> Result<usize, ArrayError> {
+        let [r, c] = self.indices(row, col)?;
+        Ok(r * self.size[1] + c)
+    }
+    #[inline]
     pub(super) fn offset(self, row: usize, col: usize) -> Result<usize, ArrayError> {
-        for (index, length) in [(row, self.size[0]), (col, self.size[1])] {
-            if index >= length {
-                return Err(ArrayError::Index {
-                    index: index as i64,
-                    lower: 0,
-                    upper: length as i64 - 1,
-                });
-            }
+        if row >= self.size[0] {
+            return Err(ArrayError::Index {
+                index: row as i64,
+                lower: 0,
+                upper: self.size[0] as i64 - 1,
+            });
+        }
+        if col >= self.size[1] {
+            return Err(ArrayError::Index {
+                index: col as i64,
+                lower: 0,
+                upper: self.size[1] as i64 - 1,
+            });
         }
         Ok(row * self.size[1] + col)
     }

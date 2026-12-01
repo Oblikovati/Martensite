@@ -13,8 +13,8 @@ use super::super::super::{
     certificate_arithmetic::{ExactRatio, convolution::raw_coefficient_product},
 };
 use super::integer_polynomial::{
-    approximate, decompose, scaled_bernstein, shifted_difference, shifted_scaled,
-    unit_from_symmetric,
+    approximate, decompose, scaled_bernstein_in_place, shifted_difference, shifted_left_difference,
+    shifted_scaled_pow2, unit_from_symmetric_in_place,
 };
 use super::{RATIONAL_TAYLOR_ORDER, RationalIntegralFailure};
 use num_bigint::{BigInt, Sign};
@@ -69,24 +69,28 @@ pub(super) fn enclose_span(
     span: &DyadicSpan,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<ContributionBounds, RationalIntegralFailure> {
-    let scale = BigInt::from(1) << (span.level as usize + 1);
+    let shift = span.level as usize + 1;
     let offset = &span.index * 2 + 1;
-    let p = shifted_scaled(numerator, &offset, &scale, cancelled)?;
-    let q = shifted_scaled(denominator, &offset, &scale, cancelled)?;
+    let p = shifted_scaled_pow2(numerator, &offset, shift, cancelled)?;
+    let q = shifted_scaled_pow2(denominator, &offset, shift, cancelled)?;
     if q.first()
         .is_none_or(|constant| constant.sign() != Sign::Plus)
     {
         return Err(denominator_sign(span));
     }
     let model = TaylorModel::new(&p, &q, cancelled)?;
-    let [low, high] = model.remainder_bounds(&q, span, cancelled)?;
+    let series_integral = model.series_integral.clone();
+    let [low, high] = model.remainder_bounds(q, span, cancelled)?;
     let degrees = denominator.len() as i64 - numerator.len() as i64;
     let level = i64::from(span.level) + 1;
-    let factor = power_of_two(level * degrees - level - 1);
-    let two = ExactRatio::from_finite(2.);
+    let factor_exp = level * degrees - level - 1;
     Ok(ContributionBounds {
-        lower: factor.multiply(&model.series_integral.add(&two.multiply(&low))),
-        upper: factor.multiply(&model.series_integral.add(&two.multiply(&high))),
+        lower: series_integral
+            .add(&low.scale_pow2(1))
+            .scale_pow2(factor_exp),
+        upper: series_integral
+            .add(&high.scale_pow2(1))
+            .scale_pow2(factor_exp),
     })
 }
 
@@ -107,33 +111,37 @@ impl TaylorModel {
         let (remainder, remainder_exponent) = if exponent >= 0 {
             (shifted_difference(p, &product, exponent as usize), 0)
         } else {
-            let lifted: Vec<BigInt> = p.iter().map(|c| c << exponent.unsigned_abs()).collect();
-            (shifted_difference(&lifted, &product, 0), exponent)
+            (
+                shifted_left_difference(p, &product, exponent.unsigned_abs() as usize),
+                exponent,
+            )
         };
         Ok(Self {
             remainder,
             remainder_exponent,
-            series_integral: symmetric_integral(&series).multiply(&power_of_two(exponent)),
+            series_integral: symmetric_integral(&series).scale_pow2(exponent),
         })
     }
     /// `[min, max]` of `R(2u-1) / q(2u-1)` Bernstein ratios at a common degree, exactly.
     fn remainder_bounds(
-        &self,
-        q: &[BigInt],
+        self,
+        q: Vec<BigInt>,
         span: &DyadicSpan,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<[ExactRatio; 2], RationalIntegralFailure> {
-        let top = unit_from_symmetric(&self.remainder, cancelled)?;
-        let bottom = unit_from_symmetric(q, cancelled)?;
-        let degree = top.len().max(bottom.len()).saturating_sub(1);
-        let top = scaled_bernstein(&top, degree, cancelled)?;
-        let bottom = scaled_bernstein(&bottom, degree, cancelled)?;
+        let degree = self.remainder.len().max(q.len()).saturating_sub(1);
+        let bottom = unit_from_symmetric_in_place(q, cancelled)?;
+        let bottom = scaled_bernstein_in_place(bottom, degree, cancelled)?;
         if bottom.iter().any(|value| value.sign() != Sign::Plus) {
             return Err(denominator_sign(span));
         }
-        let scale = power_of_two(self.remainder_exponent);
-        let [low, high] = extreme_ratios(&top, &bottom);
-        Ok([low.multiply(&scale), high.multiply(&scale)])
+        let top = unit_from_symmetric_in_place(self.remainder, cancelled)?;
+        let top = scaled_bernstein_in_place(top, degree, cancelled)?;
+        let [low, high] = extreme_ratios(top, bottom);
+        Ok([
+            low.scale_pow2(self.remainder_exponent),
+            high.scale_pow2(self.remainder_exponent),
+        ])
     }
 }
 /// Truncated binary64 series of `p/q`, returned as exact integers times `2^exponent`.
@@ -173,20 +181,89 @@ fn float_series(p: &[f64], q: &[f64]) -> Vec<f64> {
     series
 }
 /// Exact `integral_{-1}^{1} sum_k s_k v^k dv`; odd powers cancel.
+/// Accumulates over a single common denominator to avoid per-term BigInt GCDs.
 fn symmetric_integral(series: &[BigInt]) -> ExactRatio {
+    if series.len() <= 9 {
+        const LCM_9: u64 = 315; // lcm(1, 3, 5, 7, 9)
+        let mut num = BigInt::from(0);
+        for (power, coefficient) in series.iter().enumerate().step_by(2) {
+            let factor = 2 * (LCM_9 / (power as u64 + 1));
+            num += coefficient * factor;
+        }
+        return ExactRatio::new(num, BigInt::from(LCM_9));
+    }
     let even = series.iter().enumerate().step_by(2);
     even.fold(ExactRatio::from_finite(0.), |sum, (power, coefficient)| {
         sum.add(&ExactRatio::new(coefficient * 2, BigInt::from(power + 1)))
     })
 }
-/// Minimum and maximum of `top_i / bottom_i` for positive `bottom_i`, by cross-multiplication.
-fn extreme_ratios(top: &[BigInt], bottom: &[BigInt]) -> [ExactRatio; 2] {
-    let compare = |a: &usize, b: &usize| (&top[*a] * &bottom[*b]).cmp(&(&top[*b] * &bottom[*a]));
-    let indices = 0..top.len();
-    let low = indices.clone().min_by(compare).unwrap_or(0);
-    let high = indices.max_by(compare).unwrap_or(0);
-    let ratio = |index: usize| ExactRatio::new(top[index].clone(), bottom[index].clone());
-    [ratio(low), ratio(high)]
+/// Exact comparison of `n1 / d1` vs `n2 / d2` for strictly positive `d1, d2`, using
+/// sign and bit-length filters before falling back to `BigInt` multiplication.
+#[inline]
+fn cmp_positive_den_ratio(
+    n1: &BigInt,
+    d1: &BigInt,
+    n2: &BigInt,
+    d2: &BigInt,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let s1 = n1.sign();
+    let s2 = n2.sign();
+    if s1 != s2 {
+        return s1.cmp(&s2);
+    }
+    if s1 == Sign::NoSign {
+        return Ordering::Equal;
+    }
+    // For positive magnitudes A, B, C, D: 2^(a+b-2) <= A*B < 2^(a+b).
+    let lhs_bits = n1.bits() + d2.bits();
+    let rhs_bits = n2.bits() + d1.bits();
+    let mag_ord = if lhs_bits + 2 <= rhs_bits {
+        Ordering::Less
+    } else if rhs_bits + 2 <= lhs_bits {
+        Ordering::Greater
+    } else {
+        (n1.magnitude() * d2.magnitude()).cmp(&(n2.magnitude() * d1.magnitude()))
+    };
+    if s1 == Sign::Minus {
+        mag_ord.reverse()
+    } else {
+        mag_ord
+    }
+}
+
+/// Minimum and maximum of `top_i / bottom_i` for positive `bottom_i`, in a single pass.
+fn extreme_ratios(mut top: Vec<BigInt>, mut bottom: Vec<BigInt>) -> [ExactRatio; 2] {
+    if top.is_empty() {
+        let zero = ExactRatio::from_finite(0.);
+        return [zero.clone(), zero];
+    }
+    let mut low = 0usize;
+    let mut high = 0usize;
+    for i in 1..top.len() {
+        if cmp_positive_den_ratio(&top[i], &bottom[i], &top[low], &bottom[low]).is_lt() {
+            low = i;
+        } else if cmp_positive_den_ratio(&top[i], &bottom[i], &top[high], &bottom[high]).is_gt() {
+            high = i;
+        }
+    }
+    if low == high {
+        let ratio = ExactRatio::new(
+            std::mem::take(&mut top[low]),
+            std::mem::take(&mut bottom[low]),
+        );
+        return [ratio.clone(), ratio];
+    }
+    [
+        ExactRatio::new(
+            std::mem::take(&mut top[low]),
+            std::mem::take(&mut bottom[low]),
+        ),
+        ExactRatio::new(
+            std::mem::take(&mut top[high]),
+            std::mem::take(&mut bottom[high]),
+        ),
+    ]
 }
 fn denominator_sign(span: &DyadicSpan) -> RationalIntegralFailure {
     let width = martensite_cmath::powi(2f64, -(span.level.min(1074) as i32));

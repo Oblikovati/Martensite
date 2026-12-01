@@ -222,41 +222,52 @@ impl LeastSquare {
     /// distances between the function and the fit, and the largest 3D and 2D
     /// distances; `let (f, max_e3d, max_e2d) = fit.error();`.
     pub fn error(&self) -> (f64, f64, f64) {
-        let residuals: Matrix<'static> = self.residuals();
+        let ncol = self.nbcol() as usize;
+        let nbdiscret = self.my_nbdiscret as usize;
+        let classe = (self.my_degre + 1) as usize;
+        let pts = self.my_points.cells();
+        let pts_stride = self.my_points.col_size();
+        let poles = self.my_poles.cells();
+        let poles_stride = self.my_poles.col_size();
+        let vb = self.my_vb.cells();
+        let vb_stride = self.my_vb.col_size();
+        let nb_p = self.my_nb_p as usize;
+        let nb_p2d = self.my_nb_p2d as usize;
+        let mut stack_row = [0.0f64; 16];
+        let mut heap_row = Vec::new();
+        let row: &mut [f64] = if ncol <= stack_row.len() {
+            &mut stack_row[..ncol]
+        } else {
+            heap_row.resize(ncol, 0.0);
+            &mut heap_row[..ncol]
+        };
         let (mut f, mut max_e3d, mut max_e2d) = (0.0, 0.0, 0.0);
-        for i in 1..=self.my_nbdiscret {
-            let mut i2: i32 = 1;
-            for _ in 1..=self.my_nb_p {
-                let e = |k: i32| residuals[(i, i2 + k)];
-                let err3d: f64 = e(0) * e(0) + e(1) * e(1) + e(2) * e(2);
+        for i in 0..nbdiscret {
+            row.copy_from_slice(&pts[i * pts_stride..i * pts_stride + ncol]);
+            for c in 0..classe {
+                let coeff = vb[c * vb_stride + i];
+                let pole_row = &poles[c * poles_stride..c * poles_stride + ncol];
+                for j in 0..ncol {
+                    row[j] -= pole_row[j] * coeff;
+                }
+            }
+            let mut i2 = 0;
+            for _ in 0..nb_p {
+                let (e0, e1, e2) = (row[i2], row[i2 + 1], row[i2 + 2]);
+                let err3d = e0 * e0 + e1 * e1 + e2 * e2;
                 max_e3d = f64::max(max_e3d, err3d);
                 f += err3d;
                 i2 += 3;
             }
-            for _ in 1..=self.my_nb_p2d {
-                let e = |k: i32| residuals[(i, i2 + k)];
-                let err2d: f64 = e(0) * e(0) + e(1) * e(1);
+            for _ in 0..nb_p2d {
+                let (e0, e1) = (row[i2], row[i2 + 1]);
+                let err2d = e0 * e0 + e1 * e1;
                 max_e2d = f64::max(max_e2d, err2d);
                 f += err2d;
                 i2 += 2;
             }
         }
         (f, max_e3d.sqrt(), max_e2d.sqrt())
-    }
-
-    // The sampled points minus the fit, pole by pole in the retained order.
-    fn residuals(&self) -> Matrix<'static> {
-        let mut residuals: Matrix<'static> = self.my_points.clone();
-        let ncol: i32 = self.nbcol();
-        for c in 1..=self.my_degre + 1 {
-            for i in 1..=self.my_nbdiscret {
-                let coeff: f64 = self.my_vb[(c, i)];
-                for j in 1..=ncol {
-                    residuals[(i, j)] -= self.my_poles[(c, j)] * coeff;
-                }
-            }
-        }
-        residuals
     }
 
     /// `IsDone()`: true once constrained poles were solved for (see the type

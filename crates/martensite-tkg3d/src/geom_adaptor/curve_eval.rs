@@ -20,6 +20,27 @@ use martensite_tkmath::bsplclib::{Cache, SharedBSplineCache};
 use martensite_tkmath::elclib;
 use martensite_tkmath::gp::{Direction3, Point3, Vector3};
 
+/// Read-lock fast path for `EvalD0`; `try_d0(&state, 0.5)`.
+#[inline]
+pub(super) fn try_d0(state: &AdaptorState, u: f64) -> Option<Result<Point3, Failure>> {
+    try_evaluate::<EvalD0>(state, u)
+}
+/// Read-lock fast path for `EvalD1`; `try_d1(&state, 0.5)`.
+#[inline]
+pub(super) fn try_d1(state: &AdaptorState, u: f64) -> Option<Result<GeomCurveD1, Failure>> {
+    try_evaluate::<EvalD1>(state, u)
+}
+/// Read-lock fast path for `EvalD2`; `try_d2(&state, 0.5)`.
+#[inline]
+pub(super) fn try_d2(state: &AdaptorState, u: f64) -> Option<Result<GeomCurveD2, Failure>> {
+    try_evaluate::<EvalD2>(state, u)
+}
+/// Read-lock fast path for `EvalD3`; `try_d3(&state, 0.5)`.
+#[inline]
+pub(super) fn try_d3(state: &AdaptorState, u: f64) -> Option<Result<GeomCurveD3, Failure>> {
+    try_evaluate::<EvalD3>(state, u)
+}
+
 /// `EvalD0`; `d0(&mut state, 0.5)?`.
 pub(super) fn d0(state: &mut AdaptorState, u: f64) -> Result<Point3, Failure> {
     evaluate::<EvalD0>(state, u)
@@ -35,6 +56,43 @@ pub(super) fn d2(state: &mut AdaptorState, u: f64) -> Result<GeomCurveD2, Failur
 /// `EvalD3`; `d3(&mut state, 0.5)?`.
 pub(super) fn d3(state: &mut AdaptorState, u: f64) -> Result<GeomCurveD3, Failure> {
     evaluate::<EvalD3>(state, u)
+}
+
+// Read-only fast path covering elementary curves, warm Bezier/B-spline caches,
+// boundary spans, offset curves, and custom eval representations without taking
+// an exclusive write lock.
+#[inline]
+fn try_evaluate<O: EvalOrder>(state: &AdaptorState, u: f64) -> Option<Result<O::Output, Failure>> {
+    if let Some(result) = O::elementary(&state.data, u) {
+        return Some(Ok(result));
+    }
+    if state.data.has_eval_rep() {
+        return Some(state.curve().and_then(|curve| O::curve(curve, u)));
+    }
+    match &state.data {
+        CurveData::Bezier(bezier) => bezier
+            .cache
+            .as_ref()
+            .and_then(|cache| cache.with(|c| O::cached(c, u))),
+        CurveData::BSpline(bspline) => {
+            match boundary_span(&bspline.curve, u, state.first, state.last) {
+                Ok(Some((start, finish))) => Some(O::local(&bspline.curve, u, start, finish)),
+                Ok(None) => bspline
+                    .cache
+                    .as_ref()
+                    .and_then(|cache| cache.with(|c| O::try_cached(c, u)).flatten()),
+                Err(err) => Some(Err(err)),
+            }
+        }
+        CurveData::Offset(offset) => {
+            let basis: &dyn Adaptor3dCurve = &*offset.basis_adaptor;
+            Some(
+                O::offset(u, basis, offset.direction, offset.offset)
+                    .and_then(|res| res.ok_or_else(O::failure)),
+            )
+        }
+        _ => Some(state.curve().and_then(|curve| O::curve(curve, u))),
+    }
 }
 
 // The shared switch of EvalD0..EvalD3 on the curve kind.

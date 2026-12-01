@@ -23,7 +23,9 @@ impl ApplyGuard {
     }
     fn remove(&mut self, shape: &Shape) {
         let address = shape.tshape_address();
-        if let Some(position) = self.in_flight.iter().position(|a| *a == address) {
+        if self.in_flight.last() == Some(&address) {
+            self.in_flight.pop();
+        } else if let Some(position) = self.in_flight.iter().position(|a| *a == address) {
             self.in_flight.remove(position);
         }
     }
@@ -106,13 +108,33 @@ pub(super) fn apply_impl<R: ReShape + ?Sized>(
     until: ShapeEnum,
     in_flight: &mut ApplyGuard,
 ) -> Result<Shape, Failure> {
-    set_status(reshape, encode_status(0));
+    if reshape
+        .reshape_data()
+        .with(|fields| fields.replacements.is_empty())
+    {
+        set_status(reshape, encode_status(0));
+        return Ok(shape.clone());
+    }
+    let mut status = encode_status(0);
+    let result = apply_recursive(reshape, shape, until, in_flight, &mut status);
+    set_status(reshape, status);
+    result
+}
+
+fn apply_recursive<R: ReShape + ?Sized>(
+    reshape: &R,
+    shape: &Shape,
+    until: ShapeEnum,
+    in_flight: &mut ApplyGuard,
+    status: &mut i32,
+) -> Result<Shape, Failure> {
+    *status = encode_status(0);
     if shape.is_null() {
         return Ok(shape.clone());
     }
     let replaced = reshape.value(shape)?;
     if replaced.is_null() {
-        set_status(reshape, encode_status(2));
+        *status = encode_status(2);
         return Ok(replaced);
     }
     // DFS cycle guard: a shape met again up the call stack is replaced by a shape that
@@ -122,11 +144,10 @@ pub(super) fn apply_impl<R: ReShape + ?Sized>(
     }
     if is_replaced(reshape, &replaced, shape) {
         in_flight.add(shape);
-        let result = apply_impl(reshape, &replaced, until, in_flight)?;
+        let result = apply_recursive(reshape, &replaced, until, in_flight, status);
         in_flight.remove(shape);
-        reshape
-            .reshape_data()
-            .with_mut(|fields| fields.status |= encode_status(1));
+        let result = result?;
+        *status |= encode_status(1);
         return Ok(result);
     }
     let kind = shape.shape_type()?;
@@ -136,7 +157,7 @@ pub(super) fn apply_impl<R: ReShape + ?Sized>(
     if kind == ShapeEnum::Vertex || kind == ShapeEnum::Shape {
         return Ok(shape.clone());
     }
-    rebuild(reshape, shape, until, in_flight)
+    rebuild(reshape, shape, until, in_flight, status)
 }
 
 fn set_status<R: ReShape + ?Sized>(reshape: &R, status: i32) {
@@ -145,14 +166,10 @@ fn set_status<R: ReShape + ?Sized>(reshape: &R, status: i32) {
         .with_mut(|fields| fields.status = status);
 }
 
-fn current_status<R: ReShape + ?Sized>(reshape: &R) -> i32 {
-    reshape.reshape_data().with(|fields| fields.status)
-}
-
 /// The state of the rebuilt copy of a shape.
 struct Rebuilt {
     result: Option<Shape>,
-    unchanged: Vec<Shape>,
+    unchanged_count: usize,
     modified: bool,
     is_empty: bool,
     status: i32,
@@ -164,9 +181,11 @@ impl Rebuilt {
             let mut copy = shape.empty_copied()?;
             // Protect against INTERNAL or EXTERNAL shapes.
             copy.set_orientation(Orientation::Forward);
-            let builder = BRepBuilder::default();
-            for prev in self.unchanged.drain(..) {
-                builder.add(&mut copy, &prev)?;
+            if self.unchanged_count > 0 {
+                let builder = BRepBuilder::default();
+                for prev in ShapeIterator::new(shape, false, true).take(self.unchanged_count) {
+                    builder.add(&mut copy, &prev)?;
+                }
             }
             self.result = Some(copy);
         }
@@ -181,20 +200,21 @@ fn rebuild<R: ReShape + ?Sized>(
     shape: &Shape,
     until: ShapeEnum,
     in_flight: &mut ApplyGuard,
+    status_out: &mut i32,
 ) -> Result<Shape, Failure> {
     let kind = shape.shape_type()?;
     let mut rebuilt = Rebuilt {
         result: None,
-        unchanged: Vec::new(),
+        unchanged_count: 0,
         modified: false,
         is_empty: true,
-        status: current_status(reshape),
+        status: *status_out,
     };
     let orientation = shape.orientation();
     in_flight.add(shape);
     for child in ShapeIterator::new(shape, false, true) {
-        let applied = apply_impl(reshape, &child, until, in_flight)?;
-        add_applied(reshape, shape, kind, (&child, &applied), &mut rebuilt)?;
+        let applied = apply_recursive(reshape, &child, until, in_flight, status_out)?;
+        add_applied(*status_out, shape, kind, (&child, &applied), &mut rebuilt)?;
     }
     in_flight.remove(shape);
     if !rebuilt.modified {
@@ -206,18 +226,8 @@ fn rebuild<R: ReShape + ?Sized>(
         // An empty container is removed.
         Shape::default()
     } else {
-        let mut r = match rebuilt.result.take() {
-            Some(r) => r,
-            None => {
-                let mut copy = shape.empty_copied()?;
-                copy.set_orientation(Orientation::Forward);
-                let builder = BRepBuilder::default();
-                for prev in rebuilt.unchanged.drain(..) {
-                    builder.add(&mut copy, &prev)?;
-                }
-                copy
-            }
-        };
+        rebuilt.ensure_result(shape)?;
+        let mut r = rebuilt.result.take().expect("initialized");
         restore_attributes(kind, shape, &r)?;
         r.set_orientation(orientation);
         r
@@ -228,22 +238,22 @@ fn rebuild<R: ReShape + ?Sized>(
         ReplacementKind::Modify
     };
     reshape.replace_with_kind(shape, &result, replacement_kind)?;
-    set_status(reshape, rebuilt.status);
+    *status_out = rebuilt.status;
     Ok(result)
 }
 
 /// Adds one applied sub-shape to the copy: whole when the types match (always in a
 /// compound), else its sub-shapes of the original type (a failure status when there
 /// are none or they have another type).
-fn add_applied<R: ReShape + ?Sized>(
-    reshape: &R,
+fn add_applied(
+    child_status: i32,
     parent: &Shape,
     kind: ShapeEnum,
     (child, applied): (&Shape, &Shape),
     rebuilt: &mut Rebuilt,
 ) -> Result<(), Failure> {
     if applied != child {
-        if current_status(reshape) & encode_status(4) != 0 {
+        if child_status & encode_status(4) != 0 {
             rebuilt.status |= encode_status(4);
         }
         rebuilt.modified = true;
@@ -255,7 +265,7 @@ fn add_applied<R: ReShape + ?Sized>(
     rebuilt.is_empty = false;
     rebuilt.status |= encode_status(3);
     if !rebuilt.modified {
-        rebuilt.unchanged.push(applied.clone());
+        rebuilt.unchanged_count += 1;
         return Ok(());
     }
     rebuilt.ensure_result(parent)?;

@@ -34,13 +34,13 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(Handle::new(Self::from_state(copy)).into_upcast())
     }
     fn first_parameter(&self) -> Result<f64, Failure> {
-        self.snapshot().curve()?.first_parameter()
+        self.state.read().curve()?.first_parameter()
     }
     fn last_parameter(&self) -> Result<f64, Failure> {
-        self.snapshot().curve()?.last_parameter()
+        self.state.read().curve()?.last_parameter()
     }
     fn continuity(&self) -> Result<Shape, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let mut result: Shape = state.curve()?.continuity()?;
         let surface_u: Shape = state.surface()?.u_continuity()?;
         if surface_u < result {
@@ -64,40 +64,40 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         last: f64,
         tolerance: f64,
     ) -> Result<Handle<dyn Adaptor3dCurve>, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let trimmed = Self::default();
         trimmed.load_surface(&state.surface)?;
         trimmed.load_curve(&state.curve()?.trim(first, last, tolerance)?)?;
         Ok(Handle::new(trimmed).into_upcast())
     }
     fn is_closed(&self) -> Result<bool, Failure> {
-        self.snapshot().curve()?.is_closed()
+        self.state.read().curve()?.is_closed()
     }
     fn is_periodic(&self) -> Result<bool, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if matches!(state.kind, CurveType::Circle | CurveType::Ellipse) {
             return Ok(true);
         }
         state.curve()?.is_periodic()
     }
     fn period(&self) -> Result<f64, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if matches!(state.kind, CurveType::Circle | CurveType::Ellipse) {
             return Ok(2. * PI);
         }
         state.curve()?.period()
     }
     fn resolution(&self, r3d: f64) -> Result<f64, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let ru: f64 = state.surface()?.u_resolution(r3d)?;
         let rv: f64 = state.surface()?.v_resolution(r3d)?;
         state.curve()?.resolution(std_min(ru, rv))
     }
     fn get_type(&self) -> Result<CurveType, Failure> {
-        Ok(self.snapshot().kind)
+        Ok(self.state.read().kind)
     }
     fn line(&self) -> Result<Line3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if state.kind != CurveType::Line {
             return Err(no_such_object(
                 "Adaptor3d_CurveOnSurface::Line(): curve is not a line",
@@ -106,7 +106,7 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(state.line)
     }
     fn circle(&self) -> Result<Circle3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if state.kind != CurveType::Circle {
             // The retained message names Line().
             return Err(no_such_object(
@@ -116,21 +116,21 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(state.circle)
     }
     fn ellipse(&self) -> Result<Ellipse3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         // `to3d(mySurface->Plane(), myCurve->Ellipse())`: GCC evaluates the
         // arguments right to left, so the 2D curve raises first.
         let conic = state.curve()?.ellipse()?;
         to3d_ellipse(&state.surface()?.plane()?, conic)
     }
     fn hyperbola(&self) -> Result<Hyperbola3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         // `to3d(mySurface->Plane(), myCurve->Hyperbola())`: GCC evaluates the
         // arguments right to left, so the 2D curve raises first.
         let conic = state.curve()?.hyperbola()?;
         to3d_hyperbola(&state.surface()?.plane()?, conic)
     }
     fn parabola(&self) -> Result<Parabola3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         // `to3d(mySurface->Plane(), myCurve->Parabola())`: GCC evaluates the
         // arguments right to left, so the 2D curve raises first.
         let conic = state.curve()?.parabola()?;
@@ -138,19 +138,19 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
     }
     fn degree(&self) -> Result<i32, Failure> {
         // On a parametric surface it should multiply (retained comment).
-        self.snapshot().curve()?.degree()
+        self.state.read().curve()?.degree()
     }
     fn is_rational(&self) -> Result<bool, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         Ok(state.curve()?.is_rational()?
             || state.surface()?.is_u_rational()?
             || state.surface()?.is_v_rational()?)
     }
     fn nb_poles(&self) -> Result<i32, Failure> {
-        self.snapshot().curve()?.nb_poles()
+        self.state.read().curve()?.nb_poles()
     }
     fn nb_knots(&self) -> Result<i32, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if state.surface()?.get_type()? != SurfaceType::Plane {
             return Err(no_such_object(
                 "Adaptor3d_CurveOnSurface::NbKnots: the surface is not a plane",
@@ -159,7 +159,7 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         state.curve()?.nb_knots()
     }
     fn bezier(&self) -> Result<Handle<GeomBezierCurve>, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let plane: Plane3 = plane_of(state.surface()?, "Bezier")?;
         let bezier: Handle<Geom2dBezierCurve> = state.curve()?.bezier()?;
         let Some(source) = bezier.get() else {
@@ -177,7 +177,7 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(Handle::new(curve))
     }
     fn bspline(&self) -> Result<Handle<GeomBSplineCurve>, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let plane: Plane3 = plane_of(state.surface()?, "BSpline")?;
         let bspline: Handle<Geom2dBSplineCurve> = state.curve()?.bspline()?;
         let Some(source) = bspline.get() else {
@@ -197,16 +197,73 @@ impl Adaptor3dCurve for Adaptor3dCurveOnSurface {
         Ok(Handle::new(curve))
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
-        eval::d0(&self.snapshot(), u)
+        let state = self.state.read();
+        match state.kind {
+            CurveType::Line => return Ok(martensite_tkmath::elclib::value(u, &state.line)),
+            CurveType::Circle => return Ok(martensite_tkmath::elclib::value(u, &state.circle)),
+            _ => {}
+        }
+        eval::d0(&state, u)
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
-        eval::d1(&self.snapshot(), u)
+        let state = self.state.read();
+        if state.first_surface.is_null() && state.last_surface.is_null() {
+            match state.kind {
+                CurveType::Line => {
+                    let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                    return Ok(GeomCurveD1 { point, d1 });
+                }
+                CurveType::Circle => {
+                    let (point, d1) = martensite_tkmath::elclib::d1(u, &state.circle);
+                    return Ok(GeomCurveD1 { point, d1 });
+                }
+                _ => {}
+            }
+        }
+        eval::d1(&state, u)
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
-        eval::d2(&self.snapshot(), u)
+        let state = self.state.read();
+        if state.first_surface.is_null() && state.last_surface.is_null() {
+            match state.kind {
+                CurveType::Line => {
+                    let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                    return Ok(GeomCurveD2 {
+                        point,
+                        d1,
+                        d2: Vector3::new(0., 0., 0.),
+                    });
+                }
+                CurveType::Circle => {
+                    let (point, d1, d2) = martensite_tkmath::elclib::d2(u, &state.circle);
+                    return Ok(GeomCurveD2 { point, d1, d2 });
+                }
+                _ => {}
+            }
+        }
+        eval::d2(&state, u)
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
-        eval::d3(&self.snapshot(), u)
+        let state = self.state.read();
+        if state.first_surface.is_null() && state.last_surface.is_null() {
+            match state.kind {
+                CurveType::Line => {
+                    let (point, d1) = martensite_tkmath::elclib::d1(u, &state.line);
+                    return Ok(GeomCurveD3 {
+                        point,
+                        d1,
+                        d2: Vector3::new(0., 0., 0.),
+                        d3: Vector3::new(0., 0., 0.),
+                    });
+                }
+                CurveType::Circle => {
+                    let (point, d1, d2, d3) = martensite_tkmath::elclib::d3(u, &state.circle);
+                    return Ok(GeomCurveD3 { point, d1, d2, d3 });
+                }
+                _ => {}
+            }
+        }
+        eval::d3(&state, u)
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {
         match n {

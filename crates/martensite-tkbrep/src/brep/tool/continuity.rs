@@ -1,6 +1,6 @@
 //! The regularity queries of `BRep_Tool`.
 use super::BRepTool;
-use super::curves::representations;
+use crate::brep::access::edge_tshape;
 use crate::topods::{EdgeView, FaceView};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::GeomSurface;
@@ -44,13 +44,22 @@ impl BRepTool {
         surfaces: SurfacePair<'_>,
         locations: LocationPair<'_>,
     ) -> Result<bool, Failure> {
-        let relative1 = locations.0.predivided(edge.location())?;
-        let relative2 = locations.1.predivided(edge.location())?;
-        let list = representations(edge, "BRep_Tool::HasContinuity")?;
-        Ok(list
-            .iter()
-            .filter_map(|r| r.get())
-            .any(|r| r.is_regularity_between(surfaces.0, surfaces.1, &relative1, &relative2)))
+        let owned1;
+        let owned2;
+        let (relative1, relative2) = if edge.location().is_identity() {
+            (locations.0, locations.1)
+        } else {
+            owned1 = locations.0.predivided(edge.location())?;
+            owned2 = locations.1.predivided(edge.location())?;
+            (&owned1, &owned2)
+        };
+        Ok(
+            edge_tshape(edge, "BRep_Tool::HasContinuity")?.with_curves(|list| {
+                list.iter()
+                    .filter_map(|r| r.get())
+                    .any(|r| r.is_regularity_between(surfaces.0, surfaces.1, relative1, relative2))
+            }),
+        )
     }
 
     /// `Continuity(E, S1, S2, L1, L2)`: the continuity of the first regularity between
@@ -61,39 +70,51 @@ impl BRepTool {
         surfaces: SurfacePair<'_>,
         locations: LocationPair<'_>,
     ) -> Result<Continuity, Failure> {
-        let relative1 = locations.0.predivided(edge.location())?;
-        let relative2 = locations.1.predivided(edge.location())?;
-        let list = representations(edge, "BRep_Tool::Continuity")?;
-        let found = list
-            .iter()
-            .filter_map(|r| r.get())
-            .find(|r| r.is_regularity_between(surfaces.0, surfaces.1, &relative1, &relative2));
-        found.map_or(Ok(Continuity::C0), |r| r.continuity())
+        let owned1;
+        let owned2;
+        let (relative1, relative2) = if edge.location().is_identity() {
+            (locations.0, locations.1)
+        } else {
+            owned1 = locations.0.predivided(edge.location())?;
+            owned2 = locations.1.predivided(edge.location())?;
+            (&owned1, &owned2)
+        };
+        edge_tshape(edge, "BRep_Tool::Continuity")?.with_curves(|list| {
+            let found = list
+                .iter()
+                .filter_map(|r| r.get())
+                .find(|r| r.is_regularity_between(surfaces.0, surfaces.1, relative1, relative2));
+            found.map_or(Ok(Continuity::C0), |r| r.continuity())
+        })
     }
 
     /// `HasContinuity(E)`: the edge has a regularity on some two surfaces;
     /// `BRepTool::has_continuity(&edge)?`.
     pub fn has_continuity(edge: &EdgeView<'_>) -> Result<bool, Failure> {
-        let list = representations(edge, "BRep_Tool::HasContinuity")?;
-        Ok(list
-            .iter()
-            .filter_map(|r| r.get())
-            .any(|r| r.is_regularity()))
+        Ok(
+            edge_tshape(edge, "BRep_Tool::HasContinuity")?.with_curves(|list| {
+                list.iter()
+                    .filter_map(|r| r.get())
+                    .any(|r| r.is_regularity())
+            }),
+        )
     }
 
     /// `MaxContinuity(E)`: the highest continuity of the regularities, C0 without one;
     /// `BRepTool::max_continuity(&edge)?`.
     pub fn max_continuity(edge: &EdgeView<'_>) -> Result<Continuity, Failure> {
-        let mut maximum = Continuity::C0;
-        for representation in representations(edge, "BRep_Tool::MaxContinuity")? {
-            let Some(r) = representation.get().filter(|r| r.is_regularity()) else {
-                continue;
-            };
-            let continuity = r.continuity()?;
-            if continuity as i32 > maximum as i32 {
-                maximum = continuity;
+        edge_tshape(edge, "BRep_Tool::MaxContinuity")?.with_curves(|list| {
+            let mut maximum = Continuity::C0;
+            for representation in list {
+                let Some(r) = representation.get().filter(|r| r.is_regularity()) else {
+                    continue;
+                };
+                let continuity = r.continuity()?;
+                if continuity as i32 > maximum as i32 {
+                    maximum = continuity;
+                }
             }
-        }
-        Ok(maximum)
+            Ok(maximum)
+        })
     }
 }

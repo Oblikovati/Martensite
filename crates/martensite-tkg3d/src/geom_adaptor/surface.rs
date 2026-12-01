@@ -174,6 +174,12 @@ impl GeomAdaptorSurface {
         u: f64,
         v: f64,
     ) -> Result<O::Output, Failure> {
+        {
+            let state = self.state.read();
+            if let Some(result) = super::surface_eval::try_evaluate::<O>(&state, u, v) {
+                return result;
+            }
+        }
         evaluate::<O>(&mut self.state.write(), u, v)
     }
     /// `EvalDN` on this adaptor (the equivalent-surface shortcut of offsetDN).

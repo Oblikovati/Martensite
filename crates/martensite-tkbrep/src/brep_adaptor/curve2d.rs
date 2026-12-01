@@ -11,8 +11,10 @@ use martensite_tkg2d::geom2d::{
     Geom2dBSplineCurve, Geom2dBezierCurve, Geom2dCurveD1, Geom2dCurveD2, Geom2dCurveD3,
 };
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
+use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkmath::geom_abs::{CurveType, Shape};
 use martensite_tkmath::gp::{Circle2, Ellipse2, Hyperbola2, Line2, Parabola2, Point2, Vector2};
+use martensite_tkmath::toploc::Location;
 
 /// The edge and the face of the adaptor.
 #[derive(Clone, Default)]
@@ -47,9 +49,40 @@ impl_transient!(
 impl BRepAdaptorCurve2d {
     /// `BRepAdaptor_Curve2d(E, F)`; `BRepAdaptorCurve2d::with_edge_on_face(&edge, &face)?`.
     pub fn with_edge_on_face(edge: &EdgeView<'_>, face: &FaceView<'_>) -> Result<Self, Failure> {
-        let adaptor = Self::default();
-        adaptor.initialize(edge, face)?;
-        Ok(adaptor)
+        let found = BRepTool::curve_on_face(edge, face)?;
+        Self::from_edge_pcurve(edge, face, found)
+    }
+
+    /// Like `with_edge_on_face`, reusing a pre-resolved `(surface, location)` of `face`
+    /// to avoid repeated face-surface lookups across all edges of the same face.
+    /// `BRepAdaptorCurve2d::with_edge_on_face_surface(&edge, &face, &surface, &location)?`.
+    pub fn with_edge_on_face_surface(
+        edge: &EdgeView<'_>,
+        face: &FaceView<'_>,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+    ) -> Result<Self, Failure> {
+        let found = BRepTool::curve_on_surface(edge, surface, location)?;
+        Self::from_edge_pcurve(edge, face, found)
+    }
+
+    fn from_edge_pcurve(
+        edge: &EdgeView<'_>,
+        face: &FaceView<'_>,
+        found: crate::brep::EdgePCurve,
+    ) -> Result<Self, Failure> {
+        let evaluator = if !found.pcurve.is_null() {
+            Geom2dAdaptorCurve::with_range(&found.pcurve, found.first, found.last)?
+        } else {
+            Geom2dAdaptorCurve::default()
+        };
+        Ok(Self {
+            evaluator,
+            shapes: SharedState::new(EdgeOnFace {
+                edge: edge.to_edge(),
+                face: face.to_face(),
+            }),
+        })
     }
 
     /// The p-curve evaluator. Example: `adaptor.geom2d_adaptor()`.

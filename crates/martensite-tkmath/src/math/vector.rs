@@ -64,15 +64,23 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
     }
     /// Borrows external elements; `Vector::from_buffer(&mut values,1,3)?`.
     pub fn from_buffer(values: &'a mut [T], lower: i32, upper: i32) -> Result<Self, Failure> {
-        let mut result = Self::with_bounds(lower, upper)?;
-        if values.len() < result.length {
+        let length = i64::from(upper) - i64::from(lower) + 1;
+        if length < 0 {
+            return Err(ArrayError::Bounds { lower, upper }.into_failure("math_VectorBase"));
+        }
+        let length = length as usize;
+        if values.len() < length {
             return Err(failure(
                 "Standard_DimensionMismatch",
                 "vector buffer is shorter than its bounds",
             ));
         }
-        result.storage = VectorStorage::Borrowed(&mut values[..result.length]);
-        Ok(result)
+        Ok(Self {
+            lower,
+            length,
+            inline: [T::ZERO; 32],
+            storage: VectorStorage::Borrowed(&mut values[..length]),
+        })
     }
     /// Copies two geometric coordinates into bounds 1..2; `Vector::from_xy(Xy::new(1.0,2.0))`.
     pub fn from_xy(point: Xy) -> Self {
@@ -93,18 +101,22 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
         result
     }
     /// Returns the signed length; `vector.length()`.
+    #[inline]
     pub fn length(&self) -> i32 {
         self.length as i32
     }
     /// Returns the element count as `size_t`; `vector.size()`.
+    #[inline]
     pub fn size(&self) -> usize {
         self.length
     }
     /// Returns the first declared index; `vector.lower()`.
+    #[inline]
     pub fn lower(&self) -> i32 {
         self.lower
     }
     /// Returns the final declared index; `vector.upper()`.
+    #[inline]
     pub fn upper(&self) -> i32 {
         (i64::from(self.lower) + self.length as i64 - 1) as i32
     }
@@ -152,11 +164,13 @@ impl<'a, T: VectorItem> VectorBase<'a, T> {
         self.values_mut().copy_from_slice(source.values());
         Ok(())
     }
+    #[inline]
     fn index_offset(&self, index: i32) -> Result<usize, Failure> {
-        if index < self.lower() || index > self.upper() {
+        let offset = i64::from(index) - i64::from(self.lower);
+        if offset < 0 || offset as usize >= self.length {
             return Err(Failure::out_of_range("NCollection_Array1::Value"));
         }
-        Ok((i64::from(index) - i64::from(self.lower)) as usize)
+        Ok(offset as usize)
     }
 }
 fn failure(kind: &'static str, message: &str) -> Failure {

@@ -23,6 +23,86 @@ use martensite_tkmath::bsplslib::{Cache, SharedBSplineSurfaceCache};
 use martensite_tkmath::elslib;
 use martensite_tkmath::gp::Vector3;
 
+/// Read-only fast path covering elementary surfaces, warm Bezier/B-spline caches,
+/// boundary spans, swept surfaces (extrusion/revolution), offset surfaces, and custom
+/// evaluation representations without taking an exclusive write lock.
+#[inline]
+pub(super) fn try_evaluate<O: SurfaceEvalOrder>(
+    state: &SurfaceState,
+    u: f64,
+    v: f64,
+) -> Option<Result<O::Output, Failure>> {
+    let snapped: Snapped = if O::SNAPS {
+        snap(state, u, v)
+    } else {
+        Snapped::raw(u, v)
+    };
+    let (su, sv) = (snapped.u, snapped.v);
+    if let Some(result) = O::elementary(&state.data, su, sv) {
+        return Some(Ok(result));
+    }
+    let bezier: bool = matches!(state.data, SurfaceData::Bezier(_));
+    if state.data.has_eval_rep() && !bezier {
+        return Some(state.surface().and_then(|s| O::surface(s, u, v)));
+    }
+    match &state.data {
+        SurfaceData::Bezier(data) => O::try_bezier(data, (u, v), snapped),
+        SurfaceData::BSpline(data) => O::try_bspline(data, (u, v), snapped),
+        SurfaceData::Extrusion(data) => Some(
+            data.curve()
+                .and_then(|c| O::extrusion(su, sv, c, data.direction)),
+        ),
+        SurfaceData::Revolution(data) => Some(
+            data.curve()
+                .and_then(|c| O::revolution(su, sv, c, data.axis)),
+        ),
+        SurfaceData::Offset(data) => {
+            Some(O::offset(su, sv, data).and_then(|res| res.ok_or_else(O::failure)))
+        }
+        _ => Some(state.surface().and_then(|s| O::surface(s, su, sv))),
+    }
+}
+
+/// Read-only Bezier evaluation when the span cache is already built (or eval_rep is set).
+#[inline]
+pub(super) fn try_cached_bezier<O: CachedOrder>(
+    data: &BezierData,
+    (u, v): (f64, f64),
+) -> Option<Result<O::Output, Failure>> {
+    if data.eval_rep.is_some() {
+        return Some(O::surface(&*data.surface, u, v));
+    }
+    data.cache.with(|cache| O::cached(cache, u, v))
+}
+
+/// Read-only B-spline evaluation when `(u, v)` hits the warm span cache.
+#[inline]
+pub(super) fn try_cached_bspline<O: CachedOrder>(
+    data: &BSplineData,
+    (u, v): (f64, f64),
+) -> Option<Result<O::Output, Failure>> {
+    data.cache
+        .with(|cache| O::try_cached(cache, u, v))
+        .flatten()
+}
+
+/// Read-only B-spline D1/D2 evaluation: boundary span or warm span cache.
+#[inline]
+pub(super) fn try_bound_or_cached_bspline<O: CachedOrder>(
+    data: &BSplineData,
+    raw: (f64, f64),
+    snapped: Snapped,
+) -> Option<Result<O::Output, Failure>> {
+    if snapped.on_bound() {
+        match if_uv_bound(&data.surface, snapped) {
+            Ok((true, knots)) => return Some(O::local(&data.surface, snapped.u, snapped.v, knots)),
+            Ok((false, _)) => {}
+            Err(err) => return Some(Err(err)),
+        }
+    }
+    try_cached_bspline::<O>(data, raw)
+}
+
 /// The shared switch of EvalD0..EvalD3 on the surface kind: elementary kinds and
 /// the swept, offset and default branches read the snapped parameters, the
 /// evaluation representation the raw ones; `evaluate::<EvalD1>(&mut s, u, v)?`.

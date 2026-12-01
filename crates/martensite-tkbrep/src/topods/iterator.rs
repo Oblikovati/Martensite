@@ -65,7 +65,13 @@ impl ShapeIterator {
         };
         self.tshape = shape.tshape().clone();
         self.index = 0;
-        self.update_current_shape();
+        let first_child = self.tshape.get().and_then(|t| {
+            let base = t.tshape_base();
+            (base.child_count() > 0).then(|| base.child(0)).flatten()
+        });
+        if let Some(child) = first_child {
+            self.compose_current_shape(child);
+        }
     }
 
     /// `More()`: true while a sub-shape remains; `iterator.more()`.
@@ -80,11 +86,23 @@ impl ShapeIterator {
     /// native list iterator; `iterator.next()`.
     #[inline]
     pub fn next(&mut self) {
-        if !self.more() {
+        let Some(tshape) = self.tshape.get() else {
+            return;
+        };
+        let count = tshape.nb_children() as usize;
+        if self.index >= count {
             return;
         }
-        self.index += 1;
-        self.update_current_shape();
+        let next_index = self.index + 1;
+        let next_child = if next_index < count {
+            tshape.tshape_base().child(next_index)
+        } else {
+            None
+        };
+        self.index = next_index;
+        if let Some(child) = next_child {
+            self.compose_current_shape(child);
+        }
     }
 
     /// `Value()`: the current composed sub-shape; Standard_NoSuchObject when there is
@@ -113,17 +131,13 @@ impl ShapeIterator {
 
     /// `updateCurrentShape`: the child composed with the cumulated orientation and moved
     /// by the cumulated location.
-    fn update_current_shape(&mut self) {
-        let Some(child) = self
-            .tshape
-            .get()
-            .and_then(|t| t.tshape_base().child(self.index))
-        else {
-            return;
-        };
+    #[inline]
+    fn compose_current_shape(&mut self, child: Shape) {
         self.shape = child;
-        let orientation = top_abs::compose(self.orientation, self.shape.orientation());
-        self.shape.set_orientation(orientation);
+        if self.orientation != Orientation::Forward {
+            let orientation = top_abs::compose(self.orientation, self.shape.orientation());
+            self.shape.set_orientation(orientation);
+        }
         if self.location.is_identity() {
             return;
         }
@@ -131,8 +145,7 @@ impl ShapeIterator {
         // locations already carry (a negative power exists only for a datum that was
         // inverted once), so it builds no item that could fail.
         if let Ok(location) = self.location.multiplied(self.shape.location()) {
-            let (tshape, orientation) = (self.shape.tshape().clone(), self.shape.orientation());
-            self.shape = Shape::from_parts(tshape, location, orientation);
+            let _ = self.shape.set_location(&location, false);
         }
     }
 }
@@ -140,8 +153,12 @@ impl ShapeIterator {
 /// The native `begin()`/`end()` range: yields each composed sub-shape.
 impl Iterator for ShapeIterator {
     type Item = Shape;
+    #[inline]
     fn next(&mut self) -> Option<Shape> {
-        let current = self.value().ok()?.clone();
+        if !self.more() {
+            return None;
+        }
+        let current = self.shape.clone();
         ShapeIterator::next(self);
         Some(current)
     }

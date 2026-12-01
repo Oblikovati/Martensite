@@ -105,10 +105,9 @@ impl LeastSquare {
     // tangency poles 2 and NbPoles - 1 from the lambdas.
     fn store_poles(&mut self, tab: &Vector<'_>, nincx: i32) -> Result<(), Failure> {
         let (mut k, mut i2): (i32, i32) = (1, 1);
-        let blocks: Vec<i32> = std::iter::repeat_n(3, self.nb_p as usize)
+        for width in std::iter::repeat_n(3, self.nb_p as usize)
             .chain(std::iter::repeat_n(2, self.nb_p2d as usize))
-            .collect();
-        for width in blocks {
+        {
             for j in self.resinit..=self.resfin {
                 for c in 0..width {
                     *self.mypoles.change_value(j, k + c)? = *tab.value(i2 + c * nincx)?;

@@ -2,21 +2,15 @@
 use super::{BRepTool, EdgeCurve3D, EdgeCurveOnSurface, EdgePCurve};
 use crate::brep::access::edge_tshape;
 use crate::brep::builder::update_curves::as_gcurve;
-use crate::brep::{BRepCurve3D, BRepCurveRepresentation, BRepGCurve};
+use crate::brep::{
+    BRepCurve3D, BRepCurveOnClosedSurface, BRepCurveOnSurface, BRepCurveRepresentation, BRepGCurve,
+};
 use crate::topods::{EdgeView, FaceView};
 use martensite_tkernel::standard::{Failure, Handle, project_concrete, project_interface};
 use martensite_tkg3d::geom::{GeomCurve, GeomSurface};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkmath::poly::Polygon3D;
 use martensite_tkmath::toploc::Location;
-
-/// The representations of an edge, in list order.
-pub(super) fn representations(
-    edge: &EdgeView<'_>,
-    member: &str,
-) -> Result<Vec<Handle<dyn BRepCurveRepresentation>>, Failure> {
-    Ok(edge_tshape(edge, member)?.curves())
-}
 
 /// The first representation accepted by `matches`, as a parametric curve.
 pub(super) fn first_gcurve(
@@ -96,9 +90,7 @@ impl BRepTool {
                     continue;
                 };
                 if r.is_curve3d() {
-                    let curve3d = representation.downcast::<BRepCurve3D>();
-                    if curve3d
-                        .get()
+                    if project_concrete::<BRepCurve3D>(r)
                         .is_some_and(|c| c.curve3d().is_ok_and(|c| c.is_some()))
                     {
                         return true;
@@ -134,10 +126,11 @@ impl BRepTool {
     /// `BRepTool::curve_on_face(&edge, &face)?`.
     pub fn curve_on_face(edge: &EdgeView<'_>, face: &FaceView<'_>) -> Result<EdgePCurve, Failure> {
         let (surface, location) = Self::surface_with_location(face)?;
-        let mut local = edge.to_edge();
-        if face.orientation() == Orientation::Reversed {
-            local.reverse();
+        if face.orientation() != Orientation::Reversed {
+            return Self::curve_on_surface(edge, &surface, &location);
         }
+        let mut local = edge.to_edge();
+        local.reverse();
         Self::curve_on_surface(&local, &surface, &location)
     }
 
@@ -151,23 +144,66 @@ impl BRepTool {
         location: &Location,
     ) -> Result<EdgePCurve, Failure> {
         let tedge = edge_tshape(edge, "BRep_Tool::CurveOnSurface")?;
-        let found: Option<Handle<dyn BRepCurveRepresentation>> = tedge.with_curves(
-            |curves| -> Result<Option<Handle<dyn BRepCurveRepresentation>>, Failure> {
+        let reversed = edge.orientation() == Orientation::Reversed;
+        let found: Option<EdgePCurve> =
+            tedge.with_curves(|curves| -> Result<Option<EdgePCurve>, Failure> {
                 if curves.is_empty() {
                     return Ok(None);
                 }
-                let relative = location.predivided(edge.location())?;
-                Ok(curves
-                    .iter()
-                    .find(|r| {
-                        r.get()
-                            .is_some_and(|r| r.is_curve_on_surface_at(surface, &relative))
-                    })
-                    .cloned())
-            },
-        )?;
-        if let Some(representation) = found {
-            return stored_pcurve(&representation, edge.orientation() == Orientation::Reversed);
+                let owned_relative;
+                let relative = if edge.location().is_identity() {
+                    location
+                } else {
+                    owned_relative = location.predivided(edge.location())?;
+                    &owned_relative
+                };
+                let cos_type = <BRepCurveOnSurface as martensite_tkernel::standard::RuntimeTyped>::static_type();
+                let closed_type = <BRepCurveOnClosedSurface as martensite_tkernel::standard::RuntimeTyped>::static_type();
+                let c3d_type = <BRepCurve3D as martensite_tkernel::standard::RuntimeTyped>::static_type();
+                for rep in curves {
+                    let Some(r) = rep.get() else {
+                        continue;
+                    };
+                    let dt = r.dynamic_type();
+                    if std::ptr::eq(dt, c3d_type) {
+                        continue;
+                    }
+                    if std::ptr::eq(dt, cos_type) {
+                        if let Some(cos) = project_concrete::<BRepCurveOnSurface>(r)
+                            && let Some((pcurve, first, last)) =
+                                cos.state.pcurve_if_on(surface, relative)
+                        {
+                            return Ok(Some(EdgePCurve {
+                                pcurve,
+                                first,
+                                last,
+                                is_stored: true,
+                            }));
+                        }
+                        continue;
+                    }
+                    if std::ptr::eq(dt, closed_type) {
+                        if let Some(closed) = project_concrete::<BRepCurveOnClosedSurface>(r)
+                            && let Some((pcurve, first, last)) =
+                                closed.pcurve_if_on(surface, relative, reversed)
+                        {
+                            return Ok(Some(EdgePCurve {
+                                pcurve,
+                                first,
+                                last,
+                                is_stored: true,
+                            }));
+                        }
+                        continue;
+                    }
+                    if r.is_curve_on_surface_at(surface, relative) {
+                        return Ok(Some(stored_pcurve_ref(r, reversed)?));
+                    }
+                }
+                Ok(None)
+            })?;
+        if let Some(pcurve) = found {
+            return Ok(pcurve);
         }
         let (pcurve, first, last) = Self::curve_on_plane(edge, surface, location)?;
         Ok(EdgePCurve {
@@ -231,12 +267,11 @@ impl BRepTool {
 
 /// The p-curve and range of a found curve on surface: the second p-curve of a seam
 /// for a REVERSED edge.
-fn stored_pcurve(
-    representation: &Handle<dyn BRepCurveRepresentation>,
+fn stored_pcurve_ref(
+    representation: &dyn BRepCurveRepresentation,
     reversed: bool,
 ) -> Result<EdgePCurve, Failure> {
-    let gcurve = as_gcurve(representation);
-    let Some(gcurve) = gcurve.get() else {
+    let Some(gcurve) = project_interface::<dyn BRepGCurve>(representation) else {
         return Ok(EdgePCurve::default());
     };
     let (first, last) = gcurve.range();

@@ -182,15 +182,27 @@ impl Adaptor2dCurve2d for Geom2dAdaptorCurve {
         Ok(query::bspline(&self.state.read()))
     }
     fn eval_d0(&self, u: f64) -> Result<Point2, Failure> {
+        if let Some(result) = eval::try_d0(&self.state.read(), u) {
+            return result;
+        }
         eval::d0(&mut self.state.write(), u)
     }
     fn eval_d1(&self, u: f64) -> Result<Geom2dCurveD1, Failure> {
+        if let Some(result) = eval::try_d1(&self.state.read(), u) {
+            return result;
+        }
         eval::d1(&mut self.state.write(), u)
     }
     fn eval_d2(&self, u: f64) -> Result<Geom2dCurveD2, Failure> {
+        if let Some(result) = eval::try_d2(&self.state.read(), u) {
+            return result;
+        }
         eval::d2(&mut self.state.write(), u)
     }
     fn eval_d3(&self, u: f64) -> Result<Geom2dCurveD3, Failure> {
+        if let Some(result) = eval::try_d3(&self.state.read(), u) {
+            return result;
+        }
         eval::d3(&mut self.state.write(), u)
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector2, Failure> {

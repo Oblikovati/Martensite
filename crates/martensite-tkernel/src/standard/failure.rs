@@ -44,8 +44,15 @@ impl Failure {
     }
     /// The `(message, stack trace)` constructor: an explicit stack and no capture;
     /// `Failure::with_type("Standard_Failure", "bad", "trace")`.
+    #[inline]
     pub fn with_type(exception_type: &'static str, message: &str, stack: &str) -> Self {
-        Self::with_type_bytes(exception_type, message.as_bytes(), stack.as_bytes())
+        Self {
+            exception_type,
+            exception_parent: None,
+            message: FailureText::from_str(message),
+            stack: FailureText::from_str(stack),
+            own_buffer: None,
+        }
     }
     /// Returns the exception name; `Failure::default().exception_type() == "Standard_Failure"`.
     pub const fn exception_type(&self) -> &'static str {

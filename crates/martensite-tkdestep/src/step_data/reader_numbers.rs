@@ -160,41 +160,59 @@ impl StepDataStepReaderData {
         map: &IdentMap,
         pbmap: bool,
     ) -> Result<(), Failure> {
-        let (kind, number) =
-            self.change_parameter(rank, |fp| (fp.param_type(), fp.entity_number()))?;
-        if kind == Param::ParamSub {
-            if number > thelastn {
+        enum Outcome {
+            Done,
+            BadSub(i32),
+            Unresolved(i32),
+        }
+        let outcome = self.change_parameter(rank, |fp| {
+            let kind = fp.param_type();
+            if kind == Param::ParamSub {
+                let number = fp.entity_number();
+                if number > thelastn {
+                    return Outcome::BadSub(number);
+                }
+                fp.set_entity_number(subn[number.max(0) as usize]);
+                return Outcome::Done;
+            }
+            if kind != Param::ParamIdent {
+                return Outcome::Done;
+            }
+            let number = fp.entity_number();
+            let index = map.index_of(number);
+            if index > 0 {
+                let num0 = map.indm[index];
+                fp.set_entity_number(if num0 > 0 { num0 } else { -number });
+                return Outcome::Done;
+            }
+            if pbmap {
+                fp.set_entity_number(-number);
+                return Outcome::Done;
+            }
+            Outcome::Unresolved(number)
+        })?;
+        match outcome {
+            Outcome::Done => Ok(()),
+            Outcome::BadSub(number) => {
                 let _ = writeln!(
                     Message::send_info(),
                     "Bad Sub.N0, Record {num} Param {na}:${number}"
                 );
-                return Ok(());
+                Ok(())
             }
-            let resolved = subn[number.max(0) as usize];
-            return self.change_parameter(rank, |fp| fp.set_entity_number(resolved));
+            Outcome::Unresolved(number) => {
+                self.thecheck.add_fail_text(
+                    &format!("Unresolved Reference, Ent.Id.#{ident} Param.n0 {na} (Id.#{number})"),
+                    "Unresolved Reference",
+                );
+                let _ = writeln!(
+                    Message::send_trace(),
+                    "*** ERR StepReaderData *** Entite #{ident}\n    Type:{}  Param.n0 {na}: #{number} Not found",
+                    self.c_type(num)
+                );
+                Ok(())
+            }
         }
-        if kind != Param::ParamIdent {
-            return Ok(());
-        }
-        let index = map.index_of(number);
-        if index > 0 {
-            let num0 = map.indm[index];
-            let resolved = if num0 > 0 { num0 } else { -number };
-            return self.change_parameter(rank, |fp| fp.set_entity_number(resolved));
-        }
-        if pbmap {
-            return self.change_parameter(rank, |fp| fp.set_entity_number(-number));
-        }
-        self.thecheck.add_fail_text(
-            &format!("Unresolved Reference, Ent.Id.#{ident} Param.n0 {na} (Id.#{number})"),
-            "Unresolved Reference",
-        );
-        let _ = writeln!(
-            Message::send_trace(),
-            "*** ERR StepReaderData *** Entite #{ident}\n    Type:{}  Param.n0 {na}: #{number} Not found",
-            self.c_type(num)
-        );
-        Ok(())
     }
     /// The sequence of entities and scopes of the second pass, and its map.
     fn build_scan_tables(

@@ -140,9 +140,9 @@ impl BRepAlgoImage {
     /// `images.image_from(&generated)?`.
     pub fn image_from(&self, shape: &Shape) -> Result<Shape, Failure> {
         self.up
-            .find(shape)
+            .seek(shape)
             .cloned()
-            .map_err(|_| construction_error("ImageFrom requires a generated shape", shape))
+            .ok_or_else(|| construction_error("ImageFrom requires a generated shape", shape))
     }
 
     /// Returns the highest linked generator, or `StandardConstructionError` for a non-image.
@@ -164,7 +164,7 @@ impl BRepAlgoImage {
 
     /// Returns direct images or the source itself when no link exists; `images.image(&shape)`.
     pub fn image(&self, source: &Shape) -> Vec<Shape> {
-        if let Ok(images) = self.down.find(source) {
+        if let Some(images) = self.down.seek(source) {
             return images.clone();
         }
         append_unbound_image(source)
@@ -204,12 +204,12 @@ impl BRepAlgoImage {
     }
 
     fn unbind_root_images(&mut self, root: &Shape) {
-        let direct = self.down.find(root).cloned().unwrap_or_default();
+        let direct = self.down.seek(root).cloned().unwrap_or_default();
         for image in direct {
             if self
                 .up
-                .find(&image)
-                .is_ok_and(|source| source.is_same(root))
+                .seek(&image)
+                .is_some_and(|source| source.is_same(root))
             {
                 self.up.unbind(&image);
             }
@@ -244,7 +244,7 @@ fn append_unbound_image(source: &Shape) -> Vec<Shape> {
 /// `LastImage(S, L)`: an unbound shape itself (not the static list of `Image`), else
 /// the shape for each image that is the same, the last images of the others.
 fn append_last_images(graph: &BRepAlgoImage, source: &Shape, result: &mut Vec<Shape>) {
-    let Ok(images) = graph.down.find(source) else {
+    let Some(images) = graph.down.seek(source) else {
         result.push(source.clone());
         return;
     };

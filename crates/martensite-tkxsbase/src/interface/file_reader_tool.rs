@@ -152,25 +152,34 @@ pub trait InterfaceFileReaderToolOps: InterfaceFileReaderTool {
         ach: &mut Handle<InterfaceCheck>,
         ent: &mut Handle<dyn Transient>,
     ) -> Result<bool, Failure> {
+        self.recognize_by_lib_ref(num, glib, rlib, ach, ent)
+    }
+    /// Non-mutating counterpart of `recognize_by_lib` that walks `rlib` and `glib`
+    /// without mutating cursors or cloning handles on non-matching nodes.
+    fn recognize_by_lib_ref(
+        &self,
+        num: i32,
+        glib: &InterfaceGeneralLib,
+        rlib: &InterfaceReaderLib,
+        ach: &mut Handle<InterfaceCheck>,
+        ent: &mut Handle<dyn Transient>,
+    ) -> Result<bool, Failure> {
         let reader = self.data();
-        let Some((rmod, cn, typrot)) = reader_case(rlib, &reader, num)? else {
+        let Some((rmod, cn, typrot)) = reader_case(rlib, &reader, num) else {
             return Ok(false);
         };
-        glib.start();
-        while glib.more() {
-            let proto = glib.protocol()?;
+        let Some(gmod) = glib.find_map(|module, proto| {
             let same = proto
                 .dynamic_type()
                 .is_some_and(|t| std::ptr::eq(t, typrot));
-            if same {
-                if glib.module()?.new_void(cn, ent) {
-                    return Ok(true);
-                }
-                return rmod.new_read(cn, &reader, num, ach, ent);
-            }
-            glib.next();
+            same.then(|| module.clone())
+        }) else {
+            return Ok(false);
+        };
+        if gmod.new_void(cn, ent) {
+            return Ok(true);
         }
-        Ok(false)
+        rmod.new_read(cn, &reader, num, ach, ent)
     }
     /// `UnknownEntity`: from the protocol.
     fn unknown_entity(&self) -> Result<Handle<dyn Transient>, Failure> {
@@ -202,23 +211,19 @@ type ReaderCase = (
 /// The reader module, case number and protocol type of the first reader module that
 /// recognises record `num`.
 fn reader_case(
-    rlib: &mut InterfaceReaderLib,
+    rlib: &InterfaceReaderLib,
     reader: &Handle<dyn InterfaceFileReaderData>,
     num: i32,
-) -> Result<Option<ReaderCase>, Failure> {
-    rlib.start();
-    while rlib.more() {
-        let rmod = rlib.module()?;
-        if let Some(module) = rmod.get() {
-            let cn = module.case_num(reader, num);
-            if cn > 0 {
-                let proto = rlib.protocol()?;
-                return Ok(proto.dynamic_type().map(|t| (rmod.clone(), cn, t)));
-            }
+) -> Option<ReaderCase> {
+    rlib.find_map(|rmod, proto| {
+        let module = rmod.get()?;
+        let cn = module.case_num(reader, num);
+        if cn > 0 {
+            proto.dynamic_type().map(|t| (rmod.clone(), cn, t))
+        } else {
+            None
         }
-        rlib.next();
-    }
-    Ok(None)
+    })
 }
 
 /// The protocol, dereferenced natively without a check.

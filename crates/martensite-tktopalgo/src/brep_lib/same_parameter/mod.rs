@@ -184,9 +184,11 @@ fn get_edge_tol(edge: &Edge, face: &Face) -> Result<Option<f64>, Failure> {
     let (surface, location) = BRepTool::surface_with_location(face)?;
     let relative = location.predivided(edge.location())?;
     let tedge = edge_tshape(edge, "BRepLib::SameParameter")?;
-    if tedge.curves().iter().any(|cr| {
-        cr.get()
-            .is_some_and(|cr| cr.is_curve_on_surface_at(&surface, &relative))
+    if tedge.with_curves(|curves| {
+        curves.iter().any(|cr| {
+            cr.get()
+                .is_some_and(|cr| cr.is_curve_on_surface_at(&surface, &relative))
+        })
     }) {
         return Ok(None);
     }

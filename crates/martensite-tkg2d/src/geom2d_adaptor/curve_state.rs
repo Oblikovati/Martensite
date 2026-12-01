@@ -156,8 +156,55 @@ fn drop_caches(data: &mut CurveData) {
     }
 }
 
-fn is_class<T: RuntimeTyped>(curve: &Handle<dyn Geom2dCurve>) -> bool {
-    curve.is_instance(T::static_type())
+// Kind and data from the exact dynamic type via a single `dynamic_type()` pointer dispatch.
+fn classify(
+    state: &mut AdaptorState,
+    curve: &Handle<dyn Geom2dCurve>,
+    first: f64,
+    last: f64,
+) -> Result<(), Failure> {
+    let Some(dt) = curve.dynamic_type() else {
+        state.type_curve = CurveType::OtherCurve;
+        state.data = CurveData::None;
+        return Ok(());
+    };
+    let (kind, data): (CurveType, CurveData) = if std::ptr::eq(dt, Geom2dLine::static_type()) {
+        let line = borrow_curve::<Geom2dLine>(curve)?;
+        (CurveType::Line, CurveData::Line(line.lin2d()))
+    } else if std::ptr::eq(dt, Geom2dBSplineCurve::static_type()) {
+        (CurveType::BSplineCurve, bspline_data(curve))
+    } else if std::ptr::eq(dt, Geom2dCircle::static_type()) {
+        let circle = borrow_curve::<Geom2dCircle>(curve)?;
+        (CurveType::Circle, CurveData::Circle(circle.circ2d()?))
+    } else if std::ptr::eq(dt, Geom2dTrimmedCurve::static_type()) {
+        let trimmed = borrow_curve::<Geom2dTrimmedCurve>(curve)?;
+        let basis: Handle<dyn Geom2dCurve> = trimmed.basis_curve();
+        return load_range(state, &basis, first, last);
+    } else if std::ptr::eq(dt, Geom2dEllipse::static_type()) {
+        let ellipse = borrow_curve::<Geom2dEllipse>(curve)?;
+        (CurveType::Ellipse, CurveData::Ellipse(ellipse.elips2d()?))
+    } else if std::ptr::eq(dt, Geom2dBezierCurve::static_type()) {
+        (CurveType::BezierCurve, bezier_data(curve))
+    } else if std::ptr::eq(dt, Geom2dOffsetCurve::static_type()) {
+        (CurveType::OffsetCurve, offset_data(curve, first, last)?)
+    } else if std::ptr::eq(dt, Geom2dHyperbola::static_type()) {
+        let hyperbola = borrow_curve::<Geom2dHyperbola>(curve)?;
+        (
+            CurveType::Hyperbola,
+            CurveData::Hyperbola(hyperbola.hypr2d()?),
+        )
+    } else if std::ptr::eq(dt, Geom2dParabola::static_type()) {
+        let parabola = borrow_curve::<Geom2dParabola>(curve)?;
+        (
+            CurveType::Parabola,
+            CurveData::Parabola(parabola.parab2d()?),
+        )
+    } else {
+        (CurveType::OtherCurve, CurveData::None)
+    };
+    state.type_curve = kind;
+    state.data = data;
+    Ok(())
 }
 
 /// Borrow concrete curve state without retaining another owner.
@@ -172,67 +219,6 @@ pub(super) fn borrow_curve<T: RuntimeTyped + Transient>(
             T::TYPE_NAME
         ))
     })
-}
-
-// Kind and data from the exact dynamic type, as the defined `DynamicType() ==` chain.
-fn classify(
-    state: &mut AdaptorState,
-    curve: &Handle<dyn Geom2dCurve>,
-    first: f64,
-    last: f64,
-) -> Result<(), Failure> {
-    if is_class::<Geom2dTrimmedCurve>(curve) {
-        let basis: Handle<dyn Geom2dCurve> =
-            borrow_curve::<Geom2dTrimmedCurve>(curve)?.basis_curve();
-        return load_range(state, &basis, first, last);
-    }
-    let (kind, data): (CurveType, CurveData) = if let Some(elementary) = elementary_data(curve)? {
-        elementary
-    } else if is_class::<Geom2dBezierCurve>(curve) {
-        (CurveType::BezierCurve, bezier_data(curve))
-    } else if is_class::<Geom2dBSplineCurve>(curve) {
-        (CurveType::BSplineCurve, bspline_data(curve))
-    } else if is_class::<Geom2dOffsetCurve>(curve) {
-        (CurveType::OffsetCurve, offset_data(curve, first, last)?)
-    } else {
-        (CurveType::OtherCurve, CurveData::None)
-    };
-    state.type_curve = kind;
-    state.data = data;
-    Ok(())
-}
-
-fn elementary_data(
-    curve: &Handle<dyn Geom2dCurve>,
-) -> Result<Option<(CurveType, CurveData)>, Failure> {
-    Ok(Some(if is_class::<Geom2dCircle>(curve) {
-        (
-            CurveType::Circle,
-            CurveData::Circle(borrow_curve::<Geom2dCircle>(curve)?.circ2d()?),
-        )
-    } else if is_class::<Geom2dLine>(curve) {
-        (
-            CurveType::Line,
-            CurveData::Line(borrow_curve::<Geom2dLine>(curve)?.lin2d()),
-        )
-    } else if is_class::<Geom2dEllipse>(curve) {
-        (
-            CurveType::Ellipse,
-            CurveData::Ellipse(borrow_curve::<Geom2dEllipse>(curve)?.elips2d()?),
-        )
-    } else if is_class::<Geom2dParabola>(curve) {
-        (
-            CurveType::Parabola,
-            CurveData::Parabola(borrow_curve::<Geom2dParabola>(curve)?.parab2d()?),
-        )
-    } else if is_class::<Geom2dHyperbola>(curve) {
-        (
-            CurveType::Hyperbola,
-            CurveData::Hyperbola(borrow_curve::<Geom2dHyperbola>(curve)?.hypr2d()?),
-        )
-    } else {
-        return Ok(None);
-    }))
 }
 
 fn bezier_data(curve: &Handle<dyn Geom2dCurve>) -> CurveData {

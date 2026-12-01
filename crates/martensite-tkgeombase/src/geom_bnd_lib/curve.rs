@@ -274,14 +274,17 @@ impl Curve<'static> {
     /// of `Box(Tol)`); other kinds use OtherCurve on a GeomAdaptorCurve;
     /// `Curve::from_curve(&handle)?`.
     pub fn from_curve(curve: &Handle<dyn GeomCurve>) -> Result<Self, Failure> {
-        let mut detection: Handle<dyn GeomCurve> = curve.clone();
         let mut adaptor_owned: Option<GeomAdaptorCurve> = None;
-        let trimmed: Handle<GeomTrimmedCurve> = curve.cast();
-        if let Some(trimmed) = trimmed.get() {
-            adaptor_owned = Some(GeomAdaptorCurve::with_curve(curve)?);
-            detection = trimmed.basis_curve();
-        }
-        let (curve_type, evaluator) = match detect(&detection) {
+        let basis_holder: Handle<dyn GeomCurve>;
+        let detection: &Handle<dyn GeomCurve> =
+            if let Some(trimmed) = curve.downcast_ref::<GeomTrimmedCurve>() {
+                adaptor_owned = Some(GeomAdaptorCurve::with_curve(curve)?);
+                basis_holder = trimmed.basis_curve();
+                &basis_holder
+            } else {
+                curve
+            };
+        let (curve_type, evaluator) = match detect(detection) {
             Some(found) => found,
             None => {
                 if adaptor_owned.is_none() {

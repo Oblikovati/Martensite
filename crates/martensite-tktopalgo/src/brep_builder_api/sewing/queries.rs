@@ -169,9 +169,9 @@ impl BRepBuilderAPISewing {
 
     /// The boundary a section was cut from, or the edge itself (`mySectionBound`).
     pub(crate) fn bound_of(&self, edge: &Shape) -> Shape {
-        match self.my_section_bound.find(edge) {
-            Ok(bound) => bound.clone(),
-            Err(_) => edge.clone(),
+        match self.my_section_bound.seek(edge) {
+            Some(bound) => bound.clone(),
+            None => edge.clone(),
         }
     }
 
@@ -184,9 +184,9 @@ impl BRepBuilderAPISewing {
         let reshape = live_reshape(&self.my_re_shape)?;
         for i in 1..=self.my_bound_faces.extent() {
             let bound = self.my_bound_faces.find_key(i)?.clone();
-            nb_sections += match self.my_bound_sections.find(&bound) {
-                Ok(sections) => sections.extent(),
-                Err(_) => 1,
+            nb_sections += match self.my_bound_sections.seek(&bound) {
+                Some(sections) => sections.extent(),
+                None => 1,
             };
             let image = reshape.apply(&bound, ShapeEnum::Shape)?;
             for e in Explorer::new(&image, ShapeEnum::Edge, ShapeEnum::Shape)? {

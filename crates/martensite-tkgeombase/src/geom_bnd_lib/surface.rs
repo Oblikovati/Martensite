@@ -105,31 +105,37 @@ fn exact_kind(surface: &Handle<dyn GeomSurface>) -> Option<SurfaceType> {
     fn is<T: RuntimeTyped>(surface: &Handle<dyn GeomSurface>) -> bool {
         surface.is_instance(T::static_type())
     }
-    let kinds: [(bool, SurfaceType); 10] = [
-        (is::<GeomPlane>(surface), SurfaceType::Plane),
-        (is::<GeomCylindricalSurface>(surface), SurfaceType::Cylinder),
-        (is::<GeomConicalSurface>(surface), SurfaceType::Cone),
-        (is::<GeomSphericalSurface>(surface), SurfaceType::Sphere),
-        (is::<GeomToroidalSurface>(surface), SurfaceType::Torus),
-        (is::<GeomBezierSurface>(surface), SurfaceType::BezierSurface),
-        (
-            is::<GeomBSplineSurface>(surface),
-            SurfaceType::BSplineSurface,
-        ),
-        (
-            is::<GeomSurfaceOfRevolution>(surface),
-            SurfaceType::SurfaceOfRevolution,
-        ),
-        (
-            is::<GeomSurfaceOfLinearExtrusion>(surface),
-            SurfaceType::SurfaceOfExtrusion,
-        ),
-        (is::<GeomOffsetSurface>(surface), SurfaceType::OffsetSurface),
-    ];
-    kinds
-        .into_iter()
-        .find(|(matched, _)| *matched)
-        .map(|(_, kind)| kind)
+    if is::<GeomPlane>(surface) {
+        return Some(SurfaceType::Plane);
+    }
+    if is::<GeomCylindricalSurface>(surface) {
+        return Some(SurfaceType::Cylinder);
+    }
+    if is::<GeomConicalSurface>(surface) {
+        return Some(SurfaceType::Cone);
+    }
+    if is::<GeomSphericalSurface>(surface) {
+        return Some(SurfaceType::Sphere);
+    }
+    if is::<GeomToroidalSurface>(surface) {
+        return Some(SurfaceType::Torus);
+    }
+    if is::<GeomBezierSurface>(surface) {
+        return Some(SurfaceType::BezierSurface);
+    }
+    if is::<GeomBSplineSurface>(surface) {
+        return Some(SurfaceType::BSplineSurface);
+    }
+    if is::<GeomSurfaceOfRevolution>(surface) {
+        return Some(SurfaceType::SurfaceOfRevolution);
+    }
+    if is::<GeomSurfaceOfLinearExtrusion>(surface) {
+        return Some(SurfaceType::SurfaceOfExtrusion);
+    }
+    if is::<GeomOffsetSurface>(surface) {
+        return Some(SurfaceType::OffsetSurface);
+    }
+    None
 }
 
 // The Geom surface behind an adaptor: a GeomAdaptorSurface's surface or a

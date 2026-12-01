@@ -47,6 +47,51 @@ pub fn uv_bounds_of_edge(face: &FaceView<'_>, edge: &EdgeView<'_>) -> Result<UVB
     bounds_of(&bounds)
 }
 
+/// Precomputed per-face clamping metadata reused across all edges of a face or wire.
+struct SurfaceClampContext {
+    surface_bounds: (f64, f64, f64, f64),
+    basis: Handle<dyn GeomSurface>,
+    u_periodic: bool,
+    v_periodic: bool,
+}
+
+impl SurfaceClampContext {
+    fn from_surface(surface: &Handle<dyn GeomSurface>) -> Result<Self, Failure> {
+        let Some(stored) = surface.get() else {
+            return Err(null_object(
+                "BRepTools::AddUVBounds: the face has no surface (a null dereference natively)",
+            ));
+        };
+        let surface_bounds = stored.bounds();
+        let basis = trimmed_basis(surface);
+        let Some(basis_ref) = basis.get() else {
+            return Err(null_object("BRepTools::AddUVBounds: null basis surface"));
+        };
+        let u_periodic = Axis::U.is_periodic(basis_ref);
+        let v_periodic = Axis::V.is_periodic(basis_ref);
+        Ok(Self {
+            surface_bounds,
+            basis,
+            u_periodic,
+            v_periodic,
+        })
+    }
+
+    fn clamp(&self, mut edge_box: EdgeBox) -> Result<EdgeBox, Failure> {
+        if !self.u_periodic
+            && !is_bspline_periodic(&self.basis, Axis::U, self.surface_bounds, &edge_box)?
+        {
+            edge_box.clamp(Axis::U, self.surface_bounds);
+        }
+        if !self.v_periodic
+            && !is_bspline_periodic(&self.basis, Axis::V, self.surface_bounds, &edge_box)?
+        {
+            edge_box.clamp(Axis::V, self.surface_bounds);
+        }
+        Ok(edge_box)
+    }
+}
+
 /// `BRepTools::AddUVBounds(F, B)`: adds the bounds of the edges of the FORWARD face, or
 /// the natural bounds of its surface when the edges add nothing (nothing when the
 /// face has no surface); `add_uv_bounds(&face, &mut bounds)?`.
@@ -54,6 +99,7 @@ pub fn add_uv_bounds(face: &FaceView<'_>, bounds: &mut BoundingBox2) -> Result<(
     let forward = topods::face(&face.oriented(Orientation::Forward))?;
     let (surface, location) = BRepTool::surface_with_location(&forward)?;
     let mut face_box = BoundingBox2::default();
+    let mut clamp_ctx: Option<SurfaceClampContext> = None;
     let mut explorer = Explorer::new(&forward, ShapeEnum::Edge, ShapeEnum::Shape)?;
     while explorer.more() {
         let edge = topods::edge(explorer.current())?;
@@ -62,6 +108,7 @@ pub fn add_uv_bounds(face: &FaceView<'_>, bounds: &mut BoundingBox2) -> Result<(
             &surface,
             &location,
             Orientation::Forward,
+            &mut clamp_ctx,
             &mut face_box,
         )?;
         explorer.next()?;
@@ -86,10 +133,18 @@ pub fn add_uv_bounds_of_wire(
 ) -> Result<(), Failure> {
     let (surface, location) = BRepTool::surface_with_location(face)?;
     let face_ori = face.orientation();
+    let mut clamp_ctx: Option<SurfaceClampContext> = None;
     let mut explorer = Explorer::new(wire, ShapeEnum::Edge, ShapeEnum::Shape)?;
     while explorer.more() {
         let edge = topods::edge(explorer.current())?;
-        add_uv_bounds_of_edge_on_surface(&edge, &surface, &location, face_ori, bounds)?;
+        add_uv_bounds_of_edge_on_surface(
+            &edge,
+            &surface,
+            &location,
+            face_ori,
+            &mut clamp_ctx,
+            bounds,
+        )?;
         explorer.next()?;
     }
     Ok(())
@@ -105,7 +160,15 @@ pub fn add_uv_bounds_of_edge(
     bounds: &mut BoundingBox2,
 ) -> Result<(), Failure> {
     let (surface, location) = BRepTool::surface_with_location(face)?;
-    add_uv_bounds_of_edge_on_surface(edge, &surface, &location, face.orientation(), bounds)
+    let mut clamp_ctx: Option<SurfaceClampContext> = None;
+    add_uv_bounds_of_edge_on_surface(
+        edge,
+        &surface,
+        &location,
+        face.orientation(),
+        &mut clamp_ctx,
+        bounds,
+    )
 }
 
 fn add_uv_bounds_of_edge_on_surface(
@@ -113,6 +176,7 @@ fn add_uv_bounds_of_edge_on_surface(
     surface: &Handle<dyn GeomSurface>,
     location: &martensite_tkmath::toploc::Location,
     face_orientation: Orientation,
+    clamp_ctx: &mut Option<SurfaceClampContext>,
     bounds: &mut BoundingBox2,
 ) -> Result<(), Failure> {
     let found = if face_orientation == Orientation::Reversed {
@@ -132,7 +196,11 @@ fn add_uv_bounds_of_edge_on_surface(
     } else {
         curve_box.get()?
     };
-    let edge_box = clamped_edge_box_on_surface(surface, EdgeBox::new(xmin, ymin, xmax, ymax))?;
+    let ctx = match clamp_ctx {
+        Some(existing) => existing,
+        None => clamp_ctx.insert(SurfaceClampContext::from_surface(surface)?),
+    };
+    let edge_box = ctx.clamp(EdgeBox::new(xmin, ymin, xmax, ymax))?;
     let mut surface_box = BoundingBox2::default();
     surface_box.update_bounds(
         [edge_box.xmin, edge_box.ymin],
@@ -142,36 +210,9 @@ fn add_uv_bounds_of_edge_on_surface(
     Ok(())
 }
 
-/// The p-curve box clamped to the bounds of `surface` (its basis for a
-/// rectangular trimmed surface, whose bounds are read before the unwrap).
-fn clamped_edge_box_on_surface(
-    surface: &Handle<dyn GeomSurface>,
-    mut edge_box: EdgeBox,
-) -> Result<EdgeBox, Failure> {
-    let Some(stored) = surface.get() else {
-        return Err(null_object(
-            "BRepTools::AddUVBounds: the face has no surface (a null dereference natively)",
-        ));
-    };
-    let surface_bounds = stored.bounds();
-    let basis = trimmed_basis(surface);
-    let Some(basis_ref) = basis.get() else {
-        return Err(null_object("BRepTools::AddUVBounds: null basis surface"));
-    };
-    for axis in [Axis::U, Axis::V] {
-        if axis.is_periodic(basis_ref)
-            || is_bspline_periodic(&basis, axis, surface_bounds, &edge_box)?
-        {
-            continue;
-        }
-        edge_box.clamp(axis, surface_bounds);
-    }
-    Ok(edge_box)
-}
-
 /// The basis surface of a `Geom_RectangularTrimmedSurface`, the surface otherwise.
 fn trimmed_basis(surface: &Handle<dyn GeomSurface>) -> Handle<dyn GeomSurface> {
-    match surface.downcast::<GeomRectangularTrimmedSurface>().get() {
+    match surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
         Some(trimmed) => trimmed.basis_surface(),
         None => surface.clone(),
     }

@@ -293,7 +293,7 @@ impl TopOpeBRepBuildBuilder {
         for ic in curve_indices(h, false) {
             for start in [true, false] {
                 let (rcurve, rstart) = h.ds().find_equivalent_curve_point(ic, start);
-                let Ok(v) = m.find(&(2 * rcurve + if rstart { 0 } else { 1 })) else {
+                let Some(v) = m.seek(&(2 * rcurve + if rstart { 0 } else { 1 })) else {
                     continue;
                 };
                 if let Some((ig, true)) = find_curve_end(h, ic, start)? {

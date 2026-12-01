@@ -162,9 +162,9 @@ impl Modifier {
         state: &mut RebuildState,
     ) -> Result<(), Failure> {
         let builder = BRepBuilder::default();
-        state.rebuild = self.ns_info.is_bound(face);
         let mut new_face = Face::default();
-        if let Ok(info) = self.ns_info.find(face) {
+        if let Some(info) = self.ns_info.seek(face) {
+            state.rebuild = true;
             state.rev_wires = info.rev_wires;
             let location = info.location.predivided(face.location())?;
             builder.make_face_on_located_surface(
@@ -179,6 +179,8 @@ impl Modifier {
             }
             builder.natural_restriction(&new_face, BRepTool::natural_restriction(face)?)?;
             *result = new_face.clone().into_shape();
+        } else {
+            state.rebuild = false;
         }
         let mut triangulation = Handle::<Triangulation>::default();
         if m.new_triangulation(face, &mut triangulation)? {
@@ -205,9 +207,9 @@ impl Modifier {
         state: &mut RebuildState,
     ) -> Result<(), Failure> {
         let builder = BRepBuilder::default();
-        state.rebuild = self.nc_info.is_bound(edge);
         let mut new_edge = Edge::default();
-        if let Ok(info) = self.nc_info.find(edge) {
+        if let Some(info) = self.nc_info.seek(edge) {
+            state.rebuild = true;
             if info.curve.is_null() {
                 builder.make_edge(&mut new_edge)?;
                 builder.degenerated(&new_edge, BRepTool::degenerated(edge)?)?;
@@ -227,6 +229,8 @@ impl Modifier {
             builder.same_parameter(&new_edge, BRepTool::same_parameter(edge)?)?;
             builder.same_range(&new_edge, BRepTool::same_range(edge)?)?;
             *result = new_edge.clone().into_shape();
+        } else {
+            state.rebuild = false;
         }
         let mut polygon = Handle::<Polygon3D>::default();
         if m.new_polygon(edge, &mut polygon)? {

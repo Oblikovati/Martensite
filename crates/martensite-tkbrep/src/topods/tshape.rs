@@ -5,6 +5,7 @@ use martensite_tkernel::standard::dump::{self, DumpOutput, DumpStream};
 use martensite_tkernel::standard::{Failure, Handle, SharedState, Transient};
 use martensite_tkg3d::top_abs::ShapeEnum;
 use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::bit_layout::*;
 
@@ -26,6 +27,7 @@ pub(crate) struct TShapeFields {
 /// ```
 pub struct TShapeBase {
     shape_type: ShapeEnum,
+    nb_children: AtomicUsize,
     pub(crate) fields: SharedState<TShapeFields>,
 }
 
@@ -33,6 +35,7 @@ impl Default for TShapeBase {
     fn default() -> Self {
         Self {
             shape_type: ShapeEnum::Compound,
+            nb_children: AtomicUsize::new(0),
             fields: SharedState::default(),
         }
     }
@@ -45,6 +48,7 @@ impl TShapeBase {
         let state = shape_type as u16 | BIT_FREE | BIT_MODIFIED | BIT_ORIENTABLE;
         Self {
             shape_type,
+            nb_children: AtomicUsize::new(0),
             fields: SharedState::new(TShapeFields {
                 shapes: Vec::new(),
                 state,
@@ -84,15 +88,18 @@ impl TShapeBase {
         self.fields.read().shapes.get(index).cloned()
     }
 
-    /// `myShapes.Length()`.
-    fn child_count(&self) -> usize {
-        self.fields.read().shapes.len()
+    /// `myShapes.Length()`, readable without locking.
+    #[inline]
+    pub(crate) fn child_count(&self) -> usize {
+        self.nb_children.load(Ordering::Acquire)
     }
 
     /// `myShapes.Append(aChild); Modified(true)` of `TopoDS_Builder::Add`.
     pub(crate) fn append_child(&self, child: Shape) {
         let mut fields = self.fields.write();
         fields.shapes.push(child);
+        self.nb_children
+            .store(fields.shapes.len(), Ordering::Release);
         fields.state = modified_state(fields.state, true);
     }
 
@@ -104,6 +111,8 @@ impl TShapeBase {
             return false;
         };
         fields.shapes.remove(position);
+        self.nb_children
+            .store(fields.shapes.len(), Ordering::Release);
         fields.state = modified_state(fields.state, true);
         true
     }

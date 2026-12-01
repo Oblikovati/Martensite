@@ -24,25 +24,32 @@ struct FreeRows {
 }
 
 impl LeastSquare {
-    // `B(c, .) += sum_i TheWeights(i) VB(c, i) myPoints(i, .)`, accumulated per pole
-    // in a temporary row as natively.
+    // `B(c, .) += sum_i TheWeights(i) VB(c, i) myPoints(i, .)`, accumulated directly
+    // into `b`'s contiguous row slices.
     pub(super) fn right_hand_side(
         &self,
         weights: &Vector<'_>,
         mut b: Matrix<'static>,
     ) -> Matrix<'static> {
-        let nbcol: i32 = self.nbcol();
-        let mut tmppoints: Vec<f64> = vec![0.0; nbcol as usize];
-        for c in 1..=self.my_degre + 1 {
-            tmppoints.fill(0.0);
-            for i in 1..=self.my_nbdiscret {
-                let coeff: f64 = weights[i] * self.my_vb[(c, i)];
-                for (j, sum) in (1..).zip(tmppoints.iter_mut()) {
-                    *sum += self.my_points[(i, j)] * coeff;
+        let nbcol = self.nbcol() as usize;
+        let nbdiscret = self.my_nbdiscret as usize;
+        let classe = (self.my_degre + 1) as usize;
+        let w = weights.as_slice();
+        let vb = self.my_vb.cells();
+        let vb_stride = self.my_vb.col_size();
+        let pts = self.my_points.cells();
+        let pts_stride = self.my_points.col_size();
+        let b_stride = b.col_size();
+        let b_cells = b.cells_mut();
+        for c in 0..classe {
+            let vb_row = &vb[c * vb_stride..c * vb_stride + nbdiscret];
+            let b_row = &mut b_cells[c * b_stride..c * b_stride + nbcol];
+            for i in 0..nbdiscret {
+                let coeff = w[i] * vb_row[i];
+                let pt_row = &pts[i * pts_stride..i * pts_stride + nbcol];
+                for j in 0..nbcol {
+                    b_row[j] += pt_row[j] * coeff;
                 }
-            }
-            for (k, sum) in (1..).zip(&tmppoints) {
-                b[(c, k)] += *sum;
             }
         }
         b
@@ -67,11 +74,29 @@ impl LeastSquare {
     // `myPoles(i, .) += sum_j ib(i, j) rhs(j, .)` for `i, j` in the free rows, the
     // loop order of both retained solutions.
     fn add_product(&mut self, ib: &Matrix<'_>, rhs: &Matrix<'_>, rows: FreeRows) {
+        let nbcol = self.nbcol() as usize;
+        let ib_row_lo = ib.lower_row();
+        let ib_col_lo = ib.lower_col();
+        let ib_stride = ib.col_size();
+        let ib_cells = ib.cells();
+        let rhs_row_lo = rhs.lower_row();
+        let rhs_col0 = (1 - rhs.lower_col()) as usize;
+        let rhs_stride = rhs.col_size();
+        let rhs_cells = rhs.cells();
+        let poles_row_lo = self.my_poles.lower_row();
+        let poles_col0 = (1 - self.my_poles.lower_col()) as usize;
+        let poles_stride = self.my_poles.col_size();
+        let poles_cells = self.my_poles.cells_mut();
         for i in rows.bdeb..=rows.bfin {
+            let p_row = &mut poles_cells
+                [((i - poles_row_lo) as usize) * poles_stride + poles_col0..][..nbcol];
+            let ib_row = &ib_cells[((i - ib_row_lo) as usize) * ib_stride..];
             for j in rows.bdeb..=rows.bfin {
-                let ibij: f64 = ib[(i, j)];
-                for k in 1..=self.nbcol() {
-                    self.my_poles[(i, k)] += ibij * rhs[(j, k)];
+                let ibij = ib_row[(j - ib_col_lo) as usize];
+                let r_row =
+                    &rhs_cells[((j - rhs_row_lo) as usize) * rhs_stride + rhs_col0..][..nbcol];
+                for k in 0..nbcol {
+                    p_row[k] += ibij * r_row[k];
                 }
             }
         }
@@ -155,17 +180,41 @@ impl LeastSquare {
     // `B(i, .) -= sum myPoles(p, .) M(i, p)` over the fixed pole rows `poles`, summed
     // left to right before the subtraction as natively.
     fn subtract_poles(&self, m: &Matrix<'_>, b: &mut Matrix<'static>, poles: &[i32]) {
-        for i in 1..=self.my_degre + 1 {
-            for k in 1..=self.nbcol() {
-                let fixed: f64 = match poles {
-                    [p] => self.my_poles[(*p, k)] * m[(i, *p)],
-                    [p, q] => {
-                        self.my_poles[(*p, k)] * m[(i, *p)] + self.my_poles[(*q, k)] * m[(i, *q)]
+        let nbcol = self.nbcol() as usize;
+        let classe = (self.my_degre + 1) as usize;
+        let m_stride = m.col_size();
+        let m_cells = m.cells();
+        let p_stride = self.my_poles.col_size();
+        let p_cells = self.my_poles.cells();
+        let b_stride = b.col_size();
+        let b_cells = b.cells_mut();
+        match poles {
+            [p] => {
+                let p_idx = (*p - 1) as usize;
+                let p_row = &p_cells[p_idx * p_stride..p_idx * p_stride + nbcol];
+                for i in 0..classe {
+                    let mip = m_cells[i * m_stride + p_idx];
+                    let b_row = &mut b_cells[i * b_stride..i * b_stride + nbcol];
+                    for k in 0..nbcol {
+                        b_row[k] -= p_row[k] * mip;
                     }
-                    _ => 0.0,
-                };
-                b[(i, k)] -= fixed;
+                }
             }
+            [p, q] => {
+                let p_idx = (*p - 1) as usize;
+                let q_idx = (*q - 1) as usize;
+                let p_row = &p_cells[p_idx * p_stride..p_idx * p_stride + nbcol];
+                let q_row = &p_cells[q_idx * p_stride..q_idx * p_stride + nbcol];
+                for i in 0..classe {
+                    let mip = m_cells[i * m_stride + p_idx];
+                    let miq = m_cells[i * m_stride + q_idx];
+                    let b_row = &mut b_cells[i * b_stride..i * b_stride + nbcol];
+                    for k in 0..nbcol {
+                        b_row[k] -= p_row[k] * mip + q_row[k] * miq;
+                    }
+                }
+            }
+            _ => {}
         }
     }
 

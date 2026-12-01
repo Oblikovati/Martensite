@@ -54,7 +54,10 @@ impl Explorer {
         to_find: ShapeEnum,
         to_avoid: ShapeEnum,
     ) -> Result<Self, Failure> {
-        let mut explorer = Self::default();
+        let mut explorer = Self {
+            stack: Vec::with_capacity(6),
+            ..Self::default()
+        };
         explorer.init(shape, to_find, to_avoid)?;
         Ok(explorer)
     }

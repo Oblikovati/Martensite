@@ -12,14 +12,14 @@ impl DataStructure {
 
     /// Resolves the final representative; `ds.shape_sd(3) == Some(8)`.
     pub fn shape_sd(&self, source: i32) -> Option<i32> {
-        let first = self.same_domain_vertices.find(&source).ok()?;
+        let first = self.same_domain_vertices.seek(&source)?;
         Some(self.same_domain_index(*first))
     }
 
     /// Resolves a chain, retaining unmapped indices; `ds.same_domain_index(3)`.
     pub fn same_domain_index(&self, source: i32) -> i32 {
         let mut representative = source;
-        while let Ok(next) = self.same_domain_vertices.find(&representative) {
+        while let Some(next) = self.same_domain_vertices.seek(&representative) {
             representative = *next;
         }
         representative

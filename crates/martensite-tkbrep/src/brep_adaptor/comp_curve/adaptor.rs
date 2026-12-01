@@ -65,7 +65,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
     }
     /// C0 for several edges, else the continuity of the only edge.
     fn continuity(&self) -> Result<Shape, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         if state.curves()?.len() > 1 {
             return Ok(Shape::C0);
         }
@@ -73,7 +73,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
     }
     /// The sum of the interval counts of the edges.
     fn nb_intervals(&self, shape: Shape) -> Result<i32, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let mut count = 0;
         for index in 1..=state.curves()?.len() as i32 {
             count += state.curve(index)?.nb_intervals(shape)?;
@@ -84,7 +84,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
     /// for an edge parsed backwards), the shared bound written once; the output is
     /// indexed from 1 whatever its lower bound, as natively.
     fn intervals(&self, bounds: &mut Array1<'_, f64>, shape: Shape) -> Result<(), Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let mut k = 1;
         for index in 1..=state.curves()?.len() as i32 {
             let edge_bounds = edge_intervals(&state, index, shape)?;
@@ -111,7 +111,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
         last: f64,
         tolerance: f64,
     ) -> Result<Handle<dyn Adaptor3dCurve>, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let trimmed = Self::with_range(&state.wire, state.is_by_ac, first, last, tolerance)?;
         Ok(Handle::new(trimmed).into_upcast())
     }
@@ -128,7 +128,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
     }
     /// The smallest resolution of the edges (1e200 when there is none).
     fn resolution(&self, r3d: f64) -> Result<f64, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let mut result = 1.0e200;
         for index in 1..=state.curves()?.len() as i32 {
             let r = state.curve(index)?.resolution(r3d)?;
@@ -176,19 +176,19 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
         self.first_curve()?.bspline()
     }
     fn eval_d0(&self, u: f64) -> Result<Point3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let located = state.prepare(u, state.cur_index)?;
         state.curve(located.index)?.eval_d0(located.parameter)
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let located = state.prepare(u, state.cur_index)?;
         let mut result = state.curve(located.index)?.eval_d1(located.parameter)?;
         result.d1 *= located.delta;
         Ok(result)
     }
     fn eval_d2(&self, u: f64) -> Result<GeomCurveD2, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let located = state.prepare(u, state.cur_index)?;
         let d = located.delta;
         let mut result = state.curve(located.index)?.eval_d2(located.parameter)?;
@@ -197,7 +197,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
         Ok(result)
     }
     fn eval_d3(&self, u: f64) -> Result<GeomCurveD3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let located = state.prepare(u, state.cur_index)?;
         let d = located.delta;
         let mut result = state.curve(located.index)?.eval_d3(located.parameter)?;
@@ -207,7 +207,7 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
         Ok(result)
     }
     fn eval_dn(&self, u: f64, n: i32) -> Result<Vector3, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         let located = state.prepare(u, state.cur_index)?;
         let derivative = state.curve(located.index)?.eval_dn(located.parameter, n)?;
         // `std::pow(d, theN)` promotes the exponent to double: the libm `pow`, not `powi`.

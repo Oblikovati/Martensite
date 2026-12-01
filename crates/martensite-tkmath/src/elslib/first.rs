@@ -15,13 +15,11 @@ pub fn plane_d1(u: f64, v: f64, position: Axis3) -> SurfaceD1 {
     )
 }
 /// Cone point and first derivatives; `cone_d1(0.5,1.0,frame,2.0,0.3)`.
+#[inline]
 pub fn cone_d1(u: f64, v: f64, position: Axis3, radius: f64, semi_angle: f64) -> SurfaceD1 {
     let frame = Frame::of(position);
-    let (cos_u, sin_u) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
-    let (cos_a, sin_a) = (
-        martensite_cmath::cos(semi_angle),
-        martensite_cmath::sin(semi_angle),
-    );
+    let (sin_u, cos_u) = martensite_cmath::sincos(u);
+    let (sin_a, cos_a) = martensite_cmath::sincos(semi_angle);
     let ring = radius + v * sin_a;
     let (a1, a2, a3) = (ring * cos_u, ring * sin_u, v * cos_a);
     (

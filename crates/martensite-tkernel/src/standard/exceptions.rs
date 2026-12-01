@@ -16,7 +16,11 @@ macro_rules! define_standard_exceptions {
         $(
             #[doc = concat!("Constructs `", $name, "` (a `", $parent, "`); `", stringify!($function), "(\"message\")`.")]
             pub fn $function(message: &str) -> $crate::standard::Failure {
-                exception_bytes::$function(message.as_bytes())
+                if $crate::standard::Failure::default_stack_trace_length() == 0 {
+                    $crate::standard::Failure::with_type($name, message, "")
+                } else {
+                    exception_bytes::$function(message.as_bytes())
+                }
             }
         )*
         /// Constructors for byte messages; string constructors remain in the parent module.

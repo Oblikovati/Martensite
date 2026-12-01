@@ -45,7 +45,7 @@ fn reduce_off_diagonal(
         let length = (id - ir - 1).min(i - first + 1);
         if length > 0 {
             let dot = profile_dot(a, a, [k - length - 1, id - length - 1], length)?;
-            *checked_mut(a, k)? = checked(a, k)? - dot;
+            *checked_mut(a, k)? -= dot;
         }
     }
     Ok(())
@@ -59,32 +59,46 @@ fn reduce_diagonal(
     min_pivot: f64,
 ) -> Result<bool, Failure> {
     let k = j - diagonal;
+    let mut diag_val = checked(a, diagonal)?;
     for i in previous + 1..diagonal {
         let id = checked(indx, k + i)?;
-        let mut aa = checked(a, id)?;
-        if aa < 0.0 {
-            aa = -aa;
-        }
-        if aa <= min_pivot {
+        let a_id = checked(a, id)?;
+        if a_id.abs() <= min_pivot {
+            *checked_mut(a, diagonal)? = diag_val;
             return Ok(false);
         }
         let d = checked(a, i)?;
-        *checked_mut(a, i)? = d / checked(a, id)?;
-        *checked_mut(a, diagonal)? = checked(a, diagonal)? - d * checked(a, i)?;
+        let scaled = d / a_id;
+        *checked_mut(a, i)? = scaled;
+        diag_val -= d * scaled;
     }
+    *checked_mut(a, diagonal)? = diag_val;
     Ok(true)
 }
 /// `dot = dot + a(idot1 + idot) * b(idot2 + idot)` for `idot = 1..=length`.
+#[inline]
 fn profile_dot(
     left: &Vector<'_>,
     right: &Vector<'_>,
     [left_base, right_base]: [i32; 2],
     length: i32,
 ) -> Result<f64, Failure> {
+    if length <= 0 {
+        return Ok(0.0);
+    }
+    let _ = checked(left, left_base + 1)?;
+    let _ = checked(left, left_base + length)?;
+    let _ = checked(right, right_base + 1)?;
+    let _ = checked(right, right_base + length)?;
+    let l_start = (left_base + 1 - left.lower()) as usize;
+    let r_start = (right_base + 1 - right.lower()) as usize;
+    let len = length as usize;
+    let l_slice = &left.values()[l_start..l_start + len];
+    let r_slice = &right.values()[r_start..r_start + len];
     let mut dot = 0.0;
-    for idot in 1..=length {
-        // `dot += x` is the same IEEE operation as the `dot = dot + x`.
-        dot += checked(left, left_base + idot)? * checked(right, right_base + idot)?;
+    for (&l, &r) in l_slice.iter().zip(r_slice.iter()) {
+        // `dot += x` is the same IEEE operation as `dot = dot + x`.
+        dot += l * r;
     }
     Ok(dot)
 }
@@ -102,14 +116,11 @@ pub fn dactcl_solve(
     reduce_right_hand_side(a, b, indx)?;
     for i in 1..=equations {
         let id = checked(indx, i)?;
-        let mut aa = checked(a, id)?;
-        if aa < 0.0 {
-            aa = -aa;
-        }
-        if aa <= min_pivot {
+        let a_id = checked(a, id)?;
+        if a_id.abs() <= min_pivot {
             return Ok(STATUS_SINGULAR_MATRIX);
         }
-        *checked_mut(b, i)? = checked(b, i)? / checked(a, id)?;
+        *checked_mut(b, i)? /= a_id;
     }
     back_substitute(a, b, indx)?;
     Ok(STATUS_OK)
@@ -125,7 +136,7 @@ fn reduce_right_hand_side(
         let height = diagonal - previous;
         let first = j - height + 2;
         let dot = profile_dot(a, b, [previous, first - 2], height - 1)?;
-        *checked_mut(b, j)? = checked(b, j)? - dot;
+        *checked_mut(b, j)? -= dot;
         previous = diagonal;
     }
     Ok(())

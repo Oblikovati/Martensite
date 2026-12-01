@@ -196,16 +196,22 @@ pub trait ReShape: Transient {
     /// `IsRecorded(shape)` (virtual): a replacement exists for the shape (located at
     /// the identity with the location mode); `reshape.is_recorded(&s)`.
     fn is_recorded(&self, shape: &Shape) -> bool {
-        let mut shape = shape.clone();
-        if self.mode_consider_location() && shape.set_location(&Location::default(), false).is_err()
-        {
-            return false;
-        }
         if shape.is_null() {
             return false;
         }
-        self.reshape_data()
-            .with(|fields| fields.replacements.is_bound(&shape))
+        self.reshape_data().with(|fields| {
+            if fields.replacements.is_empty() {
+                return false;
+            }
+            if !fields.consider_location || shape.location().is_identity() {
+                return fields.replacements.is_bound(shape);
+            }
+            let mut key = shape.clone();
+            if key.set_location(&Location::default(), false).is_err() {
+                return false;
+            }
+            fields.replacements.is_bound(&key)
+        })
     }
 
     /// `Value(shape)` (virtual): the direct replacement (reversed for a REVERSED shape;
@@ -215,36 +221,31 @@ pub trait ReShape: Transient {
         if shape.is_null() {
             return Ok(Shape::default());
         }
-        let mut key = shape.clone();
-        let consider = self.mode_consider_location();
-        if consider {
-            key.set_location(&Location::default(), false)?;
-        }
-        let stored = self
-            .reshape_data()
-            .with(|fields| fields.replacements.seek(&key).map(Replacement::result));
-        let from_map = stored.is_some();
-        let mut result = match stored {
-            Some(mut result) => {
-                if key.orientation() == Orientation::Reversed {
-                    result.reverse();
-                }
-                result
+        let (consider, stored) = self.reshape_data().with(|fields| {
+            let consider = fields.consider_location;
+            if fields.replacements.is_empty() {
+                return Ok((consider, None));
             }
-            None => key.clone(),
-        };
-        if matches!(
-            key.orientation(),
-            Orientation::Internal | Orientation::External
-        ) {
-            result.set_orientation(key.orientation());
-        }
-        if consider {
-            let location = if from_map {
-                shape.location().multiplied(result.location())?
+            let found = if !consider || shape.location().is_identity() {
+                fields.replacements.seek(shape).map(Replacement::result)
             } else {
-                shape.location().clone()
+                let mut key = shape.clone();
+                key.set_location(&Location::default(), false)?;
+                fields.replacements.seek(&key).map(Replacement::result)
             };
+            Ok::<_, Failure>((consider, found))
+        })?;
+        let Some(mut result) = stored else {
+            return Ok(shape.clone());
+        };
+        let orientation = shape.orientation();
+        if orientation == Orientation::Reversed {
+            result.reverse();
+        } else if matches!(orientation, Orientation::Internal | Orientation::External) {
+            result.set_orientation(orientation);
+        }
+        if consider && !shape.location().is_identity() {
+            let location = shape.location().multiplied(result.location())?;
             result.set_location(&location, false)?;
         }
         Ok(result)
@@ -256,8 +257,12 @@ pub trait ReShape: Transient {
         if shape.is_null() {
             return Ok(Shape::default());
         }
-        let mut current = shape.clone();
-        let mut visited = vec![current.tshape_address()];
+        let first = self.value(shape)?;
+        if first.is_null() || first.is_same(shape) {
+            return Ok(first);
+        }
+        let mut visited = vec![shape.tshape_address(), first.tshape_address()];
+        let mut current = first;
         loop {
             let next = self.value(&current)?;
             if next.is_null() || next.is_same(&current) {

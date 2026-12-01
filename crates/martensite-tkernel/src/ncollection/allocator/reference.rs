@@ -79,6 +79,9 @@ impl BaseAllocator {
         let observed = match &self.fields.reference {
             AllocatorReference::Owned(owner) => owner.observe(),
             AllocatorReference::Storage(_) | AllocatorReference::Policy => {
+                if !self.fields.registration.ever_registered() {
+                    return None;
+                }
                 self.fields.registration.observe()
             }
         };
@@ -102,8 +105,14 @@ impl BaseAllocator {
 impl Clone for BaseAllocator {
     fn clone(&self) -> Self {
         let reference = match &self.fields.reference {
-            // A lease never changes what it retains, so its copies share one facade (#584).
+            // A lease never changes what it retains, and an unregistered policy has no source
+            // handle to retain, so copies share one facade without allocating (#584).
             AllocatorReference::Storage(_) => {
+                return Self {
+                    fields: Arc::clone(&self.fields),
+                };
+            }
+            AllocatorReference::Policy if !self.fields.registration.ever_registered() => {
                 return Self {
                     fields: Arc::clone(&self.fields),
                 };

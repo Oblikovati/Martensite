@@ -78,16 +78,31 @@ impl LeastSquare {
             Matrix::filled(self.resinit, self.resfin, self.resinit, self.resfin, 0.)
                 .map_err(|error| array_failure(error, "AppParCurves_LeastSquare::MakeTAA"))?;
         let b2_cols = self.b2.col_number();
+        let (a_row_lo, a_col_lo, a_stride) =
+            (self.a.lower_row(), self.a.lower_col(), self.a.col_size());
+        let a_cells = self.a.cells();
+        let (ta_lo, ta_stride) = (the_a.lower_row(), the_a.col_size());
+        let ta_cells = the_a.cells_mut();
         for k in self.first_p..=self.last_p {
             let indexdeb: i32 = *self.myindex.value(k)? + 1;
             let (jinit, jfin) = (
                 self.resinit.max(indexdeb),
                 self.resfin.min(indexdeb + self.deg),
             );
+            if jinit > jfin {
+                continue;
+            }
+            let a_row = &a_cells[((k - a_row_lo) as usize) * a_stride..];
+            let j0_a = (jinit - a_col_lo) as usize;
+            let j0_ta = (jinit - ta_lo) as usize;
             for i in jinit..=jfin {
-                let akj: f64 = self.a[(k, i)];
-                for j in jinit..=i {
-                    the_a[(i, j)] += self.a[(k, j)] * akj;
+                let akj: f64 = a_row[(i - a_col_lo) as usize];
+                let count = (i - jinit + 1) as usize;
+                let ta_off = ((i - ta_lo) as usize) * ta_stride + j0_ta;
+                let ta_dst = &mut ta_cells[ta_off..ta_off + count];
+                let a_src = &a_row[j0_a..j0_a + count];
+                for idx in 0..count {
+                    ta_dst[idx] += a_src[idx] * akj;
                 }
                 if let Some(rhs) = rhs.as_deref_mut() {
                     for j in 1..=b2_cols {
@@ -99,8 +114,8 @@ impl LeastSquare {
         Ok(the_a)
     }
 
-    // AA(i2) = TheA(i, j) in profile order.
-    fn store_profile(&self, the_a: &Matrix<'_>, aa: &mut Vector<'_>) -> Result<(), Failure> {
+    // AA(i2) = TheA(i, j) in profile order. Returns the number of written entries.
+    fn store_profile(&self, the_a: &Matrix<'_>, aa: &mut Vector<'_>) -> Result<i32, Failure> {
         let mut i2: i32 = 1;
         for band in self.bands()? {
             for i in band.iinit..=band.ifin {
@@ -110,7 +125,7 @@ impl LeastSquare {
                 }
             }
         }
-        Ok(())
+        Ok(i2 - 1)
     }
 
     /// `MakeTAA(TheA, TheB)` with a matrix right-hand side.
@@ -120,94 +135,12 @@ impl LeastSquare {
         tab: &mut Matrix<'_>,
     ) -> Result<(), Failure> {
         let the_a: Matrix<'static> = self.normal_matrix(Some(tab))?;
-        self.store_profile(&the_a, aa)
+        self.store_profile(&the_a, aa)?;
+        Ok(())
     }
-
-    /// `MakeTAA(TheA)`.
-    pub(super) fn make_taa_profile(&self, aa: &mut Vector<'_>) -> Result<(), Failure> {
-        let the_a: Matrix<'static> = self.normal_matrix(None)?;
-        self.store_profile(&the_a, aa)
-    }
-}
-
-/// The per-coordinate right-hand side and tangency columns of the full system.
-struct FullRhs {
-    b: Vector<'static>,
-    v1: Vector<'static>,
-    v2: Vector<'static>,
 }
 
 impl LeastSquare {
-    // myB, myV1, myV2: one row per (coordinate, point) of the fitted points.
-    fn full_rhs(&self) -> Result<FullRhs, Failure> {
-        let myfirst: i32 = self.a.lower_row();
-        let mylast: i32 = myfirst + self.nlignes - 1;
-        let mut rhs: FullRhs = FullRhs {
-            b: Vector::filled(myfirst, mylast, 0.)?,
-            v1: Vector::filled(myfirst, mylast, 0.)?,
-            v2: Vector::filled(myfirst, mylast, 0.)?,
-        };
-        let neq: i32 = self.last_p - self.first_p + 1;
-        let (first, last) = (self.first_constraint, self.last_constraint);
-        let (mut xx, mut yy): (f64, f64) = (0., 0.);
-        for i in self.first_p..=self.last_p {
-            let (ai2, aid) = (*self.a.value(i, 2)?, *self.a.value(i, self.nbpoles - 1)?);
-            if first >= Constraint::PassPoint {
-                xx = *self.a.value(i, 1)?;
-            }
-            if first >= Constraint::TangencyPoint {
-                xx += ai2;
-            }
-            if last >= Constraint::PassPoint {
-                yy = *self.a.value(i, self.nbpoles)?;
-            }
-            if last >= Constraint::TangencyPoint {
-                yy += aid;
-            }
-            self.point_rows(
-                &mut rhs,
-                i,
-                [myfirst - self.first_p, neq],
-                [ai2, aid, xx, yy],
-            )?;
-        }
-        Ok(rhs)
-    }
-
-    // The rows of point i: 3 per 3D point, 2 per 2D point, Neq apart.
-    fn point_rows(
-        &self,
-        rhs: &mut FullRhs,
-        i: i32,
-        [mut nrow, neq]: [i32; 2],
-        [ai2, aid, xx, yy]: [f64; 4],
-    ) -> Result<(), Failure> {
-        let (first, last) = (
-            self.first_constraint >= Constraint::TangencyPoint,
-            self.last_constraint >= Constraint::TangencyPoint,
-        );
-        let mut i2: i32 = 1;
-        let widths = std::iter::repeat_n(3, self.nb_p as usize)
-            .chain(std::iter::repeat_n(2, self.nb_p2d as usize));
-        for width in widths {
-            for c in 0..width {
-                let row: i32 = i + nrow + c * neq;
-                if first {
-                    *rhs.v1.change_value(row)? = ai2 * *self.vec1t.value(i2 + c)?;
-                }
-                if last {
-                    *rhs.v2.change_value(row)? = -aid * *self.vec2t.value(i2 + c)?;
-                }
-                *rhs.b.change_value(row)? = *self.mypoints.value(i, i2 + c)?
-                    - xx * *self.mypoints.value(self.myfirstp, i2 + c)?
-                    - yy * *self.mypoints.value(self.mylastp, i2 + c)?;
-            }
-            i2 += width;
-            nrow += width * neq;
-        }
-        Ok(())
-    }
-
     /// `MakeTAA(TheA, TheB)` with a vector right-hand side: the full system of every
     /// coordinate block plus the lambda columns.
     pub(super) fn make_taa_full(
@@ -218,60 +151,163 @@ impl LeastSquare {
         let both: bool = self.first_constraint >= Constraint::TangencyPoint
             && self.last_constraint >= Constraint::TangencyPoint;
         let ninc1: i32 = if both { self.ninc - 1 } else { self.ninc };
-        let rhs: FullRhs = self.full_rhs()?;
         let mut the_v1: Vector<'static> = Vector::filled(1, self.ninc, 0.)?;
         let mut the_v2: Vector<'static> = Vector::filled(1, self.ninc, 0.)?;
-        let sums: [f64; 5] = self.full_products(&rhs, [&mut the_v1, &mut the_v2], tab)?;
+        let sums: [f64; 5] = self.full_products([&mut the_v1, &mut the_v2], tab)?;
         self.lambda_entries(sums, ninc1, [&mut the_v1, &mut the_v2], tab)?;
         self.copy_blocks(the_a)?;
         self.lambda_columns(the_a, ninc1, [&the_v1, &the_v2])
     }
 
-    // tA myB into tab, tA myV1 and tA myV2 into TheV1, TheV2, and the lambda sums
-    // [taf1, taf2, taf3, tab1, tab2].
+    // Fused tA myB into tab, tA myV1 and tA myV2 into TheV1, TheV2, and the lambda sums
+    // [taf1, taf2, taf3, tab1, tab2] without materializing temporary FullRhs vectors.
     fn full_products(
         &self,
-        rhs: &FullRhs,
         [the_v1, the_v2]: [&mut Vector<'_>; 2],
         tab: &mut Vector<'_>,
     ) -> Result<[f64; 5], Failure> {
-        let (first, last) = (
-            self.first_constraint >= Constraint::TangencyPoint,
-            self.last_constraint >= Constraint::TangencyPoint,
-        );
-        let (neq, nincx) = (
-            self.last_p - self.first_p + 1,
-            self.resfin - self.resinit + 1,
-        );
+        let (first_c, last_c) = (self.first_constraint, self.last_constraint);
+        let first_p_pass = first_c >= Constraint::PassPoint;
+        let last_p_pass = last_c >= Constraint::PassPoint;
+        let first = first_c >= Constraint::TangencyPoint;
+        let last = last_c >= Constraint::TangencyPoint;
+        let nincx = self.resfin - self.resinit + 1;
         let [mut taf1, mut taf2, mut taf3, mut tab1, mut tab2] = [0.; 5];
-        let (mut v1, mut v2): (f64, f64) = (0., 0.);
+        if self.first_p > self.last_p || self.na <= 0 {
+            return Ok([taf1, taf2, taf3, tab1, tab2]);
+        }
+        // Validate loop-invariant bounds once so the inner loop indexes slices directly.
+        let _ = self.a.value(self.first_p, 1)?;
+        let _ = self.a.value(self.last_p, self.nbpoles)?;
+        let _ = self.mypoints.value(self.first_p, 1)?;
+        let _ = self.mypoints.value(self.last_p, self.na)?;
+        let _ = self.mypoints.value(self.myfirstp, 1)?;
+        let _ = self.mypoints.value(self.myfirstp, self.na)?;
+        let _ = self.mypoints.value(self.mylastp, 1)?;
+        let _ = self.mypoints.value(self.mylastp, self.na)?;
+        if first {
+            let _ = self.vec1t.value(1)?;
+            let _ = self.vec1t.value(self.na)?;
+        }
+        if last {
+            let _ = self.vec2t.value(1)?;
+            let _ = self.vec2t.value(self.na)?;
+        }
+        let max_u = (self.na - 1) * nincx + (self.resfin - self.resinit + 1);
+        if max_u >= 1 {
+            let _ = tab.value(1)?;
+            let _ = tab.value(max_u)?;
+            if first {
+                let _ = the_v1.value(1)?;
+                let _ = the_v1.value(max_u)?;
+            }
+            if last {
+                let _ = the_v2.value(1)?;
+                let _ = the_v2.value(max_u)?;
+            }
+        }
+        if self.resinit <= self.resfin {
+            let _ = self.a.value(self.first_p, self.resinit)?;
+            let _ = self.a.value(self.last_p, self.resfin)?;
+        }
+        let a_row_lo = self.a.lower_row();
+        let a_col_lo = self.a.lower_col();
+        let a_stride = self.a.col_size();
+        let a_cells = self.a.cells();
+        let col1 = (1 - a_col_lo) as usize;
+        let col2 = (2 - a_col_lo) as usize;
+        let col_nm1 = (self.nbpoles - 1 - a_col_lo) as usize;
+        let col_n = (self.nbpoles - a_col_lo) as usize;
+        let mp_row_lo = self.mypoints.lower_row();
+        let mp_col_lo = self.mypoints.lower_col();
+        let mp_stride = self.mypoints.col_size();
+        let mp_cells = self.mypoints.cells();
+        let mp_col0 = (1 - mp_col_lo) as usize;
+        let na_usize = self.na as usize;
+        let first_mp_row =
+            &mp_cells[((self.myfirstp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
+        let last_mp_row =
+            &mp_cells[((self.mylastp - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
+        let v1t_lo = self.vec1t.lower();
+        let v1t_slice = self.vec1t.as_slice();
+        let v1t_off = (1 - v1t_lo) as usize;
+        let v2t_lo = self.vec2t.lower();
+        let v2t_slice = self.vec2t.as_slice();
+        let v2t_off = (1 - v2t_lo) as usize;
+        let tab_lo = tab.lower();
+        let tab_slice = tab.as_mut_slice();
+        let tv1_lo = the_v1.lower();
+        let tv1_slice = the_v1.as_mut_slice();
+        let tv2_lo = the_v2.lower();
+        let tv2_slice = the_v2.as_mut_slice();
         for k in self.first_p..=self.last_p {
             let indexdeb: i32 = *self.myindex.value(k)? + 1;
             let (jinit, jfin) = (
                 self.resinit.max(indexdeb),
                 self.resfin.min(indexdeb + self.deg),
             );
-            let k1: i32 = k + self.a.lower_row() - self.first_p;
+            let a_row = &a_cells[((k - a_row_lo) as usize) * a_stride..];
+            let (ai2, aid) = (a_row[col2], a_row[col_nm1]);
+            let mut xx = if first_p_pass { a_row[col1] } else { 0.0 };
+            if first {
+                xx += ai2;
+            }
+            let mut yy = if last_p_pass { a_row[col_n] } else { 0.0 };
+            if last {
+                yy += aid;
+            }
+            let mp_row = &mp_cells[((k - mp_row_lo) as usize) * mp_stride + mp_col0..][..na_usize];
+            let j_len = (jfin - jinit + 1).max(0) as usize;
+            let a_span = &a_row[(jinit - a_col_lo) as usize..(jinit - a_col_lo) as usize + j_len];
             for i in 0..self.na {
-                let nb: i32 = i * neq + k1;
-                if first {
-                    v1 = *rhs.v1.value(nb)?;
-                }
-                if last {
-                    v2 = *rhs.v2.value(nb)?;
-                }
-                let b: f64 = *rhs.b.value(nb)?;
-                let inc: i32 = i * nincx - self.resinit + 1;
-                for j in jinit..=jfin {
-                    let akj: f64 = *self.a.value(k, j)?;
-                    let u: i32 = j + inc;
-                    if first {
-                        *the_v1.change_value(u)? += akj * v1;
+                let col = i as usize;
+                let v1 = if first {
+                    ai2 * v1t_slice[v1t_off + col]
+                } else {
+                    0.0
+                };
+                let v2 = if last {
+                    -aid * v2t_slice[v2t_off + col]
+                } else {
+                    0.0
+                };
+                let b: f64 = mp_row[col] - xx * first_mp_row[col] - yy * last_mp_row[col];
+                let u0 = i * nincx - self.resinit + 1 + jinit;
+                if j_len > 0 {
+                    let tab_span =
+                        &mut tab_slice[(u0 - tab_lo) as usize..(u0 - tab_lo) as usize + j_len];
+                    if first && last {
+                        let tv1_span =
+                            &mut tv1_slice[(u0 - tv1_lo) as usize..(u0 - tv1_lo) as usize + j_len];
+                        let tv2_span =
+                            &mut tv2_slice[(u0 - tv2_lo) as usize..(u0 - tv2_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv1_span[idx] += akj * v1;
+                            tv2_span[idx] += akj * v2;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else if first {
+                        let tv1_span =
+                            &mut tv1_slice[(u0 - tv1_lo) as usize..(u0 - tv1_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv1_span[idx] += akj * v1;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else if last {
+                        let tv2_span =
+                            &mut tv2_slice[(u0 - tv2_lo) as usize..(u0 - tv2_lo) as usize + j_len];
+                        for idx in 0..j_len {
+                            let akj = a_span[idx];
+                            tv2_span[idx] += akj * v2;
+                            tab_span[idx] += akj * b;
+                        }
+                    } else {
+                        for idx in 0..j_len {
+                            tab_span[idx] += a_span[idx] * b;
+                        }
                     }
-                    if last {
-                        *the_v2.change_value(u)? += akj * v2;
-                    }
-                    *tab.change_value(u)? += akj * b;
                 }
                 if first {
                     taf1 += v1 * v1;
@@ -316,19 +352,20 @@ impl LeastSquare {
 
     // TheA starts with NA copies of the block profile (one per coordinate).
     fn copy_blocks(&self, the_a: &mut Vector<'_>) -> Result<(), Failure> {
-        if self.resinit > self.resfin {
+        if self.resinit > self.resfin || self.na <= 0 {
             return Ok(());
         }
-        let nincx: i32 = self.resfin - self.resinit + 1;
-        let mut index: IntegerVector<'static> = IntegerVector::filled(1, nincx, 0)?;
-        self.search_index(&mut index)?;
-        let mut aa: Vector<'static> = Vector::filled(1, index[nincx], 0.)?;
-        self.make_taa_profile(&mut aa)?;
-        let mut kk: i32 = 1;
-        for _ in 1..=self.na {
-            for i in 1..=aa.length() {
-                *the_a.change_value(kk)? = aa[i];
-                kk += 1;
+        let block_matrix: Matrix<'static> = self.normal_matrix(None)?;
+        let block_len: i32 = self.store_profile(&block_matrix, the_a)?;
+        if self.na > 1 && block_len > 0 {
+            let total = self.na * block_len;
+            let _ = the_a.value(1)?;
+            let _ = the_a.value(total)?;
+            let base = (1 - the_a.lower()) as usize;
+            let bl = block_len as usize;
+            let slice = the_a.as_mut_slice();
+            for block in 1..self.na as usize {
+                slice.copy_within(base..base + bl, base + block * bl);
             }
         }
         Ok(())

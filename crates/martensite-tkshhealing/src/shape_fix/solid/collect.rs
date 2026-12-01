@@ -80,7 +80,7 @@ fn cached_infinity(
     classifier: &mut BRepClass3dSolidClassifier,
     status: &mut ShellStatus,
 ) -> Result<State, Failure> {
-    if let Ok(value) = status.find(shell) {
+    if let Some(value) = status.seek(shell) {
         return Ok(decode_infinity(*value));
     }
     classifier.perform_infinite_point(confusion())?;
@@ -159,7 +159,7 @@ pub(super) fn shell_infinity(
     status: &ShellStatus,
     hole: bool,
 ) -> Result<State, Failure> {
-    if let Ok(value) = status.find(shell) {
+    if let Some(value) = status.seek(shell) {
         // hole handling interprets cached zero as OUT; root handling does not.
         return Ok(if hole && *value != 1 {
             State::Out

@@ -43,18 +43,16 @@ pub fn line_value(u: f64, position: Axis1) -> Point3 {
     Point3::from(direction * u + origin)
 }
 /// Circle point `R·cos(u)·X + R·sin(u)·Y + origin`; `circle_value(0.5,frame,2.0)`.
+#[inline]
 pub fn circle_value(u: f64, position: Axis2, radius: f64) -> Point3 {
-    Frame::of(position).point(
-        radius * martensite_cmath::cos(u),
-        radius * martensite_cmath::sin(u),
-    )
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    Frame::of(position).point(radius * cosine, radius * sine)
 }
 /// Ellipse point `a·cos(u)·X + b·sin(u)·Y + origin`; `ellipse_value(0.5,frame,3.0,2.0)`.
+#[inline]
 pub fn ellipse_value(u: f64, position: Axis2, major: f64, minor: f64) -> Point3 {
-    Frame::of(position).point(
-        major * martensite_cmath::cos(u),
-        minor * martensite_cmath::sin(u),
-    )
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    Frame::of(position).point(major * cosine, minor * sine)
 }
 /// Hyperbola point `a·cosh(u)·X + b·sinh(u)·Y + origin`; `hyperbola_value(0.5,frame,3.0,2.0)`.
 pub fn hyperbola_value(u: f64, position: Axis2, major: f64, minor: f64) -> Point3 {
@@ -169,25 +167,29 @@ pub fn parabola_d2(u: f64, position: Axis2, focal: f64) -> SpaceD2 {
 }
 
 /// Circle point and derivatives up to the third; `circle_d3(0.5,frame,2.0)`.
+#[inline]
 pub fn circle_d3(u: f64, position: Axis2, radius: f64) -> SpaceD3 {
-    let (x, y) = (
-        radius * martensite_cmath::cos(u),
-        radius * martensite_cmath::sin(u),
-    );
-    let (point, first, second) = circle_d2(u, position, radius);
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    let (x, y) = (radius * cosine, radius * sine);
+    let frame = Frame::of(position);
     (
-        point,
-        first,
-        second,
-        vector(Frame::of(position).span(y, -x)),
+        frame.point(x, y),
+        vector(frame.span(-y, x)),
+        vector(frame.span(-x, -y)),
+        vector(frame.span(y, -x)),
     )
 }
 /// Ellipse point and derivatives up to the third; `ellipse_d3(0.5,frame,3.0,2.0)`.
+#[inline]
 pub fn ellipse_d3(u: f64, position: Axis2, major: f64, minor: f64) -> SpaceD3 {
-    let (cosine, sine) = (martensite_cmath::cos(u), martensite_cmath::sin(u));
-    let (point, first, second) = ellipse_d2(u, position, major, minor);
-    let third = Frame::of(position).span(sine * major, -cosine * minor);
-    (point, first, second, vector(third))
+    let (sine, cosine) = martensite_cmath::sincos(u);
+    let frame = Frame::of(position);
+    (
+        frame.point(cosine * major, sine * minor),
+        vector(frame.span(-sine * major, cosine * minor)),
+        vector(frame.span(-cosine * major, -sine * minor)),
+        vector(frame.span(sine * major, -cosine * minor)),
+    )
 }
 /// Hyperbola point and derivatives up to the third (odd derivatives coincide);
 /// `hyperbola_d3(0.5,frame,3.0,2.0)`.

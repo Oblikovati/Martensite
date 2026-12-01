@@ -181,7 +181,6 @@ impl BRepGPropTFunction {
         if u_max <= self.u_min {
             return Ok(Some(0.));
         }
-        let knots = self.surface.get_u_knots(self.u_min, u_max)?;
         self.u_function.set_v_param(p2d.y());
         let Some(coeff) = self.coefficient(v2d.y()) else {
             return Ok(None);
@@ -190,13 +189,21 @@ impl BRepGPropTFunction {
         if abs_coeff <= precision::angular() {
             return Ok(Some(0.));
         }
-        let knots: Vec<f64> = knots.iter().copied().collect();
-        let start = std::cmp::min(
-            15,
-            self.surface.u_integration_order()? / (knots.len() as i32 - 1) + 1,
-        )
-        .max(5);
-        let Some((value, local_err)) = self.u_integrals(&knots, start)? else {
+        let result = if let Some(order) = self.surface.elementary_u_order() {
+            let stack_knots = [self.u_min, u_max];
+            let start = std::cmp::min(15, order + 1).max(5);
+            self.u_integrals(&stack_knots, start)?
+        } else {
+            let knots = self.surface.get_u_knots(self.u_min, u_max)?;
+            let knots: Vec<f64> = knots.iter().copied().collect();
+            let start = std::cmp::min(
+                15,
+                self.surface.u_integration_order()? / (knots.len() as i32 - 1) + 1,
+            )
+            .max(5);
+            self.u_integrals(&knots, start)?
+        };
+        let Some((value, local_err)) = result else {
             return Ok(None);
         };
         Ok(Some(self.account(value * coeff, local_err * abs_coeff)))

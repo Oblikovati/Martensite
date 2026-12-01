@@ -161,16 +161,28 @@ impl<K: LibCtlKind> LibCtlLibrary<K> {
     /// positive case number, with that number; `None` (natively a null module and 0)
     /// when no protocol recognises it.
     pub fn select(&self, obj: &Handle<dyn Transient>) -> Option<(Handle<K::Module>, i32)> {
-        let mut current = self.thelist.clone();
+        self.find_map(|module, protocol| {
+            let live = protocol.get()?;
+            let cn = live.lib_case_number(obj);
+            (cn > 0).then(|| (module.clone(), cn))
+        })
+    }
+    /// Visits each `(module, protocol)` pair in library order without mutating the cursor
+    /// or cloning handles on non-matching nodes, returning the first `Some` produced by `f`.
+    pub fn find_map<R>(
+        &self,
+        mut f: impl FnMut(&Handle<K::Module>, &Handle<K::Protocol>) -> Option<R>,
+    ) -> Option<R> {
+        let mut owned_next;
+        let mut current = self.thelist.as_deref();
         while let Some(node) = current {
-            let protocol = node.protocol();
-            if let Some(live) = protocol.get() {
-                let cn = live.lib_case_number(obj);
-                if cn > 0 {
-                    return Some((node.module(), cn));
+            match node.visit(|global| global.and_then(|g| g.with_pair(&mut f))) {
+                Ok(found) => return Some(found),
+                Err(next) => {
+                    owned_next = next;
+                    current = owned_next.as_deref();
                 }
             }
-            current = node.next();
         }
         None
     }

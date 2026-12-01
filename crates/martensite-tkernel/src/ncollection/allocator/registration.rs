@@ -15,11 +15,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) struct SourceRegistration {
     source: SharedState<WeakHandle<dyn AllocatorSource>>,
     custom: AtomicBool,
+    registered: AtomicBool,
 }
 
 impl SourceRegistration {
     /// Records `source` as the registered alias; `registration.register(&source)`.
     pub(super) fn register(&self, source: &Handle<dyn AllocatorSource>) {
+        let addr = source.object_address();
+        if !addr.is_null() && self.source.read().object_address() == addr {
+            return;
+        }
         if source
             .dynamic_type()
             .is_some_and(|class| !builtin_source_class(class))
@@ -27,11 +32,18 @@ impl SourceRegistration {
             self.custom.store(true, Ordering::Release);
         }
         *self.source.write() = source.downgrade();
+        self.registered.store(true, Ordering::Release);
     }
 
     /// Whether a custom source class ever registered here; `registration.ever_custom()`.
     pub(super) fn ever_custom(&self) -> bool {
         self.custom.load(Ordering::Acquire)
+    }
+
+    /// Whether any source ever registered here; `registration.ever_registered()`.
+    #[inline]
+    pub(super) fn ever_registered(&self) -> bool {
+        self.registered.load(Ordering::Acquire)
     }
 
     /// The registered source, null when none registered or it retired.

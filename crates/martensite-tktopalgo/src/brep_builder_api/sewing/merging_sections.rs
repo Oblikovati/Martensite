@@ -26,14 +26,14 @@ impl BRepBuilderAPISewing {
         if taken(iedge) {
             return true;
         }
-        if let Ok(sections) = self.my_bound_sections.find(iedge)
+        if let Some(sections) = self.my_bound_sections.seek(iedge)
             && sections.iter().any(taken)
         {
             return true;
         }
-        match self.my_section_bound.find(iedge) {
-            Ok(bnd) => taken(bnd),
-            Err(_) => false,
+        match self.my_section_bound.seek(iedge) {
+            Some(bnd) => taken(bnd),
+            None => false,
         }
     }
 

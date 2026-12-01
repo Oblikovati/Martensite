@@ -220,26 +220,42 @@ impl IoStream {
         if !self.output_sentry() {
             return self;
         }
-        let padded = self.take_padding(bytes);
+        let width = usize::try_from(self.set_width(0)).unwrap_or(0);
+        let pad = width.saturating_sub(bytes.len());
+        if pad == 0 {
+            if self.put_bytes(bytes) != bytes.len() {
+                self.set_state(state::BAD);
+            }
+            return self;
+        }
+        let mut padded = vec![b' '; pad];
+        padded.extend_from_slice(bytes);
         if self.put_bytes(&padded) != padded.len() {
             self.set_state(state::BAD);
         }
         self
     }
 
-    /// Consumes `width()` for one formatted insertion: the text with the fill spaces the
-    /// default (right) adjustment puts before it.
-    fn take_padding(&mut self, text: &[u8]) -> Vec<u8> {
-        let width = usize::try_from(self.set_width(0)).unwrap_or(0);
-        let mut padded = vec![b' '; width.saturating_sub(text.len())];
-        padded.extend_from_slice(text);
-        padded
-    }
-
     /// Inserts a `long` in decimal, which `int`, `short` and `unsigned short` use;
     /// padded to a pending `width()`. Example: `stream.insert_integer(-7)`.
     pub fn insert_integer(&mut self, value: i64) -> &mut Self {
-        self.insert_bytes(value.to_string().as_bytes())
+        let mut buf = [0u8; 24];
+        let mut idx = buf.len();
+        let negative = value < 0;
+        let mut mag = value.unsigned_abs();
+        loop {
+            idx -= 1;
+            buf[idx] = b'0' + (mag % 10) as u8;
+            mag /= 10;
+            if mag == 0 {
+                break;
+            }
+        }
+        if negative {
+            idx -= 1;
+            buf[idx] = b'-';
+        }
+        self.insert_bytes(&buf[idx..])
     }
 
     /// Inserts a `double` with the default float field: `%.*g` at `precision()`,

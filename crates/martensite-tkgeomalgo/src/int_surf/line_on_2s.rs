@@ -113,12 +113,55 @@ impl IntSurfLineOn2S {
 
     /// The point of rank `index` (`Value(Index)`), a copy because the line is locked;
     /// Standard_OutOfRange outside `1..=NbPoints`. `line.value(1)?.value()`.
+    #[inline]
     pub fn value(&self, index: i32) -> Result<IntSurfPntOn2S, Failure> {
         let state = self.state.read();
         if index < 1 || index > state.len() {
             return Err(Failure::out_of_range("NCollection_Sequence::Value"));
         }
         state.seq.point(index as usize)
+    }
+
+    /// Borrows the contiguous backing slice under a single read lock when default storage is used.
+    #[inline]
+    pub(crate) fn with_contiguous_points<R>(
+        &self,
+        visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Option<R> {
+        let state = self.state.read();
+        state.seq.as_slice().map(visit)
+    }
+
+    /// Returns the last point under a single read lock, or `None` if empty.
+    #[inline]
+    pub(crate) fn last_point(&self) -> Result<Option<IntSurfPntOn2S>, Failure> {
+        let state = self.state.read();
+        let n = state.len();
+        if n == 0 {
+            return Ok(None);
+        }
+        state.seq.point(n as usize).map(Some)
+    }
+
+    /// Appends `point` under a single write lock, passing the current last point (if any)
+    /// to `should_add`: if it returns `false`, `point` is not appended.
+    #[inline]
+    pub(crate) fn add_with_last(
+        &self,
+        point: &mut IntSurfPntOn2S,
+        should_add: impl FnOnce(&IntSurfPntOn2S, &mut IntSurfPntOn2S) -> bool,
+    ) -> Result<(), Failure> {
+        let mut state = self.state.write();
+        let n = state.len();
+        if n > 0 {
+            let last = state.seq.point(n as usize)?;
+            if !should_add(&last, point) {
+                return Ok(());
+            }
+        }
+        state.seq.append(*point);
+        state.extend_boxes(point);
+        Ok(())
     }
 
     /// Reverses the order of the points (`Reverse`); the boxes do not change.

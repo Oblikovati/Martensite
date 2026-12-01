@@ -11,31 +11,39 @@ use martensite_tkgeombase::geom_lib;
 
 /// The parametric representations of the edge, in list order.
 pub(crate) fn gcurves(edge: &Edge, member: &str) -> Result<Vec<Handle<dyn BRepGCurve>>, Failure> {
-    let curves = edge_tshape(edge, member)?.curves();
-    Ok(curves
-        .iter()
-        .map(as_gcurve)
-        .filter(|g| g.is_some())
-        .collect())
+    Ok(edge_tshape(edge, member)?.with_curves(|curves| {
+        curves
+            .iter()
+            .map(as_gcurve)
+            .filter(|g| g.is_some())
+            .collect()
+    }))
 }
 
 /// `BRepLib::CheckSameRange(E, Confusion)`: whether every parametric representation of
 /// the edge has the range of the first one within `confusion`, ignoring the SameRange
 /// flag; `brep_lib::check_same_range(&edge, 1e-12)?`.
 pub fn check_same_range(edge: &Edge, confusion: f64) -> Result<bool, Failure> {
-    let mut current: Option<(f64, f64)> = None;
-    for gcurve in gcurves(edge, "BRepLib::CheckSameRange")? {
-        let (first, last) = gcurve.get().map(|g| g.range()).unwrap_or_default();
-        let Some((current_first, current_last)) = current else {
-            current = Some((first, last));
-            continue;
-        };
-        if !((current_first - first).abs() <= confusion && (current_last - last).abs() <= confusion)
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(
+        edge_tshape(edge, "BRepLib::CheckSameRange")?.with_curves(|curves| {
+            let mut current: Option<(f64, f64)> = None;
+            for representation in curves {
+                let gcurve = as_gcurve(representation);
+                let Some(g) = gcurve.get() else { continue };
+                let (first, last) = g.range();
+                let Some((current_first, current_last)) = current else {
+                    current = Some((first, last));
+                    continue;
+                };
+                if !((current_first - first).abs() <= confusion
+                    && (current_last - last).abs() <= confusion)
+                {
+                    return false;
+                }
+            }
+            true
+        }),
+    )
 }
 
 /// `BRepLib::SameRange(E, Tolerance)`: reparametrizes the p-curves of the edge

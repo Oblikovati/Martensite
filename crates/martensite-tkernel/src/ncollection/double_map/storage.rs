@@ -129,6 +129,21 @@ impl<A, B> DoubleStorage<A, B> {
     }
     /// Drops pairs in first-table bucket/chain order; `release` frees both.
     pub(super) fn clear(&mut self, release: bool) {
+        if self.payload.len() == 0 {
+            self.first.reset(release);
+            self.second.reset(release);
+            return;
+        }
+        if !std::mem::needs_drop::<A>() && !std::mem::needs_drop::<B>() {
+            self.first.reset(release);
+            self.second.reset(release);
+            if release {
+                self.payload = Default::default();
+            } else {
+                self.payload.clear();
+            }
+            return;
+        }
         let order = self.first.order();
         let payload = std::mem::take(&mut self.payload);
         self.first.reset(release);

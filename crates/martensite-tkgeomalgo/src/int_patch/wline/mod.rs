@@ -117,6 +117,7 @@ impl IntPatchWLine {
 
     /// The points, or the Standard_NullObject of a line built on a null handle (the
     /// native dereference is undefined behaviour).
+    #[inline]
     fn points(&self, member: &str) -> Result<&Handle<IntSurfLineOn2S>, Failure> {
         drop(self.state.read());
         if self.curv.is_null() {
@@ -126,6 +127,16 @@ impl IntPatchWLine {
             ));
         }
         Ok(&self.curv)
+    }
+
+    /// Borrows the contiguous point slice under a single read lock when default storage is used.
+    #[inline]
+    pub(crate) fn with_contiguous_points<R>(
+        &self,
+        member: &str,
+        visit: impl FnOnce(&[IntSurfPntOn2S]) -> R,
+    ) -> Result<Option<R>, Failure> {
+        Ok(self.points(member)?.with_contiguous_points(visit))
     }
 
     /// `SetPoint(Index, Pnt)`: the point of range `index` of the line becomes the

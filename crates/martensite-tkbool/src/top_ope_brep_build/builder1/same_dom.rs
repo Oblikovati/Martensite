@@ -35,7 +35,7 @@ impl TopOpeBRepBuildBuilder {
         let states = &self.b1d()?.my_map_of_edge_with_face_state;
         let rev = em
             .iter()
-            .find_map(|e| states.find(e).ok().copied())
+            .find_map(|e| states.seek(e).copied())
             .unwrap_or(false);
         let mut f = face.clone();
         if orig_rev {

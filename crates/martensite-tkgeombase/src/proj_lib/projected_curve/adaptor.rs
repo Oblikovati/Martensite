@@ -63,10 +63,12 @@ impl Adaptor2dCurve2d for ProjectedCurve {
         Ok(Handle::new(self.shallow_projection()?).into_upcast())
     }
     fn first_parameter(&self) -> Result<f64, Failure> {
-        live_curve(&self.snapshot().curve)?.first_parameter()
+        let curve = self.state.read().curve.clone();
+        live_curve(&curve)?.first_parameter()
     }
     fn last_parameter(&self) -> Result<f64, Failure> {
-        live_curve(&self.snapshot().curve)?.last_parameter()
+        let curve = self.state.read().curve.clone();
+        live_curve(&curve)?.last_parameter()
     }
     fn continuity(&self) -> Result<Shape, Failure> {
         Err(not_implemented("Continuity"))
@@ -89,7 +91,7 @@ impl Adaptor2dCurve2d for ProjectedCurve {
         Err(not_implemented("IsClosed"))
     }
     fn is_periodic(&self) -> Result<bool, Failure> {
-        Ok(self.snapshot().result.is_periodic())
+        Ok(self.state.read().result.is_periodic())
     }
     fn period(&self) -> Result<f64, Failure> {
         Err(not_implemented("Period"))
@@ -98,22 +100,22 @@ impl Adaptor2dCurve2d for ProjectedCurve {
         Err(not_implemented("Resolution"))
     }
     fn get_type(&self) -> Result<CurveType, Failure> {
-        Ok(self.snapshot().result.get_type())
+        Ok(self.state.read().result.get_type())
     }
     fn line(&self) -> Result<Line2, Failure> {
-        self.snapshot().result.line()
+        self.state.read().result.line()
     }
     fn circle(&self) -> Result<Circle2, Failure> {
-        self.snapshot().result.circle()
+        self.state.read().result.circle()
     }
     fn ellipse(&self) -> Result<Ellipse2, Failure> {
-        self.snapshot().result.ellipse()
+        self.state.read().result.ellipse()
     }
     fn hyperbola(&self) -> Result<Hyperbola2, Failure> {
-        self.snapshot().result.hyperbola()
+        self.state.read().result.hyperbola()
     }
     fn parabola(&self) -> Result<Parabola2, Failure> {
-        self.snapshot().result.parabola()
+        self.state.read().result.parabola()
     }
     fn degree(&self) -> Result<i32, Failure> {
         let state: ProjectedState = self.spline_state(&SPLINES, "Degree")?;
@@ -142,10 +144,10 @@ impl Adaptor2dCurve2d for ProjectedCurve {
     }
     /// The stored Bezier, not copied nor trimmed.
     fn bezier(&self) -> Result<Handle<Geom2dBezierCurve>, Failure> {
-        Ok(self.snapshot().result.bezier())
+        Ok(self.state.read().result.bezier())
     }
     /// The stored B-spline, not copied nor trimmed.
     fn bspline(&self) -> Result<Handle<Geom2dBSplineCurve>, Failure> {
-        Ok(self.snapshot().result.bspline())
+        Ok(self.state.read().result.bspline())
     }
 }

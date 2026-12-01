@@ -29,6 +29,9 @@ pub(super) fn d0(state: &CosState, u: f64) -> Result<Point3, Failure> {
 // The surface of an evaluation at `u`: the first (last) patch within TOL of the first
 // (last) curve parameter, else None (the line, circle or whole-surface branches).
 fn end_patch(state: &CosState, u: f64) -> Result<Option<&Handle<dyn Adaptor3dSurface>>, Failure> {
+    if state.first_surface.is_null() && state.last_surface.is_null() {
+        return Ok(None);
+    }
     let curve = state.curve()?;
     let (first, last) = (curve.first_parameter()?, curve.last_parameter()?);
     if (u - first).abs() < TOL && state.first_surface.is_some() {

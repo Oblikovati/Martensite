@@ -25,7 +25,7 @@ use martensite_tkmath::math::Function;
 pub struct BRepGPropUFunction {
     surface: BRepGPropFace,
     vertex: Point3,
-    coeffs: Vec<f64>,
+    coeffs: [f64; 4],
     v_param: f64,
     value_type: ValueType,
     is_by_point: bool,
@@ -37,10 +37,13 @@ impl BRepGPropUFunction {
     /// face tool, value type GProp_Unknown, V 0;
     /// `BRepGPropUFunction::new(&face, vertex, true, &[0.0; 3])`.
     pub fn new(surface: &BRepGPropFace, vertex: Point3, is_by_point: bool, coeffs: &[f64]) -> Self {
+        let mut stored = [0.0; 4];
+        let n = coeffs.len().min(4);
+        stored[..n].copy_from_slice(&coeffs[..n]);
         Self {
             surface: surface.clone(),
             vertex,
-            coeffs: coeffs.to_vec(),
+            coeffs: stored,
             v_param: 0.,
             value_type: ValueType::Unknown,
             is_by_point,

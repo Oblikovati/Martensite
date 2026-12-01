@@ -70,6 +70,14 @@ impl<K: LibCtlKind> LibCtlGlobalNode<K> {
     pub fn next(&self) -> Option<Arc<LibCtlGlobalNode<K>>> {
         self.state.read().thenext.clone()
     }
+    /// Borrows the `(module, protocol)` pair under a single read lock without cloning.
+    pub(crate) fn with_pair<R>(
+        &self,
+        f: impl FnOnce(&Handle<K::Module>, &Handle<K::Protocol>) -> R,
+    ) -> R {
+        let state = self.state.read();
+        f(&state.themod, &state.theprot)
+    }
 }
 
 /// The fields of a library node.
@@ -136,6 +144,18 @@ impl<K: LibCtlKind> LibCtlNode<K> {
     }
     fn global(&self) -> Option<Arc<LibCtlGlobalNode<K>>> {
         self.state.read().thenode.clone()
+    }
+    /// Inspects the global node under a single read lock, returning `Err(next)` only when
+    /// `f` returns `None` and traversal needs to advance.
+    pub(crate) fn visit<R>(
+        &self,
+        f: impl FnOnce(Option<&LibCtlGlobalNode<K>>) -> Option<R>,
+    ) -> Result<R, Option<Arc<LibCtlNode<K>>>> {
+        let state = self.state.read();
+        if let Some(found) = f(state.thenode.as_deref()) {
+            return Ok(found);
+        }
+        Err(state.thenext.clone())
     }
 }
 

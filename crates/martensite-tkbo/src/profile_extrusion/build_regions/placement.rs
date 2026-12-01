@@ -36,12 +36,16 @@ pub(super) fn build_located(
         vertices: profile.vertices.clone(),
         curves: profile.curves.clone(),
     };
+    let v6 = PlanarProofVersion::GeometricCompositeV6 {
+        max_components: 64,
+        max_total_subintervals: 65536,
+    };
     let regions = program::build_selected(
         &canonical,
         resolution,
         requested,
-        PlanarProofVersion::CarrierV2,
-        None,
+        v6,
+        Some(65536),
         mode,
         cancelled,
     )?;

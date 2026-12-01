@@ -133,14 +133,28 @@ impl BRepTopAdaptorTopolTool {
             state.curves.clear();
         }
         // An adaptor that raises leaves the curves of the edges before it, as natively.
+        let (face_surface, face_location) = BRepTool::surface_with_location(&face)?;
+        let mut curves = Vec::new();
         let mut explorer = Explorer::new(&face, ShapeEnum::Edge, ShapeEnum::Shape)?;
         while explorer.more() {
             let edge: Edge = topods::edge(explorer.current())?;
-            let curve = Handle::new(BRepAdaptorCurve2d::with_edge_on_face(&edge, &face)?);
-            self.state.write().curves.push(curve);
+            match BRepAdaptorCurve2d::with_edge_on_face_surface(
+                &edge,
+                &face,
+                &face_surface,
+                &face_location,
+            ) {
+                Ok(curve) => curves.push(Handle::new(curve)),
+                Err(err) => {
+                    self.state.write().curves = curves;
+                    return Err(err);
+                }
+            }
             explorer.next()?;
         }
-        self.state.write().c_iterator = None;
+        let mut state = self.state.write();
+        state.curves = curves;
+        state.c_iterator = None;
         Ok(())
     }
 

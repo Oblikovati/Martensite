@@ -31,7 +31,7 @@ impl BRepBuilderAPISewing {
             if is_node {
                 continue;
             }
-            if let Ok(inner) = self.my_cutting_node.find(v1) {
+            if let Some(inner) = self.my_cutting_node.seek(v1) {
                 for vn in inner.iter() {
                     nodes(vn.clone());
                 }
@@ -45,16 +45,18 @@ impl BRepBuilderAPISewing {
         if self.my_merged_edges.contains(sec) {
             return true;
         }
-        if let Ok(sections) = self.my_bound_sections.find(sec)
+        if let Some(sections) = self.my_bound_sections.seek(sec)
             && sections
                 .iter()
                 .any(|section| self.my_merged_edges.contains(section))
         {
             return true;
         }
-        match self.my_section_bound.find(sec) {
-            Ok(bnd) => !self.my_bound_sections.is_bound(bnd) || self.my_merged_edges.contains(bnd),
-            Err(_) => false,
+        match self.my_section_bound.seek(sec) {
+            Some(bnd) => {
+                !self.my_bound_sections.is_bound(bnd) || self.my_merged_edges.contains(bnd)
+            }
+            None => false,
         }
     }
 

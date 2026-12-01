@@ -137,13 +137,16 @@ impl BRepBuilder {
         let (tvertex, tedge) = vertex_and_edge(vertex, edge)?;
         let location = edge.location().predivided(vertex.location())?;
         let orientation = orientation_in_edge(vertex, edge, tedge);
-        for representation in tedge.curves() {
-            let gcurve = as_gcurve(&representation);
-            let Some(gcurve) = gcurve.get() else { continue };
-            if !set_range_end(gcurve, orientation, parameter)? {
-                add_point_on_curve(tvertex, gcurve, parameter, &location)?;
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                let gcurve = as_gcurve(representation);
+                let Some(gcurve) = gcurve.get() else { continue };
+                if !set_range_end(gcurve, orientation, parameter)? {
+                    add_point_on_curve(tvertex, gcurve, parameter, &location)?;
+                }
             }
-        }
+            Ok(())
+        })?;
         if orientation != Orientation::Forward && orientation != Orientation::Reversed {
             tvertex.set_modified(true);
         }
@@ -184,15 +187,13 @@ impl BRepBuilder {
         let relative = relative_to(location, vertex)?;
         let (tvertex, tedge) = vertex_and_edge(vertex, edge)?;
         let orientation = orientation_in_edge(vertex, edge, tedge);
-        let found = tedge
-            .curves()
-            .into_iter()
-            .map(|r| as_gcurve(&r))
-            .find(|gcurve| {
+        let found = tedge.with_curves(|curves| {
+            curves.iter().map(as_gcurve).find(|gcurve| {
                 gcurve
                     .get()
                     .is_some_and(|g| g.is_curve_on_surface_at(surface, location))
-            });
+            })
+        });
         let Some(gcurve) = found.as_ref().and_then(|g| g.get()) else {
             return Err(domain_error(
                 "BRep_Builder:: no pcurve",

@@ -72,7 +72,7 @@ fn write_facets(
     count: i32,
     scope: &ProgressScope<'_>,
 ) -> Result<bool, Failure> {
-    let mut chunk = Vec::with_capacity(CHUNK_FACETS * FACET_BYTES);
+    let mut chunk = Vec::with_capacity((count as usize).min(CHUNK_FACETS) * FACET_BYTES);
     for index in 1..=count {
         chunk.extend_from_slice(&facet_bytes(mesh, index)?);
         if chunk.len() == CHUNK_FACETS * FACET_BYTES {

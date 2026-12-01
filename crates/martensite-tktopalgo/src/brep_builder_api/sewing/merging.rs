@@ -82,7 +82,7 @@ impl BRepBuilderAPISewing {
     fn bound_wire(&self, bound: &Shape) -> Result<(Wire, bool), Failure> {
         let mut wire = Wire::default();
         let mut is_prev_split = false;
-        let Ok(sections) = self.my_bound_sections.find(bound) else {
+        let Some(sections) = self.my_bound_sections.seek(bound) else {
             return Ok((wire, is_prev_split));
         };
         let b = BRepBuilder::default();
@@ -118,7 +118,7 @@ impl BRepBuilderAPISewing {
             self.merge_nearest(bound, &mut target)?;
         }
         let is_merged = !merge.with_bound.is_empty();
-        let Ok(sections) = self.my_bound_sections.find(bound) else {
+        let Some(sections) = self.my_bound_sections.seek(bound) else {
             return Ok(merge);
         };
         let mut target = MergeTarget {
@@ -150,7 +150,7 @@ impl BRepBuilderAPISewing {
         for i in 1..=merge.with_bound.extent() {
             let edge = merge.with_bound.find_key(i)?;
             map_split_edges.remove_key(edge);
-            if let Ok(sections) = self.my_bound_sections.find(edge) {
+            if let Some(sections) = self.my_bound_sections.seek(edge) {
                 for sec in sections.iter() {
                     map_split_edges.remove_key(sec);
                 }

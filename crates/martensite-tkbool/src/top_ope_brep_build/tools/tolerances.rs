@@ -391,7 +391,8 @@ fn correct_edge_tolerance(e: &Edge, s: &Face, max_tol: f64) -> Result<(), Failur
     if !same_range && same_parameter {
         return Ok(());
     }
-    let Some(cref) = reference_representation(&te.curves(), te.degenerated())? else {
+    let Some(cref) = te.with_curves(|curves| reference_representation(curves, te.degenerated()))?
+    else {
         return Ok(());
     };
     let r = cref.get().expect("reference");

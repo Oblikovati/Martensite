@@ -93,7 +93,7 @@ impl TopOpeBRepBuildBuilder {
             if !kept.contains(&sp) {
                 continue;
             }
-            if let Ok(lre) = resplits.find(&sp) {
+            if let Some(lre) = resplits.seek(&sp) {
                 let lre = lre.clone();
                 self.my_memo_split.add(sp.clone());
                 Self::g_copy_list(&lre, self.change_split(&sp, sta));
