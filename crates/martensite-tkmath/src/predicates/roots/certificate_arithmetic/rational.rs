@@ -310,16 +310,17 @@ pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &B
             }
             continue;
         }
-        // Large operands (> 256 bits): Lehmer's algorithm eliminates ~30-60 bits per step.
-        if a_bits > b_bits + 62 {
+        // Large operands (> 256 bits): double-word (126-bit) Lehmer eliminates ~62 bits per
+        // multi-precision step while keeping all cofactors in u64.
+        if a_bits > b_bits + 126 {
             a %= &b;
             std::mem::swap(&mut a, &mut b);
             continue;
         }
-        let top_shift = a_bits - 62;
-        let x = top_bits_shifted(&a, top_shift);
-        let y = top_bits_shifted(&b, top_shift);
-        let (u0, v0, u1, v1, even) = lehmer_cofactors(x, y);
+        let top_shift = a_bits - 126;
+        let x = top_bits_shifted_u128(&a, top_shift);
+        let y = top_bits_shifted_u128(&b, top_shift);
+        let (u0, v0, u1, v1, even) = lehmer_cofactors_u128(x, y);
         if u1 == 0 {
             a %= &b;
             std::mem::swap(&mut a, &mut b);
@@ -351,10 +352,10 @@ pub(in crate::predicates::roots) fn positive_gcd_bigint(left: &BigInt, right: &B
     BigInt::from_biguint(Sign::Plus, a << shift)
 }
 
-/// Extracts `(n >> shift) as u64` without allocating a shifted `BigUint`.
-/// Precondition: `n.bits() <= shift + 64`.
+/// Extracts `(n >> shift) as u128` without allocating a shifted `BigUint`.
+/// Precondition: `n.bits() <= shift + 128`.
 #[inline]
-fn top_bits_shifted(n: &num_bigint::BigUint, shift: u64) -> u64 {
+fn top_bits_shifted_u128(n: &num_bigint::BigUint, shift: u64) -> u128 {
     let limb_idx = (shift / 64) as usize;
     let bit_off = (shift % 64) as u32;
     let mut digits = n.iter_u64_digits();
@@ -362,43 +363,52 @@ fn top_bits_shifted(n: &num_bigint::BigUint, shift: u64) -> u64 {
     if limb_idx >= len {
         return 0;
     }
-    let lo = digits.nth(limb_idx).unwrap_or(0);
+    let d0 = u128::from(digits.nth(limb_idx).unwrap_or(0));
+    let d1 = u128::from(digits.next().unwrap_or(0));
     if bit_off == 0 {
-        return lo;
+        return d0 | (d1 << 64);
     }
-    let hi = digits.next().unwrap_or(0);
-    (lo >> bit_off) | (hi << (64 - bit_off))
+    let d2 = u128::from(digits.next().unwrap_or(0));
+    (d0 >> bit_off) | (d1 << (64 - bit_off)) | (d2 << (128 - bit_off))
 }
 
-/// Runs single-word Lehmer steps on 62-bit prefixes `(x, y)` (`0 <= y <= x < 2^62`),
-/// returning `(u0, v0, u1, v1, even)` such that every step is exact on `(a, b)`.
+/// Runs double-word Lehmer steps on 126-bit prefixes `(x, y)` (`0 <= y <= x < 2^126`),
+/// returning `u64` cofactors `(u0, v0, u1, v1, even)` such that every step is exact on `(a, b)`.
 #[inline]
-fn lehmer_cofactors(mut x: u64, mut y: u64) -> (u64, u64, u64, u64, bool) {
+fn lehmer_cofactors_u128(mut x: u128, mut y: u128) -> (u64, u64, u64, u64, bool) {
     let (mut u0, mut v0, mut u1, mut v1): (u64, u64, u64, u64) = (1, 0, 0, 1);
     let mut even = true;
     loop {
+        let (u0w, v0w, u1w, v1w) = (
+            u128::from(u0),
+            u128::from(v0),
+            u128::from(u1),
+            u128::from(v1),
+        );
         let (q_min, q_max) = if even {
-            if y <= u1 || x < v0 {
+            if y <= u1w || x < v0w {
                 break;
             }
-            ((x - v0) / (y + v1), (x + u0) / (y - u1))
+            ((x - v0w) / (y + v1w), (x + u0w) / (y - u1w))
         } else {
-            if y <= v1 || x < u0 {
+            if y <= v1w || x < u0w {
                 break;
             }
-            ((x - u0) / (y + u1), (x + v0) / (y - v1))
+            ((x - u0w) / (y + u1w), (x + v0w) / (y - v1w))
         };
         if q_min != q_max {
             break;
         }
-        let q = q_min;
-        let next_y = x - q * y;
+        let Ok(q) = u64::try_from(q_min) else {
+            break;
+        };
         let Some(next_u1) = q.checked_mul(u1).and_then(|p| u0.checked_add(p)) else {
             break;
         };
         let Some(next_v1) = q.checked_mul(v1).and_then(|p| v0.checked_add(p)) else {
             break;
         };
+        let next_y = x - q_min * y;
         x = y;
         y = next_y;
         u0 = u1;
