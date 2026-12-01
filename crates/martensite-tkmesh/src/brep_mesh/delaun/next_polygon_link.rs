@@ -30,9 +30,10 @@ impl BRepMeshDelaun {
             max_angle: f64::MIN,
             ..CandidateSelection::default()
         };
-        for neighbor in self.mesh_ref()?.links_connected_to(pivot_node)?.iter() {
+        let neighbors = self.mesh_ref()?.links_connected_to_buf(pivot_node)?;
+        for &neighbor in neighbors.as_slice() {
             self.consider_neighbor(
-                *neighbor,
+                neighbor,
                 first_node,
                 pivot_node,
                 pivot_vertex,

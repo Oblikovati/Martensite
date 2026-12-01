@@ -65,7 +65,7 @@ impl<R: RangeSplitter, G: MeshGenerator> ConstrainedBaseMeshAlgoHooks
         if !scope.more() {
             return Ok(());
         }
-        let has_triangles = self.data.get_structure().elements_of_domain().extent() > 0;
+        let has_triangles = self.data.get_structure().elements_of_domain_extent() > 0;
         if self.data.get_parameters().control_surface_deflection && has_triangles {
             return self.optimize_mesh(mesher, &scope.next(1.0));
         }
@@ -92,7 +92,7 @@ impl<R: RangeSplitter, G: MeshGenerator> DelaunayDeflectionControlMeshAlgo<R, G>
         range: &ProgressRange<'_>,
     ) -> Result<(), Failure> {
         let min_size = self.data.get_parameters().min_size;
-        let extent = self.data.get_structure().elements_of_domain().extent();
+        let extent = self.data.get_structure().elements_of_domain_extent();
         let mut pass = DeflectionPass::new(min_size * min_size, Map::new(3 * extent as usize));
         let scope = ProgressScope::with_literal(range, "Iteration", 11.0, false);
         let mut is_inserted = true;

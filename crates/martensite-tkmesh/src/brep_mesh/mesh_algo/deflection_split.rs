@@ -70,7 +70,7 @@ impl DeflectionPass {
         self.max_sq_deflection = -1.0;
         self.all_degenerated = true;
         self.control_nodes = crate::brep_mesh::range_splitter::new_surface_nodes();
-        data.get_structure().elements_of_domain().extent() >= 1
+        data.get_structure().elements_of_domain_extent() >= 1
     }
 
     /// Every domain triangle in packed-map order through `splitTriangleGeometry`.

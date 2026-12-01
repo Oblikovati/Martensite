@@ -112,11 +112,17 @@ impl DelaunSelection {
         })
     }
     fn neighbours_of_node(&mut self, index: i32) -> Result<(), Failure> {
-        let links = self.mesh()?.links_connected_to(index)?;
-        for link in links.iter() {
-            self.elements_of_link(*link)?;
-        }
-        Ok(())
+        let mesh = self.mesh.clone();
+        let mesh = mesh.get().ok_or_else(|| {
+            Failure::with_type(
+                "Standard_NullObject",
+                "BRepMesh selector mesh is null; expected an initialized mesh handle",
+                "",
+            )
+        })?;
+        mesh.for_each_element_around_node(index, |element| {
+            self.elements.add(element);
+        })
     }
     fn neighbours_of_edge(&mut self, edge: &BRepMeshEdge) -> Result<(), Failure> {
         self.neighbours_of_node(edge.first_node())?;

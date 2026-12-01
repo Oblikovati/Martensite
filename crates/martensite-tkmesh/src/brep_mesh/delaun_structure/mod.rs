@@ -180,6 +180,65 @@ impl BRepMeshDataStructureOfDelaun {
     pub fn links_connected_to(&self, index: i32) -> Result<List<i32>, Failure> {
         Ok(self.connectivity.read().node_links.find(&index)?.clone())
     }
+    /// Snapshot attached links into a stack buffer (spilling to heap only above degree 32)
+    /// without allocating a linked `List<i32>`, releasing the read lock before returning.
+    pub(crate) fn links_connected_to_buf(&self, index: i32) -> Result<NodeLinkBuffer, Failure> {
+        let state = self.connectivity.read();
+        let list = state.node_links.find(&index)?;
+        let mut buf = NodeLinkBuffer::default();
+        for &link in list.iter() {
+            buf.push(link);
+        }
+        Ok(buf)
+    }
+    /// Visit every triangle adjacent to any link connected to `index` under a single read lock.
+    pub(crate) fn for_each_element_around_node(
+        &self,
+        index: i32,
+        mut visit: impl FnMut(i32),
+    ) -> Result<(), Failure> {
+        let state = self.connectivity.read();
+        for &link in state.node_links.find(&index)?.iter() {
+            let pair = *state.links.find_from_index(link as usize)?;
+            for position in 1..=pair.extent() {
+                visit(pair.index(position)?);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Inline snapshot of links connected to a single Delaunay node.
+/// Planar triangulations have mean vertex degree 6, so 12 inline slots avoid heap
+/// allocation for virtually all vertices while keeping stack frames compact.
+#[derive(Default)]
+pub(crate) struct NodeLinkBuffer {
+    stack: [i32; 12],
+    len: usize,
+    heap: Vec<i32>,
+}
+
+impl NodeLinkBuffer {
+    fn push(&mut self, value: i32) {
+        if self.heap.is_empty() && self.len < self.stack.len() {
+            self.stack[self.len] = value;
+            self.len += 1;
+            return;
+        }
+        if self.heap.is_empty() {
+            self.heap.reserve(self.len + 16);
+            self.heap.extend_from_slice(&self.stack[..self.len]);
+        }
+        self.heap.push(value);
+    }
+
+    pub(crate) fn as_slice(&self) -> &[i32] {
+        if self.heap.is_empty() {
+            &self.stack[..self.len]
+        } else {
+            &self.heap
+        }
+    }
 }
 impl DelaunConnectivity {
     fn new(allocator: &MeshAllocator, reserved: i32) -> Self {
