@@ -100,12 +100,14 @@ impl<'a> VertexCorrection<'a> {
         curve: &Handle<dyn GeomCurve>,
         relative: &Location,
     ) -> Result<(), Failure> {
-        for point in vertex_tshape(self.vertex, "CorrectPointOnCurve")?.points() {
-            if point.is_point_on_curve_at(curve, relative) {
-                self.check_parameter(curve, relative, point.parameter())?;
+        vertex_tshape(self.vertex, "CorrectPointOnCurve")?.with_points(|points| {
+            for point in points {
+                if point.is_point_on_curve_at(curve, relative) {
+                    self.check_parameter(curve, relative, point.parameter())?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
     fn check_parameter(
         &self,

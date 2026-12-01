@@ -175,9 +175,7 @@ impl ShapeFixEdgeConnect {
                     second_vertex,
                     second_edge.clone().into(),
                 ];
-                if !self.lists.is_bound(&first_vertex) {
-                    self.lists.bind(first_vertex, list);
-                }
+                self.lists.try_bind(first_vertex, list);
             }
             (Some(shared), None) => self.join(&shared, second_vertex, second_edge),
             (None, Some(shared)) => self.join(&shared, first_vertex, first_edge),
@@ -188,7 +186,7 @@ impl ShapeFixEdgeConnect {
     /// Adds a (vertex, edge) pair to the group of `shared`.
     fn join(&mut self, shared: &Shape, vertex: Shape, edge: &Edge) {
         self.vertices.try_bind(vertex.clone(), shared.clone());
-        if let Ok(list) = self.lists.change_find(shared) {
+        if let Some(list) = self.lists.change_seek(shared) {
             list.push(vertex);
             list.push(edge.clone().into());
         }
@@ -199,7 +197,7 @@ impl ShapeFixEdgeConnect {
         if first.is_same(second) {
             return;
         }
-        let moved = self.lists.find(second).cloned().unwrap_or_default();
+        let moved = self.lists.seek(second).cloned().unwrap_or_default();
         for vertex in moved.iter().step_by(2) {
             if let Some(slot) = self.vertices.change_seek(vertex) {
                 *slot = first.clone();

@@ -76,8 +76,8 @@ impl ShapeFixWireframe {
         child: Shape,
         replacements: &mut DataMap<Shape, Shape, ShapeMapHasher>,
     ) -> Result<Shape, Failure> {
-        if replacements.is_bound(&child) {
-            return Ok(replacements.find(&child)?.oriented(child.orientation()));
+        if let Some(cached) = replacements.seek(&child) {
+            return Ok(cached.oriented(child.orientation()));
         }
         self.state.write().shape = child;
         self.fix_small_edges()?;
