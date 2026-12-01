@@ -77,7 +77,7 @@ pub fn ordered_gauss_points_and_weights(
         return true;
     }
     let n = order as usize;
-    let start: usize = 1 + (n / 2) * ((n + 1) / 2);
+    let start: usize = 1 + (n / 2) * n.div_ceil(2);
     copy_table(order, start, points, weights, gauss::point, gauss::weight);
     true
 }

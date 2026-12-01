@@ -74,7 +74,7 @@ impl<K, V> SlotPayload<K, V> {
     }
     /// Drops every pair in slot order (`0..len`), key then value, without extra allocations.
     pub(in crate::ncollection) fn drop_in_slot_order(self) {
-        for (key, value) in self.keys.into_iter().zip(self.values.into_iter()) {
+        for (key, value) in self.keys.into_iter().zip(self.values) {
             drop(key);
             drop(value);
         }

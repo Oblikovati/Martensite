@@ -31,18 +31,18 @@ impl ExactRatio {
         }
         if denominator.bits() != 1 {
             // Fast path: power-of-2 denominator (e.g. dyadic rationals) reduces by one bit shift.
-            if let Some(den_tz) = denominator.trailing_zeros() {
-                if denominator.bits() == den_tz + 1 {
-                    let shift = numerator.trailing_zeros().map_or(0, |n| n.min(den_tz));
-                    if shift > 0 {
-                        numerator >>= shift;
-                        denominator >>= shift;
-                    }
-                    return Self {
-                        numerator,
-                        denominator,
-                    };
+            if let Some(den_tz) = denominator.trailing_zeros()
+                && denominator.bits() == den_tz + 1
+            {
+                let shift = numerator.trailing_zeros().map_or(0, |n| n.min(den_tz));
+                if shift > 0 {
+                    numerator >>= shift;
+                    denominator >>= shift;
                 }
+                return Self {
+                    numerator,
+                    denominator,
+                };
             }
             let divisor = positive_gcd_bigint(&numerator, &denominator);
             if divisor.bits() != 1 {

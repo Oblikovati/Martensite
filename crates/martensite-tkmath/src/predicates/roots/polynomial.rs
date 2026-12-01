@@ -58,22 +58,22 @@ impl IntegerPolynomial {
             }
             return value.sign();
         }
-        if let Some(shift) = denominator.trailing_zeros() {
-            if denominator.bits() == shift + 1 {
-                let mut bit_shift = 0usize;
-                for coefficient in self.0.iter().rev() {
-                    value *= &numerator;
-                    if coefficient.sign() != Sign::NoSign {
-                        if bit_shift == 0 {
-                            value += coefficient;
-                        } else {
-                            value += coefficient << bit_shift;
-                        }
+        if let Some(shift) = denominator.trailing_zeros()
+            && denominator.bits() == shift + 1
+        {
+            let mut bit_shift = 0usize;
+            for coefficient in self.0.iter().rev() {
+                value *= &numerator;
+                if coefficient.sign() != Sign::NoSign {
+                    if bit_shift == 0 {
+                        value += coefficient;
+                    } else {
+                        value += coefficient << bit_shift;
                     }
-                    bit_shift += shift as usize;
                 }
-                return value.sign();
+                bit_shift += shift as usize;
             }
+            return value.sign();
         }
         let mut power = BigInt::from(1);
         for coefficient in self.0.iter().rev() {

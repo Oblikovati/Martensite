@@ -100,8 +100,7 @@ impl LeastSquare {
                             d2 += daij * p2;
                         }
                     } else {
-                        for s in 0..span_len {
-                            let aij = a_span[s];
+                        for (s, &aij) in a_span.iter().enumerate() {
                             let row = p_base + s * p_stride;
                             v0 += aij * poles_cells[row];
                             v1 += aij * poles_cells[row + 1];
@@ -137,8 +136,7 @@ impl LeastSquare {
                             d1 += daij * p1;
                         }
                     } else {
-                        for s in 0..span_len {
-                            let aij = a_span[s];
+                        for (s, &aij) in a_span.iter().enumerate() {
                             let row = p_base + s * p_stride;
                             v0 += aij * poles_cells[row];
                             v1 += aij * poles_cells[row + 1];
