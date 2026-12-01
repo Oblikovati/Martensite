@@ -14,7 +14,7 @@ use super::super::super::{
 };
 use super::integer_polynomial::{
     approximate, decompose, scaled_bernstein_in_place, shifted_difference, shifted_left_difference,
-    shifted_scaled_pow2, unit_from_symmetric,
+    shifted_scaled_pow2, unit_from_symmetric_in_place,
 };
 use super::{RATIONAL_TAYLOR_ORDER, RationalIntegralFailure};
 use num_bigint::{BigInt, Sign};
@@ -79,14 +79,14 @@ pub(super) fn enclose_span(
         return Err(denominator_sign(span));
     }
     let model = TaylorModel::new(&p, &q, cancelled)?;
-    let [low, high] = model.remainder_bounds(&q, span, cancelled)?;
+    let series_integral = model.series_integral.clone();
+    let [low, high] = model.remainder_bounds(q, span, cancelled)?;
     let degrees = denominator.len() as i64 - numerator.len() as i64;
     let level = i64::from(span.level) + 1;
-    let factor = power_of_two(level * degrees - level - 1);
-    let two = ExactRatio::from_finite(2.);
+    let factor_exp = level * degrees - level - 1;
     Ok(ContributionBounds {
-        lower: factor.multiply(&model.series_integral.add(&two.multiply(&low))),
-        upper: factor.multiply(&model.series_integral.add(&two.multiply(&high))),
+        lower: series_integral.add(&low.scale_pow2(1)).scale_pow2(factor_exp),
+        upper: series_integral.add(&high.scale_pow2(1)).scale_pow2(factor_exp),
     })
 }
 
@@ -115,27 +115,29 @@ impl TaylorModel {
         Ok(Self {
             remainder,
             remainder_exponent,
-            series_integral: symmetric_integral(&series).multiply(&power_of_two(exponent)),
+            series_integral: symmetric_integral(&series).scale_pow2(exponent),
         })
     }
     /// `[min, max]` of `R(2u-1) / q(2u-1)` Bernstein ratios at a common degree, exactly.
     fn remainder_bounds(
-        &self,
-        q: &[BigInt],
+        self,
+        q: Vec<BigInt>,
         span: &DyadicSpan,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<[ExactRatio; 2], RationalIntegralFailure> {
-        let top = unit_from_symmetric(&self.remainder, cancelled)?;
-        let bottom = unit_from_symmetric(q, cancelled)?;
-        let degree = top.len().max(bottom.len()).saturating_sub(1);
-        let top = scaled_bernstein_in_place(top, degree, cancelled)?;
+        let degree = self.remainder.len().max(q.len()).saturating_sub(1);
+        let bottom = unit_from_symmetric_in_place(q, cancelled)?;
         let bottom = scaled_bernstein_in_place(bottom, degree, cancelled)?;
         if bottom.iter().any(|value| value.sign() != Sign::Plus) {
             return Err(denominator_sign(span));
         }
-        let scale = power_of_two(self.remainder_exponent);
+        let top = unit_from_symmetric_in_place(self.remainder, cancelled)?;
+        let top = scaled_bernstein_in_place(top, degree, cancelled)?;
         let [low, high] = extreme_ratios(top, bottom);
-        Ok([low.multiply(&scale), high.multiply(&scale)])
+        Ok([
+            low.scale_pow2(self.remainder_exponent),
+            high.scale_pow2(self.remainder_exponent),
+        ])
     }
 }
 /// Truncated binary64 series of `p/q`, returned as exact integers times `2^exponent`.

@@ -89,6 +89,52 @@ impl ExactRatio {
             denominator: self.denominator.clone(),
         }
     }
+    /// Multiplies `self` by `2^exponent` via exact trailing-zero cancellation and shifts,
+    /// avoiding GCD and BigInt multiplication while preserving the reduced invariant.
+    pub(in crate::predicates::roots) fn scale_pow2(&self, exponent: i64) -> Self {
+        if self.numerator.sign() == Sign::NoSign || exponent == 0 {
+            return self.clone();
+        }
+        if exponent > 0 {
+            let shift = exponent as u64;
+            let tz = self.denominator.trailing_zeros().unwrap_or(0);
+            let cancel = shift.min(tz);
+            let rem = shift - cancel;
+            let numerator = if rem == 0 {
+                self.numerator.clone()
+            } else {
+                &self.numerator << rem
+            };
+            let denominator = if cancel == 0 {
+                self.denominator.clone()
+            } else {
+                &self.denominator >> cancel
+            };
+            Self {
+                numerator,
+                denominator,
+            }
+        } else {
+            let shift = exponent.unsigned_abs();
+            let tz = self.numerator.trailing_zeros().unwrap_or(0);
+            let cancel = shift.min(tz);
+            let rem = shift - cancel;
+            let numerator = if cancel == 0 {
+                self.numerator.clone()
+            } else {
+                &self.numerator >> cancel
+            };
+            let denominator = if rem == 0 {
+                self.denominator.clone()
+            } else {
+                &self.denominator << rem
+            };
+            Self {
+                numerator,
+                denominator,
+            }
+        }
+    }
     pub(in crate::predicates::roots) fn subtract(&self, other: &Self) -> Self {
         if self.denominator == other.denominator {
             return Self::new(&self.numerator - &other.numerator, self.denominator.clone());

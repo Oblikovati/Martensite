@@ -88,35 +88,41 @@ fn multiply_linear_in_place(polynomial: &mut Vec<BigInt>, offset: &BigInt) {
     polynomial[0] *= offset;
 }
 
-/// `p(2u - 1)` as a polynomial in `u`, evaluated in place by Horner without per-step clones.
+/// `p(2u - 1)` as a polynomial in `u`, evaluated in place by Taylor-shifting `r(w) = p(w - 1)`
+/// via `n(n+1)/2` single `sub_assign`s and then scaling `r(2u)` by `<<= k`.
+pub(super) fn unit_from_symmetric_in_place(
+    mut polynomial: Vec<BigInt>,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Vec<BigInt>, RootIsolationError> {
+    let len = polynomial.len();
+    if len <= 1 {
+        return Ok(polynomial);
+    }
+    let degree = len - 1;
+    // Taylor shift by -1: r(w) = p(w - 1).
+    for k in 0..degree {
+        poll(cancelled)?;
+        for i in (k..degree).rev() {
+            let (left, right) = polynomial.split_at_mut(i + 1);
+            left[i] -= &right[0];
+        }
+    }
+    // Scale w = 2u: coefficient k is multiplied by 2^k.
+    for (k, coeff) in polynomial.iter_mut().enumerate().skip(1) {
+        if coeff.sign() != Sign::NoSign {
+            *coeff <<= k;
+        }
+    }
+    Ok(polynomial)
+}
+
+/// `p(2u - 1)` as a polynomial in `u` from a borrowed slice.
+#[cfg(test)]
 pub(super) fn unit_from_symmetric(
     polynomial: &[BigInt],
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<BigInt>, RootIsolationError> {
-    let mut result: Vec<BigInt> = Vec::with_capacity(polynomial.len());
-    for coefficient in polynomial.iter().rev() {
-        poll(cancelled)?;
-        let len = result.len();
-        if len > 0 {
-            let mut top = result[len - 1].clone();
-            top <<= 1usize;
-            result.push(top);
-            for power in (1..len).rev() {
-                // `result[power] = 2 * result[power - 1] - result[power]` in place.
-                let (left, right) = result.split_at_mut(power);
-                let negated = -std::mem::take(&mut right[0]);
-                right[0] = negated;
-                right[0] += &left[power - 1];
-                right[0] += &left[power - 1];
-            }
-            let negated = -std::mem::take(&mut result[0]);
-            result[0] = negated;
-            result[0] += coefficient;
-        } else {
-            result.push(coefficient.clone());
-        }
-    }
-    Ok(result)
+    unit_from_symmetric_in_place(polynomial.to_vec(), cancelled)
 }
 
 /// Scaled Bernstein coefficients `beta_i = C(n,i) b_i = sum_{j<=i} C(n-j, i-j) a_j`.
