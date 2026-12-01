@@ -50,11 +50,6 @@ impl VertexCheck<'_> {
             add_status(self.list, status);
         }
     }
-
-    /// The point representations of the vertex.
-    fn points(&self) -> Vec<Handle<dyn BRepPointRepresentation>> {
-        self.tvertex.points()
-    }
 }
 
 impl BRepCheckVertex {
@@ -145,15 +140,19 @@ impl BRepCheckVertex {
             list,
             tvertex,
         };
-        for representation in check.points() {
-            let Some(pr) = representation.get() else {
-                continue;
-            };
-            if pr.is_point_on_surface_at(&surface, &location) {
-                let control = geom_surface(&surface)?.value(pr.parameter(), pr.parameter2()?)?;
-                check.control(control, &location, BRepCheckStatus::InvalidPointOnSurface);
+        check.tvertex.with_points(|points| {
+            for representation in points {
+                let Some(pr) = representation.get() else {
+                    continue;
+                };
+                if pr.is_point_on_surface_at(&surface, &location) {
+                    let control =
+                        geom_surface(&surface)?.value(pr.parameter(), pr.parameter2()?)?;
+                    check.control(control, &location, BRepCheckStatus::InvalidPointOnSurface);
+                }
             }
-        }
+            Ok::<_, Failure>(())
+        })?;
         super::result::close_status_list(list);
         Ok(())
     }
@@ -207,15 +206,18 @@ fn check_curve3d(
     let Some(c) = curve.get() else {
         return Ok(());
     };
-    for representation in check.points() {
-        let Some(pr) = representation.get() else {
-            continue;
-        };
-        if pr.is_point_on_curve_at(&curve, location) {
-            let control = c.value(pr.parameter())?;
-            check.control(control, location, BRepCheckStatus::InvalidPointOnCurve);
+    check.tvertex.with_points(|points| {
+        for representation in points {
+            let Some(pr) = representation.get() else {
+                continue;
+            };
+            if pr.is_point_on_curve_at(&curve, location) {
+                let control = c.value(pr.parameter())?;
+                check.control(control, location, BRepCheckStatus::InvalidPointOnCurve);
+            }
         }
-    }
+        Ok::<_, Failure>(())
+    })?;
     if !matches!(orientation, Orientation::Forward | Orientation::Reversed) {
         return Ok(());
     }
@@ -253,23 +255,26 @@ fn check_curve_on_surface(
     } else {
         Handle::default()
     };
-    for representation in check.points() {
-        let Some(pr) = representation.get() else {
-            continue;
-        };
-        for pc in [&pcurve, &pcurve2] {
-            if pc.is_null() || !pr.is_point_on_curve_on_surface_at(pc, &surface, location) {
+    check.tvertex.with_points(|points| {
+        for representation in points {
+            let Some(pr) = representation.get() else {
                 continue;
+            };
+            for pc in [&pcurve, &pcurve2] {
+                if pc.is_null() || !pr.is_point_on_curve_on_surface_at(pc, &surface, location) {
+                    continue;
+                }
+                let p2d = geom2d_curve(pc)?.value(pr.parameter())?;
+                let control = geom_surface(&surface)?.value(p2d.x(), p2d.y())?;
+                check.control(
+                    control,
+                    location,
+                    BRepCheckStatus::InvalidPointOnCurveOnSurface,
+                );
             }
-            let p2d = geom2d_curve(pc)?.value(pr.parameter())?;
-            let control = geom_surface(&surface)?.value(p2d.x(), p2d.y())?;
-            check.control(
-                control,
-                location,
-                BRepCheckStatus::InvalidPointOnCurveOnSurface,
-            );
         }
-    }
+        Ok::<_, Failure>(())
+    })?;
     Ok(())
 }
 

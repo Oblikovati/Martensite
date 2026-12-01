@@ -278,13 +278,14 @@ impl BRepCheckFace {
 
     fn compute_intersect_wires(&self) -> Result<BRepCheckStatus, Failure> {
         let face = self.face();
-        for wire in sub_shapes(&face.oriented(Orientation::Forward), ShapeEnum::Wire)? {
+        {
             let mut fields = self.fields.write();
-            if fields.map_imb.is_bound(&wire) {
-                // The same wire is met twice.
-                return Ok(BRepCheckStatus::RedundantWire);
+            for wire in sub_shapes(&face.oriented(Orientation::Forward), ShapeEnum::Wire)? {
+                if !fields.map_imb.try_bind(wire, List::default()) {
+                    // The same wire is met twice.
+                    return Ok(BRepCheckStatus::RedundantWire);
+                }
             }
-            fields.map_imb.bind(wire, List::default());
         }
         let boxes = wire_boxes(&face)?;
         let wires = sub_shapes(&face, ShapeEnum::Wire)?;
