@@ -19,8 +19,9 @@ pub(super) fn reference_curve(edge: &Edge) -> Result<Option<ReferenceCurve>, Fai
     if !topology.same_range() && topology.same_parameter() {
         return Ok(None);
     }
-    let curves = topology.curves();
-    let Some(representation) = select_reference(&curves, topology.degenerated())? else {
+    let Some(representation) =
+        topology.with_curves(|curves| select_reference(curves, topology.degenerated()))?
+    else {
         return Ok(None);
     };
     let parametric: Handle<dyn BRepGCurve> = representation.cast();
@@ -39,12 +40,22 @@ fn select_reference(
     curves: &[Handle<dyn BRepCurveRepresentation>],
     degenerated: bool,
 ) -> Result<Option<Handle<dyn BRepCurveRepresentation>>, Failure> {
-    let spatial: Vec<_> = curves.iter().filter(|curve| curve.is_curve3d()).collect();
-    if spatial.len() != 1 {
-        return Ok(None);
+    let mut spatial = None;
+    let mut count = 0usize;
+    for curve in curves {
+        if curve.is_curve3d() {
+            count += 1;
+            if count > 1 {
+                return Ok(None);
+            }
+            spatial = Some(curve);
+        }
     }
-    if !spatial[0].curve3d()?.is_null() {
-        return Ok((!degenerated).then(|| spatial[0].clone()));
+    let Some(spatial) = spatial else {
+        return Ok(None);
+    };
+    if !spatial.curve3d()?.is_null() {
+        return Ok((!degenerated).then(|| spatial.clone()));
     }
     if degenerated {
         return Ok(None);

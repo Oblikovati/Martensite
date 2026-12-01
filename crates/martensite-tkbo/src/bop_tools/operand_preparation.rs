@@ -111,39 +111,42 @@ fn process_edge(edge_shape: &Shape, threshold: f64) -> Result<(), Failure> {
     let tedge = edge_tshape(edge_shape, "BRep_TEdge")?;
     let eloc = edge.location().clone();
     let mut tol_max2: f64 = -1.0e6;
-    for cr in tedge.curves() {
-        let Some(cr) = cr.get() else {
-            continue;
-        };
-        let l = (&eloc * &cr.location())?;
-        // 3D-Curve
-        if cr.is_curve3d() {
-            continue;
-        }
-        // 2D-Curve
-        if cr.is_curve_on_surface() {
-            let c2d = cr.pcurve()?;
-            let Some(c2d) = c2d.get() else {
+    tedge.with_curves(|curves| -> Result<(), Failure> {
+        for cr in curves {
+            let Some(cr) = cr.get() else {
                 continue;
             };
-            // Surface
-            let surface = cr.surface()?;
-            let Some(s) = surface.get() else {
+            let l = (&eloc * &cr.location())?;
+            // 3D-Curve
+            if cr.is_curve3d() {
                 continue;
-            };
-            // 2D-point treatment
-            for i in 0..=nb {
-                let t = if i == nb { t2 } else { t1 + f64::from(i) * dt };
-                let pc3d = c3d.value(t)?;
-                let pc2d = c2d.value(t)?;
-                let p3d = s.d0(pc2d.x(), pc2d.y())?.transformed(l.transformation());
-                let d2 = pc3d.square_distance(&p3d);
-                if d2 > tol_max2 {
-                    tol_max2 = d2;
+            }
+            // 2D-Curve
+            if cr.is_curve_on_surface() {
+                let c2d = cr.pcurve()?;
+                let Some(c2d) = c2d.get() else {
+                    continue;
+                };
+                // Surface
+                let surface = cr.surface()?;
+                let Some(s) = surface.get() else {
+                    continue;
+                };
+                // 2D-point treatment
+                for i in 0..=nb {
+                    let t = if i == nb { t2 } else { t1 + f64::from(i) * dt };
+                    let pc3d = c3d.value(t)?;
+                    let pc2d = c2d.value(t)?;
+                    let p3d = s.d0(pc2d.x(), pc2d.y())?.transformed(l.transformation());
+                    let d2 = pc3d.square_distance(&p3d);
+                    if d2 > tol_max2 {
+                        tol_max2 = d2;
+                    }
                 }
             }
         }
-    }
+        Ok(())
+    })?;
     if tol_max2 < 0.0 {
         return Ok(());
     }
@@ -270,21 +273,21 @@ pub fn add_missing_pcurves(shape: &Shape) -> Result<(), Failure> {
         let faces: Vec<Shape> = ef_map.find_from_index(i)?.iter().cloned().collect();
         for face_shape in &faces {
             let face = topods::face(face_shape)?;
-            // Map of surfaces on which the edge lays.
+            // Check whether the edge already has a p-curve on this face's surface.
             let tedge = edge_tshape(&edge_shape, "BRep_TEdge")?;
-            let mut scr_map: Vec<Handle<dyn GeomSurface>> = Vec::new();
-            for cr in tedge.curves() {
-                if let Some(cr) = cr.get()
-                    && cr.is_curve_on_surface()
-                {
-                    let surface = cr.surface()?;
-                    if !scr_map.contains(&surface) {
-                        scr_map.push(surface);
+            let (surface, location) = BRepTool::surface_with_location(&face)?;
+            let has_surface = tedge.with_curves(|curves| -> Result<bool, Failure> {
+                for cr in curves {
+                    if let Some(cr) = cr.get()
+                        && cr.is_curve_on_surface()
+                        && cr.surface()? == surface
+                    {
+                        return Ok(true);
                     }
                 }
-            }
-            let (surface, location) = BRepTool::surface_with_location(&face)?;
-            if !scr_map.contains(&surface) {
+                Ok(false)
+            })?;
+            if !has_surface {
                 // try to obtain 2D curve
                 let pc = BRepTool::curve_on_surface(&edge, &surface, &location)?;
                 if pc.pcurve.is_null() {

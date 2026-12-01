@@ -34,14 +34,18 @@ fn shape_geometry(shape: &Shape) -> Result<bool, Failure> {
     }
 }
 fn edge_geometry(shape: &Shape) -> Result<bool, Failure> {
-    let edge: Handle<BRepTEdge> = shape.tshape().downcast();
-    let edge = edge.get().ok_or_else(|| missing_representation("edge"))?;
-    for curve in edge.curves() {
-        if curve_geometry(&*curve)? {
-            return Ok(true);
+    let edge = shape
+        .tshape()
+        .downcast_ref::<BRepTEdge>()
+        .ok_or_else(|| missing_representation("edge"))?;
+    edge.with_curves(|curves| -> Result<bool, Failure> {
+        for curve in curves {
+            if curve_geometry(&**curve)? {
+                return Ok(true);
+            }
         }
-    }
-    Ok(false)
+        Ok(false)
+    })
 }
 fn curve_geometry(curve: &dyn BRepCurveRepresentation) -> Result<bool, Failure> {
     if curve.is_curve3d() {
