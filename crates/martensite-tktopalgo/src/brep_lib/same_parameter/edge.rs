@@ -40,9 +40,7 @@ struct Curve3d {
 
 /// The static `GetCurve3d`.
 fn get_curve3d(edge: &Edge) -> Result<Curve3d, Failure> {
-    let list: Vec<_> = edge_tshape(edge, "BRepLib::SameParameter")?
-        .curves()
-        .to_vec();
+    let list: Vec<_> = edge_tshape(edge, "BRepLib::SameParameter")?.curves();
     let mut found = Curve3d {
         curve: Handle::default(),
         first: 0.,

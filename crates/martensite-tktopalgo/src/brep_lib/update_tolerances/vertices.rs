@@ -90,18 +90,22 @@ fn curves_distance(
     mut max_dist: f64,
 ) -> Result<f64, Failure> {
     let par: f64 = BRepTool::parameter(vertex, edge)?;
-    for cr in edge_tshape(edge, MEMBER)?.curves().iter() {
-        let cr: &dyn BRepCurveRepresentation =
-            cr.get().expect("curve representations are non-null");
-        let transform: Transform3 = edge.location().multiplied(&cr.location())?.transformation();
-        for p3d in representation_points(cr, par)? {
-            let distance: f64 = p3d.transformed(transform).square_distance(&point);
-            if distance > max_dist {
-                max_dist = distance;
+    edge_tshape(edge, MEMBER)?.with_curves(|curves| -> Result<f64, Failure> {
+        for cr in curves {
+            let cr: &dyn BRepCurveRepresentation =
+                cr.get().expect("curve representations are non-null");
+            let transform: Transform3 =
+                edge.location().multiplied(&cr.location())?.transformation();
+            let (points, count) = representation_points(cr, par)?;
+            for p3d in &points[..count] {
+                let distance: f64 = p3d.transformed(transform).square_distance(&point);
+                if distance > max_dist {
+                    max_dist = distance;
+                }
             }
         }
-    }
-    Ok(max_dist)
+        Ok(max_dist)
+    })
 }
 
 /// The points of a representation at `par`: the 3d curve point, or the surface points
@@ -109,27 +113,33 @@ fn curves_distance(
 fn representation_points(
     cr: &dyn BRepCurveRepresentation,
     par: f64,
-) -> Result<Vec<Point3>, Failure> {
+) -> Result<([Point3; 2], usize), Failure> {
+    let mut points = [Point3::default(); 2];
     if cr.is_curve3d() {
         let curve = cr.curve3d()?;
         // edge non degenerated
         return match curve.get() {
-            Some(curve) => Ok(vec![curve.value(par)?]),
-            None => Ok(Vec::new()),
+            Some(curve) => {
+                points[0] = curve.value(par)?;
+                Ok((points, 1))
+            }
+            None => Ok((points, 0)),
         };
     }
     if !cr.is_curve_on_surface() {
-        return Ok(Vec::new());
+        return Ok((points, 0));
     }
     let surface = cr.surface()?;
-    let mut points = vec![pcurve_point(&surface, &cr.pcurve()?, par)?];
+    points[0] = pcurve_point(&surface, &cr.pcurve()?, par)?;
+    let mut count = 1;
     if cr.is_curve_on_closed_surface() {
         let pcurve2 = cr.pcurve2()?;
         if pcurve2.is_some() {
-            points.push(pcurve_point(&surface, &pcurve2, par)?);
+            points[1] = pcurve_point(&surface, &pcurve2, par)?;
+            count = 2;
         }
     }
-    Ok(points)
+    Ok((points, count))
 }
 
 /// The surface point of a p-curve at `par` (a null p-curve or surface, a native crash,

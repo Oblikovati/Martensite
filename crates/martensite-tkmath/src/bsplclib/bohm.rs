@@ -78,15 +78,16 @@ fn derivative_poles_general(deg: usize, knots: &[f64], dim: usize, poles: &mut [
     for i in 0..deg {
         for j in (i..deg).rev() {
             let (right, left): (f64, f64) = (knots[deg - i + j], knots[j]);
-            let (pole, tbis): (usize, usize) = ((j + 1) * dim, j * dim);
             let coef: f64 = if right == left {
                 0.0
             } else {
                 1. / (right - left)
             };
-            for k in 0..dim {
-                poles[pole + k] -= poles[tbis + k];
-                poles[pole + k] *= coef;
+            let (left_slice, right_slice) = poles.split_at_mut((j + 1) * dim);
+            let prev = &left_slice[j * dim..];
+            let curr = &mut right_slice[..dim];
+            for (c, &p) in curr.iter_mut().zip(prev) {
+                *c = (*c - p) * coef;
             }
         }
     }
@@ -103,8 +104,11 @@ fn taylor_values(u: f64, deg: usize, knots: &[f64], dim: usize, poles: &mut [f64
             for (i, knot) in knots.iter().enumerate().take(deg) {
                 let coef: f64 = u - knot;
                 for j in (0..=i).rev() {
-                    for k in 0..dim {
-                        poles[j * dim + k] += coef * poles[(j + 1) * dim + k];
+                    let (left_slice, right_slice) = poles.split_at_mut((j + 1) * dim);
+                    let curr = &mut left_slice[j * dim..];
+                    let next = &right_slice[..dim];
+                    for (c, &n) in curr.iter_mut().zip(next) {
+                        *c += coef * n;
                     }
                 }
             }

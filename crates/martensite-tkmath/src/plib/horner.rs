@@ -109,11 +109,12 @@ fn value_only(u: f64, degree: usize, dim: usize, coefficients: &[f64], results: 
         4 => return value_only_fixed::<4>(u, degree, coefficients, results),
         _ => {}
     }
-    results[..dim].copy_from_slice(&coefficients[degree * dim..]);
+    let out = &mut results[..dim];
+    out.copy_from_slice(&coefficients[degree * dim..]);
     for row in (0..degree).rev() {
         let row_c = &coefficients[row * dim..(row + 1) * dim];
-        for i in 0..dim {
-            results[i] = results[i] * u + row_c[i];
+        for (v, &c) in out.iter_mut().zip(row_c) {
+            *v = *v * u + c;
         }
     }
 }
@@ -149,15 +150,16 @@ fn value_and_first(u: f64, degree: usize, dim: usize, coefficients: &[f64], resu
         4 => return value_and_first_fixed::<4>(u, degree, coefficients, results),
         _ => {}
     }
-    let (value, first) = results.split_at_mut(dim);
+    let (value, rest) = results.split_at_mut(dim);
+    let first = &mut rest[..dim];
     value.copy_from_slice(&coefficients[degree * dim..]);
-    first[..dim].fill(0.0);
+    first.fill(0.0);
     for row in (0..degree).rev() {
         let row_c = &coefficients[row * dim..(row + 1) * dim];
-        for i in 0..dim {
-            let previous: f64 = value[i];
-            first[i] = first[i] * u + previous;
-            value[i] = previous * u + row_c[i];
+        for ((v, d1), &c) in value.iter_mut().zip(first.iter_mut()).zip(row_c) {
+            let previous: f64 = *v;
+            *d1 = *d1 * u + previous;
+            *v = previous * u + c;
         }
     }
 }
@@ -198,18 +200,24 @@ fn value_to_second(u: f64, degree: usize, dim: usize, coefficients: &[f64], resu
         _ => {}
     }
     let (value, rest) = results.split_at_mut(dim);
-    let (first, second) = rest.split_at_mut(dim);
+    let (first, rest) = rest.split_at_mut(dim);
+    let second = &mut rest[..dim];
     value.copy_from_slice(&coefficients[degree * dim..]);
     first.fill(0.0);
-    second[..dim].fill(0.0);
+    second.fill(0.0);
     for row in (0..degree).rev() {
         let row_c = &coefficients[row * dim..(row + 1) * dim];
-        for i in 0..dim {
-            let slope: f64 = first[i];
-            let previous: f64 = value[i];
-            second[i] = second[i] * u + slope * 2.0;
-            first[i] = slope * u + previous;
-            value[i] = previous * u + row_c[i];
+        for (((v, d1), d2), &c) in value
+            .iter_mut()
+            .zip(first.iter_mut())
+            .zip(second.iter_mut())
+            .zip(row_c)
+        {
+            let slope: f64 = *d1;
+            let previous: f64 = *v;
+            *d2 = *d2 * u + slope * 2.0;
+            *d1 = slope * u + previous;
+            *v = previous * u + c;
         }
     }
 }
@@ -222,16 +230,21 @@ fn general_derivatives(
     coefficients: &[f64],
     results: &mut [f64],
 ) {
-    results[..(request + 1) * dim].fill(0.0);
+    let out = &mut results[..(request + 1) * dim];
+    out.fill(0.0);
     for row in (0..=degree).rev() {
         for order in (1..=request).rev() {
-            for i in 0..dim {
-                results[order * dim + i] =
-                    results[order * dim + i] * u + results[(order - 1) * dim + i] * order as f64;
+            let scale = order as f64;
+            let (prev_all, cur_all) = out.split_at_mut(order * dim);
+            let prev = &prev_all[(order - 1) * dim..];
+            let cur = &mut cur_all[..dim];
+            for (c, &p) in cur.iter_mut().zip(prev) {
+                *c = *c * u + p * scale;
             }
         }
-        for i in 0..dim {
-            results[i] = results[i] * u + coefficients[row * dim + i];
+        let row_c = &coefficients[row * dim..(row + 1) * dim];
+        for (v, &c) in out[..dim].iter_mut().zip(row_c) {
+            *v = *v * u + c;
         }
     }
 }

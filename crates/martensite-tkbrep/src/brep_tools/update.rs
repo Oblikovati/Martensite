@@ -82,14 +82,17 @@ pub fn update_face_uv_points(face: &Face) -> Result<(), Failure> {
             return Ok(());
         }
         let edge_location = location.predivided(edge.location())?;
-        for representation in tedge.curves() {
-            let gcurve = as_gcurve(&representation);
-            let Some(gcurve) = gcurve.get() else { continue };
-            if gcurve.is_curve_on_surface_at(&surface, &edge_location) {
-                gcurve.update()?;
-                break;
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                let gcurve = as_gcurve(representation);
+                let Some(gcurve) = gcurve.get() else { continue };
+                if gcurve.is_curve_on_surface_at(&surface, &edge_location) {
+                    gcurve.update()?;
+                    break;
+                }
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(())
 }

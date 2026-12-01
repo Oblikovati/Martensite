@@ -44,13 +44,16 @@ impl BRepBuilder {
     /// every parametric representation; `builder.range(&edge, 0.0, 1.0, false)?`.
     pub fn range(&self, edge: &Edge, first: f64, last: f64, only3d: bool) -> Result<(), Failure> {
         let tedge = locked_checked_edge(edge, "BRep_Builder::Range")?;
-        for representation in tedge.curves() {
-            let gcurve = as_gcurve(&representation);
-            let Some(gcurve) = gcurve.get() else { continue };
-            if !only3d || gcurve.is_curve3d() {
-                gcurve.set_range(first, last)?;
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                let gcurve = as_gcurve(representation);
+                let Some(gcurve) = gcurve.get() else { continue };
+                if !only3d || gcurve.is_curve3d() {
+                    gcurve.set_range(first, last)?;
+                }
             }
-        }
+            Ok(())
+        })?;
         tedge.set_modified(true);
         Ok(())
     }
@@ -68,15 +71,13 @@ impl BRepBuilder {
     ) -> Result<(), Failure> {
         let tedge = locked_checked_edge(edge, "BRep_Builder::Range")?;
         let relative = relative_to(location, edge)?;
-        let found = tedge
-            .curves()
-            .into_iter()
-            .map(|r| as_gcurve(&r))
-            .find(|gcurve| {
+        let found = tedge.with_curves(|curves| {
+            curves.iter().map(as_gcurve).find(|gcurve| {
                 gcurve
                     .get()
                     .is_some_and(|g| g.is_curve_on_surface_at(surface, &relative))
-            });
+            })
+        });
         let Some(gcurve) = found.as_ref().and_then(|g| g.get()) else {
             return Err(domain_error(
                 "BRep_Builder::Range, no pcurve",
