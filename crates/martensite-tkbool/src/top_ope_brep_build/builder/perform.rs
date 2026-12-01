@@ -29,9 +29,11 @@ pub(crate) fn substitute_coincident_edges(
     let mut is_modified = false;
     for mut sub in ShapeIterator::new(the_shape, false, false) {
         let st = sub.shape_type()?;
-        if st == ShapeEnum::Edge && the_edges.is_bound(&sub) {
+        if st == ShapeEnum::Edge
+            && let Some(replacement) = the_edges.seek(&sub)
+        {
             let o = sub.orientation();
-            sub = the_edges.find(&sub).cloned().unwrap_or_default();
+            sub = replacement.clone();
             sub.set_orientation(o);
             is_modified = true;
         } else if st == ShapeEnum::Wire {
@@ -70,7 +72,7 @@ fn fill_equivalent_curve_orientation_masks(
             if c.is_equivalent_curve_reversed() {
                 o = top_abs::reverse(o);
             }
-            let mut mask = masks.find(&a_reference_curve).copied().unwrap_or(0);
+            let mut mask = masks.seek(&a_reference_curve).copied().unwrap_or(0);
             match o {
                 Orientation::Forward => mask |= 1,
                 Orientation::Reversed => mask |= 2,
@@ -227,7 +229,7 @@ impl TopOpeBRepBuildBuilder {
             for edge in self.new_edges(ic).iter() {
                 let mut an_edge = edge.clone();
                 let rc = c.equivalent_curve();
-                if rc > 0 && consumed.find(&rc).ok() == Some(&3) {
+                if rc > 0 && consumed.seek(&rc) == Some(&3) {
                     continue;
                 }
                 let existing = c.existing_edge();

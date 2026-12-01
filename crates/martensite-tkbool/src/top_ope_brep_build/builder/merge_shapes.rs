@@ -322,7 +322,7 @@ impl TopOpeBRepBuildBuilder {
     pub fn merged(&self, s: &Shape, to_build: State) -> &List<Shape> {
         match self
             .merged_state_results(to_build)
-            .and_then(|p| p.find(s).ok())
+            .and_then(|p| p.seek(s))
         {
             Some(l) => l.list_on_state(),
             None => &self.my_empty_shape_list,

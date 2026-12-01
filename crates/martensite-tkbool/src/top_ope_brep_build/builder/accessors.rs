@@ -204,14 +204,14 @@ impl TopOpeBRepBuildBuilder {
     /// `IsSplit(S, ToBuild)`; `b.is_split(&e, State::In)`.
     pub fn is_split(&self, s: &Shape, to_build: State) -> bool {
         self.split_map(to_build)
-            .and_then(|p| p.find(s).ok())
+            .and_then(|p| p.seek(s))
             .is_some_and(|l| l.is_split())
     }
 
     /// `Splits(S, ToBuild)`: the split parts of `s` on the state, empty when none;
     /// `b.splits(&e, State::In)`.
     pub fn splits(&self, s: &Shape, to_build: State) -> &List<Shape> {
-        match self.split_map(to_build).and_then(|p| p.find(s).ok()) {
+        match self.split_map(to_build).and_then(|p| p.seek(s)) {
             Some(l) => l.list_on_state(),
             None => &self.my_empty_shape_list,
         }

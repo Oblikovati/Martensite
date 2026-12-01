@@ -221,10 +221,10 @@ fn faces_on(
 ) -> Result<bool, Failure> {
     let mut to_check = Vec::new();
     for f in faces.iter() {
-        match states.find(f) {
-            Ok(s) if *s != 0 => return Ok(true),
-            Ok(_) => {}
-            Err(_) => to_check.push(f.clone()),
+        match states.seek(f) {
+            Some(s) if *s != 0 => return Ok(true),
+            Some(_) => {}
+            None => to_check.push(f.clone()),
         }
     }
     for f in to_check {
@@ -355,7 +355,7 @@ impl TopOpeBRepBuildBuilder {
             return Ok(());
         }
         for e in an_edges_on.iter() {
-            let Ok(anc_e) = anc.find(e) else {
+            let Some(anc_e) = anc.seek(e) else {
                 continue;
             };
             if avoid.contains(e) {
@@ -422,7 +422,7 @@ impl TopOpeBRepBuildBuilder {
                         break;
                     }
                 }
-            } else if let Ok(a) = anc.find(&ae).cloned()
+            } else if let Some(a) = anc.seek(&ae).cloned()
                 && !avoid.contains(&ae)
             {
                 pair = Some((ae.clone(), a));

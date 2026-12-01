@@ -55,7 +55,7 @@ impl TopOpeBRepBuildBuilder {
                 if c.is_equivalent_curve_reversed() {
                     o = top_abs::reverse(o);
                 }
-                let mut mask = masks.find(&rc).copied().unwrap_or(0);
+                let mut mask = masks.seek(&rc).copied().unwrap_or(0);
                 match o {
                     Orientation::Forward => mask |= 1,
                     Orientation::Reversed => mask |= 2,
@@ -89,7 +89,7 @@ impl TopOpeBRepBuildBuilder {
             let ic = scurves.current()?;
             let cds = h.curve(ic);
             let rc = cds.equivalent_curve();
-            if !(rc > 0 && masks.find(&rc).ok() == Some(&3)) {
+            if !(rc > 0 && masks.seek(&rc) == Some(&3)) {
                 for e in self.new_edges(ic).clone().iter() {
                     let mut an_edge = e.clone();
                     let ae = topods::edge(&an_edge)?;

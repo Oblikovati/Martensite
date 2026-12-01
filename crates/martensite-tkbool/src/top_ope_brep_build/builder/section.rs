@@ -229,10 +229,10 @@ impl TopOpeBRepBuildBuilder {
             }
             let lespon = self.change_split(es, State::On);
             lespon.clear();
-            if let Ok(leout) = meout.find(es) {
+            if let Some(leout) = meout.seek(es) {
                 Self::g_copy_list(leout, lespon);
             }
-            if let Ok(loslos) = mein.find(es) {
+            if let Some(loslos) = mein.seek(es) {
                 for los in loslos.iter() {
                     Self::g_copy_list(los.list(), lespon);
                 }

@@ -201,7 +201,7 @@ fn move_pcurves_to_enlarged(
         }
         let (mut first, mut last) = (pc.first, pc.last);
         let mut ecs = Edge::default();
-        if let Ok(image) = const_shapes.find(ce.as_ref()) {
+        if let Some(image) = const_shapes.seek(ce.as_ref()) {
             ecs = topods::edge(image)?;
             (first, last) = BRepTool::range(&ecs)?;
         }
@@ -292,7 +292,7 @@ fn drop_projected_edge(
     if const_shapes.is_bound(e.as_ref()) {
         to_build.unbind(e.as_ref());
     }
-    let Ok(cap) = to_build.find(e.as_ref()).cloned() else {
+    let Some(cap) = to_build.seek(e.as_ref()).cloned() else {
         return Ok(());
     };
     let mut loe = List::default();
@@ -325,7 +325,7 @@ fn build_section_edge(
     if const_shapes.is_bound(e.as_ref()) {
         to_build.unbind(e.as_ref());
     }
-    let Ok(cap) = to_build.find(e.as_ref()).cloned() else {
+    let Some(cap) = to_build.seek(e.as_ref()).cloned() else {
         return Ok(());
     };
     let mut stop_face = Face::default();
@@ -423,7 +423,7 @@ fn end_vertex(
         && (to_build.is_bound(e.as_ref()) || to_build.is_bound(ne_on_v.as_ref()));
     if !intersect {
         let mut v = vertex.clone();
-        if let Ok(image) = const_shapes.find(vertex.as_ref()) {
+        if let Some(image) = const_shapes.seek(vertex.as_ref()) {
             v = topods::vertex(image)?;
         }
         v.set_orientation(end_orientation(first, &built_e));
@@ -440,7 +440,7 @@ fn end_vertex(
         };
         return Ok(Some(end));
     }
-    if let Ok(image) = state.build.find(vertex.as_ref()) {
+    if let Some(image) = state.build.seek(vertex.as_ref()) {
         let mut v = topods::vertex(image)?;
         if mve.find(vertex.as_ref())?.len() > 2 {
             v.set_orientation(end_orientation(first, &built_e));
@@ -495,7 +495,7 @@ fn rebuild_wire(
             let ne = rebuild_built_edge(state, e, const_shapes)?;
             state.build.unbind(e.as_ref());
             ne
-        } else if let Ok(image) = const_shapes.find(e.as_ref()).cloned() {
+        } else if let Some(image) = const_shapes.seek(e.as_ref()).cloned() {
             let mut ne = topods::edge(&image)?;
             build_pcurves(&ne, nf)?;
             if ne.orientation() == Orientation::Reversed {

@@ -88,9 +88,7 @@ impl BRepTool {
                     continue;
                 };
                 if r.is_curve3d() {
-                    let curve3d = representation.downcast::<BRepCurve3D>();
-                    if curve3d
-                        .get()
+                    if project_concrete::<BRepCurve3D>(r)
                         .is_some_and(|c| c.curve3d().is_ok_and(|c| c.is_some()))
                     {
                         return true;
