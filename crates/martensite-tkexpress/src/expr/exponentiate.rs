@@ -26,14 +26,14 @@ impl ExprExponentiate {
     /// The rules on a numeric exponent: `a^0` is 1, `a^1` is `a`, and two values fold
     /// with `pow`; `None` when no rule applies.
     fn exponent_rule(first: &ExprHandle, second: &ExprHandle) -> Option<ExprHandle> {
-        let exponent: f64 = second.downcast::<ExprNumericValue>().get()?.get_value();
+        let exponent: f64 = second.downcast_ref::<ExprNumericValue>()?.get_value();
         if exponent == 0.0 {
             return Some(ExprNumericValue::expression(1.0));
         }
         if exponent == 1.0 {
             return Some(first.clone());
         }
-        let base: f64 = first.downcast::<ExprNumericValue>().get()?.get_value();
+        let base: f64 = first.downcast_ref::<ExprNumericValue>()?.get_value();
         Some(ExprNumericValue::expression(martensite_cmath::pow(
             base, exponent,
         )))

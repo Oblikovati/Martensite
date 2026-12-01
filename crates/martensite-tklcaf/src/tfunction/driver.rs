@@ -159,7 +159,7 @@ impl TFunctionDriverTable {
         thread: i32,
     ) -> bool {
         let found = self
-            .with_table(thread, |table| table.find(guid).ok().cloned())
+            .with_table(thread, |table| table.seek(guid).cloned())
             .flatten();
         let Some(found) = found else {
             return false;

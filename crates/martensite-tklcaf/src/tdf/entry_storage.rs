@@ -32,7 +32,7 @@ impl EntryStorage {
     }
     pub(super) fn find(&self, entry: &AsciiString) -> Option<&TdfLabel> {
         match self {
-            Self::Indexed(index) => index.find(entry).ok(),
+            Self::Indexed(index) => index.seek(entry),
             Self::Tracked(_) => None,
         }
     }

@@ -163,7 +163,7 @@ impl XCAFDocShapeTool {
         shape: &Shape,
     ) -> Option<TdfLabel> {
         let caches = self.state.read();
-        map(&caches).find(shape).ok().cloned()
+        map(&caches).seek(shape).cloned()
     }
 }
 

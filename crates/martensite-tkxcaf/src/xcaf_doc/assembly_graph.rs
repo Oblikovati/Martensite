@@ -295,14 +295,16 @@ impl XCAFDocAssemblyGraph {
         let id = data.nodes.add(label.clone()) as i32;
         data.node_types.bind(id, kind);
         if kind != XCAFDocAssemblyGraphNodeType::Occurrence {
-            let usages = data.usages.seek(&id).copied().unwrap_or(0);
-            data.usages.bind(id, usages + 1);
+            if let Some(usages) = data.usages.change_seek(&id) {
+                *usages += 1;
+            } else {
+                data.usages.bind(id, 1);
+            }
         }
         if parent_id > 0 {
-            if !data.adjacency.is_bound(&parent_id) {
-                data.adjacency.bind(parent_id, PackedMap::default());
-            }
-            data.adjacency.change_find(&parent_id)?.add(id);
+            data.adjacency
+                .try_emplaced(parent_id, PackedMap::default)
+                .add(id);
         }
         Ok(id)
     }

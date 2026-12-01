@@ -56,9 +56,8 @@ fn basis_curve(shape: &Shape) -> Result<Handle<dyn GeomCurve>, Failure> {
         return Ok(Handle::default());
     }
     let (curve, _, _) = BRepTool::curve(&topods::edge(shape)?)?;
-    if curve.is_instance(GeomTrimmedCurve::static_type()) {
-        let trimmed = curve.downcast::<GeomTrimmedCurve>();
-        return Ok(martensite_tklcaf::live(&trimmed, "TDataXtdGeometry")?.basis_curve());
+    if let Some(trimmed) = curve.downcast_ref::<GeomTrimmedCurve>() {
+        return Ok(trimmed.basis_curve());
     }
     Ok(curve)
 }
@@ -69,9 +68,8 @@ fn basis_surface(shape: &Shape) -> Result<Handle<dyn GeomSurface>, Failure> {
         return Ok(Handle::default());
     }
     let surface = BRepTool::surface(&topods::face(shape)?)?;
-    if surface.is_instance(GeomRectangularTrimmedSurface::static_type()) {
-        let trimmed = surface.downcast::<GeomRectangularTrimmedSurface>();
-        return Ok(martensite_tklcaf::live(&trimmed, "TDataXtdGeometry")?.basis_surface());
+    if let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        return Ok(trimmed.basis_surface());
     }
     Ok(surface)
 }
@@ -145,8 +143,8 @@ impl TDataXtdGeometry {
     }
     /// `Line(S, G)`: the line of an edge.
     pub fn line(named: &Handle<TNamingNamedShape>, line: &mut Line3) -> Result<bool, Failure> {
-        let curve = basis_curve(&TNamingTool::get_shape(named)?)?.downcast::<GeomLine>();
-        let Some(curve) = curve.get() else {
+        let curve = basis_curve(&TNamingTool::get_shape(named)?)?;
+        let Some(curve) = curve.downcast_ref::<GeomLine>() else {
             return Ok(false);
         };
         *line = curve.lin();
@@ -161,8 +159,8 @@ impl TDataXtdGeometry {
         named: &Handle<TNamingNamedShape>,
         circle: &mut Circle3,
     ) -> Result<bool, Failure> {
-        let curve = basis_curve(&TNamingTool::get_shape(named)?)?.downcast::<GeomCircle>();
-        let Some(curve) = curve.get() else {
+        let curve = basis_curve(&TNamingTool::get_shape(named)?)?;
+        let Some(curve) = curve.downcast_ref::<GeomCircle>() else {
             return Ok(false);
         };
         *circle = curve.circ()?;
@@ -177,8 +175,8 @@ impl TDataXtdGeometry {
         named: &Handle<TNamingNamedShape>,
         ellipse: &mut Ellipse3,
     ) -> Result<bool, Failure> {
-        let curve = basis_curve(&TNamingTool::get_shape(named)?)?.downcast::<GeomEllipse>();
-        let Some(curve) = curve.get() else {
+        let curve = basis_curve(&TNamingTool::get_shape(named)?)?;
+        let Some(curve) = curve.downcast_ref::<GeomEllipse>() else {
             return Ok(false);
         };
         *ellipse = curve.elips()?;
@@ -190,8 +188,8 @@ impl TDataXtdGeometry {
     }
     /// `Plane(S, G)`: the plane of a face.
     pub fn plane(named: &Handle<TNamingNamedShape>, plane: &mut Plane3) -> Result<bool, Failure> {
-        let surface = basis_surface(&TNamingTool::get_shape(named)?)?.downcast::<GeomPlane>();
-        let Some(surface) = surface.get() else {
+        let surface = basis_surface(&TNamingTool::get_shape(named)?)?;
+        let Some(surface) = surface.downcast_ref::<GeomPlane>() else {
             return Ok(false);
         };
         *plane = surface.pln();
@@ -206,9 +204,8 @@ impl TDataXtdGeometry {
         named: &Handle<TNamingNamedShape>,
         cylinder: &mut Cylinder3,
     ) -> Result<bool, Failure> {
-        let surface =
-            basis_surface(&TNamingTool::get_shape(named)?)?.downcast::<GeomCylindricalSurface>();
-        let Some(surface) = surface.get() else {
+        let surface = basis_surface(&TNamingTool::get_shape(named)?)?;
+        let Some(surface) = surface.downcast_ref::<GeomCylindricalSurface>() else {
             return Ok(false);
         };
         *cylinder = surface.cylinder()?;
