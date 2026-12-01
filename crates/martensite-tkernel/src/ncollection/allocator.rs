@@ -162,7 +162,10 @@ impl BaseAllocator {
 
     /// The process-wide common allocator; `BaseAllocator::common() == BaseAllocator::common()`.
     pub fn common() -> Self {
-        Self::from_handle(AllocatorObject::common_base_allocator())
+        static COMMON: std::sync::OnceLock<BaseAllocator> = std::sync::OnceLock::new();
+        COMMON
+            .get_or_init(|| Self::from_handle(AllocatorObject::common_base_allocator()))
+            .clone()
     }
 
     /// Creates an independent common-policy allocator identity.
@@ -175,7 +178,10 @@ impl BaseAllocator {
     ///
     /// Example: `BaseAllocator::global_heap() != BaseAllocator::common()`.
     pub fn global_heap() -> Self {
-        Self::from_handle(HeapAllocatorObject::global_heap_allocator())
+        static GLOBAL_HEAP: std::sync::OnceLock<BaseAllocator> = std::sync::OnceLock::new();
+        GLOBAL_HEAP
+            .get_or_init(|| Self::from_handle(HeapAllocatorObject::global_heap_allocator()))
+            .clone()
     }
 
     /// Creates an independent heap-policy identity.

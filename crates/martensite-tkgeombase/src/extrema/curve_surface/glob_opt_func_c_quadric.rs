@@ -476,6 +476,13 @@ impl<'a> GlobOptFuncCQuadric<'a> {
         let mut f: f64 = f64::MAX;
         let shift_u = loaded.ul > 2. * PI + precision::p_confusion();
         match loaded.quadric {
+            Some(Quadric::Plane(plane)) => {
+                let (u, v) = elslib::parameters(&plane, cp);
+                if u >= loaded.uf && u <= loaded.ul && v >= loaded.vf && v <= loaded.vl {
+                    let proj = elslib::plane_value(u, v, plane.position());
+                    f = std_min(f, cp.square_distance(&proj));
+                }
+            }
             Some(Quadric::Cone(cone)) => {
                 if let Some(proj) =
                     cone.point_if_inside(cp, (loaded.uf, loaded.ul), (loaded.vf, loaded.vl), shift_u)
