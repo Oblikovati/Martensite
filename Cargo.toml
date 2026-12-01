@@ -2,6 +2,7 @@
 # crates/* are the kernel crates. scripts/build is the CI/release driver that the
 # single GitHub workflow and contributors run locally (`cargo xtask`).
 members = ["crates/*", "scripts/build"]
+exclude = ["scripts/bench"]
 resolver = "3"
 
 # Every isolated dataset case verifies its executable three times (#228).

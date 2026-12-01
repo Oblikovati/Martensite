@@ -28,6 +28,37 @@ Measurements from the 61-API public surface benchmark (`opt-level = 2`, Linux x8
 | `tkdeiges::IgesControlReader (filleted solid)` | 9.79 | 7.88 | 1.24x |
 | `tkdestep::StepControlReader (filleted solid)` | 11.19 | 9.26 | 1.21x |
 
+## Passes 10–13 Incremental Results (`main 0593ec8e2` vs `78b95b4e9`)
+
+Measured with `opt-level = 2` on Linux x86_64 on top of the merged Passes 1–9 baseline (`0593ec8e2`):
+
+| Workload | `main` (ms) | Passes 10–13 (ms) | Speedup |
+|---|---:|---:|---:|
+| `tkbrep::brep_tools::write (ASCII, meshed)` | 5.960 | 1.027 | 5.80x |
+| `tkernel::IoStream::insert_real (50k floats)` | 34.763 | 8.527 | 4.08x |
+| `tkcdf::LdomCharReference::encode (310KB)` | 3.342 | 1.003 | 3.33x |
+| `tkdeobj::RwObjWriterContext (25k v+vn+vt)` | 95.838 | 33.468 | 2.86x |
+| `tkdeply::RwPlyWriterContext (25k verts)` | 102.884 | 47.296 | 2.18x |
+| `tkbrep::bintools::write (Binary, meshed)` | 0.599 | 0.291 | 2.06x |
+| `tkmesh::BRepMeshIncrementalMesh (def 0.05)` | 13.850 | 12.497 | 1.11x |
+| `tktopalgo::BRepCheckAnalyzer (filleted)` | 6.688 | 6.246 | 1.07x |
+| **Total (8 workloads)** | **263.924** | **110.355** | **2.39x** |
+
+## Running Recurring Benchmarks
+
+The benchmark suite lives in `scripts/bench/` and runs through `cargo xtask bench`:
+
+```bash
+# Run the full suite
+cargo xtask bench
+
+# Save a baseline before making changes
+cargo xtask bench --save /tmp/base.json
+
+# Filter to a subset and compare against the saved baseline
+cargo xtask bench --filter tkbrep --compare /tmp/base.json
+```
+
 ## Main Optimization Categories
 
 1. **Exact arithmetic and planar region building (`tkmath`, `tkbo`)**: Hybrid trailing-zero, `u64`/`u128` binary, and native 62-bit Lehmer GCD with small-quotient fast path in `positive_gcd_bigint`; in-place Taylor-shift `unit_from_symmetric_in_place` and Pascal `scaled_bernstein_in_place`; GCD-free `ExactRatio::scale_pow2`; early denominator-sign checks in `subinterval.rs`; deferred PRS content reduction; direct `GeometricCompositeV6` routing for `build_planar_line_regions`.
