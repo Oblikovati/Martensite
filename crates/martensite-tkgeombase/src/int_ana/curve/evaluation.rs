@@ -78,11 +78,12 @@ impl Curve {
         if !self.two_curves {
             second = self.take_z_positive;
         }
+        let (sint, cost) = martensite_cmath::sincos(theta);
         let angles = Angles {
-            cost: martensite_cmath::cos(theta),
-            sint: martensite_cmath::sin(theta),
-            sin2t: martensite_cmath::sin(theta + theta),
-            cos2t: martensite_cmath::cos(theta + theta),
+            cost,
+            sint,
+            sin2t: 2.0 * sint * cost,
+            cos2t: cost * cost - sint * sint,
         };
         let mut result = UvValue {
             u: theta,
@@ -159,7 +160,7 @@ impl Curve {
         vector: &mut Vector3,
     ) -> Result<bool, Failure> {
         let uv: UvValue = self.internal_uv_value(theta, 0.0)?;
-        *point = self.value(theta)?;
+        *point = self.internal_value(uv.u, uv.v);
         if uv.a.abs() < 1.0e-7 || uv.signe_sqrt_dis.abs() < 1.0e-10 {
             return Ok(false);
         }

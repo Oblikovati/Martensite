@@ -32,13 +32,20 @@ pub fn eval_lagrange(
         results.len(),
         result_length(request, dim),
     )?;
-    let mut divided: Vec<f64> = values[..(order + 1) * dim].to_vec();
-    if !lagrange_differences(order, dim, parameters, &mut divided) {
+    let needed = (order + 1) * dim;
+    let mut stack = [0.0_f64; 128];
+    let mut heap = Vec::new();
+    let divided: &mut [f64] = if needed <= stack.len() {
+        stack[..needed].copy_from_slice(&values[..needed]);
+        &mut stack[..needed]
+    } else {
+        heap.extend_from_slice(&values[..needed]);
+        &mut heap
+    };
+    if !lagrange_differences(order, dim, parameters, divided) {
         return Ok(1);
     }
-    newton_form(
-        parameter, request, order, dim, &divided, parameters, results,
-    );
+    newton_form(parameter, request, order, dim, divided, parameters, results);
     Ok(0)
 }
 
@@ -50,17 +57,17 @@ fn result_length(request: i32, dim: usize) -> usize {
 fn lagrange_differences(order: usize, dim: usize, parameters: &[f64], divided: &mut [f64]) -> bool {
     for ii in (0..=order).rev() {
         for jj in (order - ii + 1..=order).rev() {
-            let index: usize = jj * dim;
-            for kk in 0..dim {
-                divided[index + kk] -= divided[index - dim + kk];
-            }
             let difference: f64 = parameters[jj] - parameters[jj + ii - order - 1];
             if difference.abs() < f64::MIN_POSITIVE {
                 return false;
             }
             let inverse: f64 = 1.0e0 / difference;
-            for kk in 0..dim {
-                divided[index + kk] *= inverse;
+            let index: usize = jj * dim;
+            let (head, tail) = divided.split_at_mut(index);
+            let prev = &head[index - dim..index];
+            let curr = &mut tail[..dim];
+            for (c, &p) in curr.iter_mut().zip(prev.iter()) {
+                *c = (*c - p) * inverse;
             }
         }
     }
@@ -94,15 +101,23 @@ pub fn eval_cubic_hermite(
     )?;
     let nodes: [f64; 4] = [parameters[0], parameters[0], parameters[1], parameters[1]];
     let inverse: f64 = 1.0e0 / (parameters[1] - parameters[0]);
-    let mut divided: Vec<f64> = vec![0.0; (CUBIC + 1) * dim];
+    let needed = (CUBIC + 1) * dim;
+    let mut stack = [0.0_f64; 128];
+    let mut heap = Vec::new();
+    let divided: &mut [f64] = if needed <= stack.len() {
+        &mut stack[..needed]
+    } else {
+        heap.resize(needed, 0.0);
+        &mut heap
+    };
     for ii in 0..dim {
         divided[ii] = values[ii];
         divided[2 * dim + ii] = inverse * (values[dim + ii] - values[ii]);
         divided[dim + ii] = derivatives[ii];
         divided[3 * dim + ii] = derivatives[dim + ii];
     }
-    hermite_differences(dim, inverse, &mut divided);
-    newton_form(parameter, request, CUBIC, dim, &divided, &nodes, results);
+    hermite_differences(dim, inverse, divided);
+    newton_form(parameter, request, CUBIC, dim, divided, &nodes, results);
     Ok(0)
 }
 
@@ -111,11 +126,11 @@ fn hermite_differences(dim: usize, inverse: f64, divided: &mut [f64]) {
     for ii in 1..=CUBIC {
         for jj in (ii + 1..=CUBIC).rev() {
             let index: usize = jj * dim;
-            for kk in 0..dim {
-                divided[index + kk] -= divided[index - dim + kk];
-            }
-            for kk in 0..dim {
-                divided[index + kk] *= inverse;
+            let (head, tail) = divided.split_at_mut(index);
+            let prev = &head[index - dim..index];
+            let curr = &mut tail[..dim];
+            for (c, &p) in curr.iter_mut().zip(prev.iter()) {
+                *c = (*c - p) * inverse;
             }
         }
     }
@@ -133,18 +148,32 @@ fn newton_form(
 ) {
     let request: usize = request.max(0) as usize;
     results[..dim].copy_from_slice(&divided[order * dim..(order + 1) * dim]);
+    if request == 0 {
+        let out = &mut results[..dim];
+        for ii in (1..=order).rev() {
+            let difference: f64 = parameter - nodes[ii - 1];
+            let src = &divided[(ii - 1) * dim..ii * dim];
+            for (r, &d) in out.iter_mut().zip(src.iter()) {
+                *r = *r * difference + d;
+            }
+        }
+        return;
+    }
     results[dim..(request + 1) * dim].fill(0.0e0);
     for ii in (1..=order).rev() {
         let difference: f64 = parameter - nodes[ii - 1];
         for jj in (1..=request).rev() {
-            for kk in 0..dim {
-                results[jj * dim + kk] *= difference;
-                results[jj * dim + kk] += results[(jj - 1) * dim + kk] * jj as f64;
+            let scale = jj as f64;
+            let (head, tail) = results.split_at_mut(jj * dim);
+            let prev = &head[(jj - 1) * dim..jj * dim];
+            let curr = &mut tail[..dim];
+            for (r, &p) in curr.iter_mut().zip(prev.iter()) {
+                *r = *r * difference + p * scale;
             }
         }
-        for kk in 0..dim {
-            results[kk] *= difference;
-            results[kk] += divided[(ii - 1) * dim + kk];
+        let src = &divided[(ii - 1) * dim..ii * dim];
+        for (r, &d) in results[..dim].iter_mut().zip(src.iter()) {
+            *r = *r * difference + d;
         }
     }
 }
