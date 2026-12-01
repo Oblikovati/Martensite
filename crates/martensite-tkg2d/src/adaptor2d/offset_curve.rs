@@ -143,13 +143,13 @@ impl Adaptor2dCurve2d for Adaptor2dOffsetCurve {
         Ok(self.state.read().last)
     }
     fn continuity(&self) -> Result<Shape, Failure> {
-        shape::continuity(&self.snapshot())
+        shape::continuity(&self.state.read())
     }
     fn nb_intervals(&self, continuity: Shape) -> Result<i32, Failure> {
-        shape::nb_intervals(&self.snapshot(), continuity)
+        shape::nb_intervals(&self.state.read(), continuity)
     }
     fn intervals(&self, bounds: &mut Array1<'_, f64>, continuity: Shape) -> Result<(), Failure> {
-        shape::intervals(&self.snapshot(), bounds, continuity)
+        shape::intervals(&self.state.read(), bounds, continuity)
     }
     fn trim(
         &self,
@@ -164,62 +164,62 @@ impl Adaptor2dCurve2d for Adaptor2dOffsetCurve {
         Ok(Handle::new(trimmed).into_upcast())
     }
     fn is_closed(&self) -> Result<bool, Failure> {
-        kind::is_closed(&self.snapshot())
+        kind::is_closed(&self.state.read())
     }
     fn is_periodic(&self) -> Result<bool, Failure> {
-        self.snapshot().basis()?.is_periodic()
+        self.state.read().basis()?.is_periodic()
     }
     fn period(&self) -> Result<f64, Failure> {
-        self.snapshot().basis()?.period()
+        self.state.read().basis()?.period()
     }
     fn resolution(&self, r3d: f64) -> Result<f64, Failure> {
         Ok(precision::p_confusion_with_speed(r3d))
     }
     fn get_type(&self) -> Result<CurveType, Failure> {
-        kind::get_type(&self.snapshot())
+        kind::get_type(&self.state.read())
     }
     fn line(&self) -> Result<Line2, Failure> {
         kind::line(self)
     }
     fn circle(&self) -> Result<Circle2, Failure> {
-        kind::circle(&self.snapshot())
+        kind::circle(&self.state.read())
     }
     fn ellipse(&self) -> Result<Ellipse2, Failure> {
-        kind::ellipse(&self.snapshot())
+        kind::ellipse(&self.state.read())
     }
     fn hyperbola(&self) -> Result<Hyperbola2, Failure> {
-        kind::hyperbola(&self.snapshot())
+        kind::hyperbola(&self.state.read())
     }
     fn parabola(&self) -> Result<Parabola2, Failure> {
-        kind::parabola(&self.snapshot())
+        kind::parabola(&self.state.read())
     }
     fn degree(&self) -> Result<i32, Failure> {
-        kind::degree(&self.snapshot())
+        kind::degree(&self.state.read())
     }
     fn is_rational(&self) -> Result<bool, Failure> {
-        let state: OffsetState = self.snapshot();
+        let state = self.state.read();
         if state.offset == 0.0 {
             return state.basis()?.is_rational();
         }
         Ok(false)
     }
     fn nb_poles(&self) -> Result<i32, Failure> {
-        kind::nb_poles(&self.snapshot())
+        kind::nb_poles(&self.state.read())
     }
     fn nb_knots(&self) -> Result<i32, Failure> {
-        kind::nb_knots(&self.snapshot())
+        kind::nb_knots(&self.state.read())
     }
     fn nb_samples(&self) -> Result<i32, Failure> {
-        kind::nb_samples(&self.snapshot())
+        kind::nb_samples(&self.state.read())
     }
     fn bezier(&self) -> Result<Handle<Geom2dBezierCurve>, Failure> {
-        kind::bezier(&self.snapshot())
+        kind::bezier(&self.state.read())
     }
     fn bspline(&self) -> Result<Handle<Geom2dBSplineCurve>, Failure> {
-        kind::bspline(&self.snapshot())
+        kind::bspline(&self.state.read())
     }
     fn eval_d0(&self, u: f64) -> Result<Point2, Failure> {
-        let state: OffsetState = self.snapshot();
+        let state = self.state.read();
         if state.offset == 0.0 {
             return state.basis()?.eval_d0(u);
         }
@@ -230,7 +230,7 @@ impl Adaptor2dCurve2d for Adaptor2dOffsetCurve {
         Ok(point)
     }
     fn eval_d1(&self, u: f64) -> Result<Geom2dCurveD1, Failure> {
-        let state: OffsetState = self.snapshot();
+        let state = self.state.read();
         if state.offset == 0.0 {
             return state.basis()?.eval_d1(u);
         }
@@ -240,7 +240,7 @@ impl Adaptor2dCurve2d for Adaptor2dOffsetCurve {
         Ok(Geom2dCurveD1 { point, d1 })
     }
     fn eval_d2(&self, u: f64) -> Result<Geom2dCurveD2, Failure> {
-        let state: OffsetState = self.snapshot();
+        let state = self.state.read();
         if state.offset == 0.0 {
             return state.basis()?.eval_d2(u);
         }
@@ -250,7 +250,7 @@ impl Adaptor2dCurve2d for Adaptor2dOffsetCurve {
         Ok(Geom2dCurveD2 { point, d1, d2 })
     }
     fn eval_d3(&self, u: f64) -> Result<Geom2dCurveD3, Failure> {
-        let state: OffsetState = self.snapshot();
+        let state = self.state.read();
         if state.offset == 0.0 {
             return state.basis()?.eval_d3(u);
         }

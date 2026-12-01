@@ -274,14 +274,32 @@ impl Curve2d<'static> {
     /// of `Box(Tol)`); other kinds use OtherCurve2d on a Geom2dAdaptorCurve;
     /// `Curve2d::from_curve(&handle)?`.
     pub fn from_curve(curve: &Handle<dyn Geom2dCurve>) -> Result<Self, Failure> {
-        let mut detection: Handle<dyn Geom2dCurve> = curve.clone();
+        Self::from_curve_inner(curve, true)
+    }
+
+    /// Like `from_curve`, but skips building a `Geom2dAdaptorCurve` for a
+    /// `Geom2dTrimmedCurve` when the caller supplies an explicit `[u1, u2]` range.
+    pub(crate) fn from_curve_for_range(curve: &Handle<dyn Geom2dCurve>) -> Result<Self, Failure> {
+        Self::from_curve_inner(curve, false)
+    }
+
+    fn from_curve_inner(
+        curve: &Handle<dyn Geom2dCurve>,
+        need_trimmed_adaptor: bool,
+    ) -> Result<Self, Failure> {
         let mut adaptor_owned: Option<Geom2dAdaptorCurve> = None;
-        let trimmed: Handle<Geom2dTrimmedCurve> = curve.cast();
-        if let Some(trimmed) = trimmed.get() {
-            adaptor_owned = Some(Geom2dAdaptorCurve::with_curve(curve)?);
-            detection = trimmed.basis_curve();
-        }
-        let (curve_type, evaluator) = match detect(&detection) {
+        let basis_holder: Handle<dyn Geom2dCurve>;
+        let detection: &Handle<dyn Geom2dCurve> =
+            if let Some(trimmed) = curve.downcast_ref::<Geom2dTrimmedCurve>() {
+                if need_trimmed_adaptor {
+                    adaptor_owned = Some(Geom2dAdaptorCurve::with_curve(curve)?);
+                }
+                basis_holder = trimmed.basis_curve();
+                &basis_holder
+            } else {
+                curve
+            };
+        let (curve_type, evaluator) = match detect(detection) {
             Some(found) => found,
             None => {
                 if adaptor_owned.is_none() {

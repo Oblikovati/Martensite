@@ -136,7 +136,7 @@ impl Add2dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox2,
     ) -> Result<(), Failure> {
-        Curve2d::from_curve(curve)?.add_range(t1, t2, tolerance, bounds)
+        Curve2d::from_curve_for_range(curve)?.add_range(t1, t2, tolerance, bounds)
     }
     /// `AddOptimal(occ::handle<Curve>, T1, T2, Tol, B)`;
     /// `Add2dCurve::add_optimal(&curve, 0.0, 1.0, 0.0, &mut bounds)?`.
@@ -147,6 +147,6 @@ impl Add2dCurve {
         tolerance: f64,
         bounds: &mut BoundingBox2,
     ) -> Result<(), Failure> {
-        Curve2d::from_curve(curve)?.add_optimal_range(t1, t2, tolerance, bounds)
+        Curve2d::from_curve_for_range(curve)?.add_optimal_range(t1, t2, tolerance, bounds)
     }
 }
