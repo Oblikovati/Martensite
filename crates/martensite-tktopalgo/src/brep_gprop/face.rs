@@ -190,6 +190,19 @@ impl BRepGPropFace {
         Ok((point, normal))
     }
 
+    /// Returns `u_integration_order()` without locking the surface adaptor when the
+    /// face is a cached elementary surface (which also has trivial U knots `[u_min, u_max]`).
+    #[inline]
+    pub(super) fn elementary_u_order(&self) -> Option<i32> {
+        match self.cached_surface? {
+            CachedElementary::Plane(_) => Some(8),
+            CachedElementary::Cylinder(_)
+            | CachedElementary::Cone(_)
+            | CachedElementary::Sphere(_)
+            | CachedElementary::Torus(_) => Some(18),
+        }
+    }
+
     /// `Load(E)`: the pcurve of `edge` on the face surface as the boundary curve
     /// (reversed with its range for a REVERSED edge); false without face surface or
     /// pcurve; `tool.load_edge(&edge)?`.
