@@ -41,7 +41,7 @@ fn get_seq_edges(
     vert_edge: &SewingShapeListMap,
 ) -> Result<(), Failure> {
     for (num_v, v1) in stored_children(edge).iter().enumerate() {
-        let Ok(list_edges) = vert_edge.find(v1) else {
+        let Some(list_edges) = vert_edge.seek(v1) else {
             continue;
         };
         for edge1 in list_edges.iter() {
@@ -282,9 +282,9 @@ impl BRepBuilderAPISewing {
             if list_faces.extent() != 1 {
                 continue;
             }
-            let pieces: Vec<Shape> = match self.my_bound_sections.find(bound) {
-                Ok(sections) => sections.iter().cloned().collect(),
-                Err(_) => vec![bound.clone()],
+            let pieces: Vec<Shape> = match self.my_bound_sections.seek(bound) {
+                Some(sections) => sections.iter().cloned().collect(),
+                None => vec![bound.clone()],
             };
             for piece in pieces.iter().filter(|p| !self.my_merged_edges.contains(p)) {
                 let edge = reshape.apply(piece, ShapeEnum::Shape)?;
@@ -317,7 +317,7 @@ impl BRepBuilderAPISewing {
             }
             for child in stored_children(wire) {
                 let edge = topods::edge(&reshape.apply(&child, ShapeEnum::Shape)?)?;
-                let face = edge_face.find(&edge).cloned().unwrap_or_default();
+                let face = edge_face.seek(&edge).cloned().unwrap_or_default();
                 let degedge = degenerated_section(&edge, &face)?;
                 if degedge.is_null() {
                     continue;

@@ -45,7 +45,7 @@ impl TopOpeBRepPointClassifier {
 
     /// Loads or reuses a face tool without changing the last state; `classifier.load(&face)?`.
     pub fn load(&mut self, face: &Face) -> Result<(), Failure> {
-        if let Ok(tool) = self.face_tools.find(face) {
+        if let Some(tool) = self.face_tools.seek(face) {
             self.active = tool.clone();
             return Ok(());
         }

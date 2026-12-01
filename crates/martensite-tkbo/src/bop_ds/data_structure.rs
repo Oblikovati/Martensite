@@ -206,7 +206,7 @@ impl DataStructure {
     pub fn index(&self, shape: &Shape) -> i32 {
         self.shape_indices
             .as_ref()
-            .and_then(|indices| indices.find(shape).ok())
+            .and_then(|indices| indices.seek(shape))
             .copied()
             .unwrap_or(-1)
     }

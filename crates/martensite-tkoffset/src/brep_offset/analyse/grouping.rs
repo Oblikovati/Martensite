@@ -32,18 +32,17 @@ impl BRepOffsetAnalyse {
     /// Read descendants in reference ancestor insertion order; `analysis.descendants(&face, false)`.
     pub fn descendants(&self, shape: &Shape, _update: bool) -> Option<&[Shape]> {
         // Eager rebuilding on every ancestor mutation makes the reference lazy update flag redundant.
-        self.descendants.find(shape).ok().map(Vec::as_slice)
+        self.descendants.seek(shape).map(Vec::as_slice)
     }
     /// Return the generated face or a null shape; `analysis.generated(&edge)`.
     pub fn generated(&self, shape: &Shape) -> Shape {
-        self.generated.find(shape).cloned().unwrap_or_default()
+        self.generated.seek(shape).cloned().unwrap_or_default()
     }
     /// Preserve an edge when no different-offset replacement exists; `analysis.edge_replacement(&face, &edge)`.
     pub fn edge_replacement<'a>(&'a self, face: &Face, edge: &'a Edge) -> &'a Edge {
         self.replacements
-            .find(face)
-            .ok()
-            .and_then(|edges| edges.find(edge).ok())
+            .seek(face)
+            .and_then(|edges| edges.seek(edge))
             .unwrap_or(edge)
     }
     /// Group faces connected by a concavity type; `analysis.explode(kind, &mut groups)?`.
