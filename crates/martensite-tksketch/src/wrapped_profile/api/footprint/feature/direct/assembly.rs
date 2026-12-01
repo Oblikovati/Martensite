@@ -84,7 +84,7 @@ impl<'a> Frustum<'a> {
                 "frustum end carrier",
                 BRepTool::surface_with_location(&face),
             )?;
-            if geometry.downcast::<GeomPlane>().is_null() {
+            if geometry.downcast_ref::<GeomPlane>().is_none() {
                 return Err(refused(attempt, "planar frustum end carriers"));
             }
             attempt.native(ASSEMBLY, "retain end", builder.add(&mut shell, &face))?;
@@ -273,10 +273,13 @@ pub(super) fn sort_stock_disks(attempt: Attempt, disks: [Face; 2]) -> FeatureChe
             "stock disk plane",
             BRepTool::surface_with_location(face),
         )?;
-        if !loc.is_identity() || shape.downcast::<GeomPlane>().is_null() {
+        if !loc.is_identity() {
             return Err(refused(attempt, "world stock disk plane"));
         }
-        Ok(shape.downcast::<GeomPlane>().pln().location().z())
+        let Some(plane) = shape.downcast_ref::<GeomPlane>() else {
+            return Err(refused(attempt, "world stock disk plane"));
+        };
+        Ok(plane.pln().location().z())
     };
     let [a, b] = disks;
     if axial(&a)? < axial(&b)? {

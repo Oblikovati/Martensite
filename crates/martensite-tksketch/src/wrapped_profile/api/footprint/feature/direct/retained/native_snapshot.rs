@@ -66,13 +66,12 @@ where
 }
 
 fn surface_bits(surface: &Handle<dyn GeomSurface>) -> Checked<Vec<u8>> {
-    let side = surface.downcast::<GeomBezierSurface>();
-    if !side.is_null() {
+    if let Some(side) = surface.downcast_ref::<GeomBezierSurface>() {
         if side.has_eval_representation() {
             return Err(Failure::new("active side evaluator"));
         }
-    } else if surface.downcast::<GeomConicalSurface>().is_null()
-        && surface.downcast::<GeomPlane>().is_null()
+    } else if surface.downcast_ref::<GeomConicalSurface>().is_none()
+        && surface.downcast_ref::<GeomPlane>().is_none()
     {
         return Err(Failure::new("unsupported face surface"));
     }
@@ -80,29 +79,30 @@ fn surface_bits(surface: &Handle<dyn GeomSurface>) -> Checked<Vec<u8>> {
 }
 
 fn curve_bits(curve: &Handle<dyn GeomCurve>) -> Checked<Vec<u8>> {
-    let bezier = curve.downcast::<GeomBezierCurve>();
-    if !bezier.is_null() {
+    if let Some(bezier) = curve.downcast_ref::<GeomBezierCurve>() {
         if bezier.has_eval_representation() {
             return Err(Failure::new("active edge evaluator"));
         }
-    } else if curve.downcast::<GeomLine>().is_null() && curve.downcast::<GeomCircle>().is_null() {
+    } else if curve.downcast_ref::<GeomLine>().is_none()
+        && curve.downcast_ref::<GeomCircle>().is_none()
+    {
         return Err(Failure::new("unsupported space curve"));
     }
     capture(|out| BinCurveSet::write_curve(curve, out))
 }
 
 fn uv_bits(curve: &Handle<dyn Geom2dCurve>) -> Checked<Vec<u8>> {
-    let bezier = curve.downcast::<Geom2dBezierCurve>();
-    let spline = curve.downcast::<Geom2dBSplineCurve>();
-    if (!bezier.is_null() && bezier.has_eval_representation())
-        || (!spline.is_null() && spline.has_eval_representation())
+    let bezier = curve.downcast_ref::<Geom2dBezierCurve>();
+    let spline = curve.downcast_ref::<Geom2dBSplineCurve>();
+    if bezier.is_some_and(|b| b.has_eval_representation())
+        || spline.is_some_and(|s| s.has_eval_representation())
     {
         return Err(Failure::new("active pcurve evaluator"));
     }
-    if bezier.is_null()
-        && spline.is_null()
-        && curve.downcast::<Geom2dLine>().is_null()
-        && curve.downcast::<Geom2dCircle>().is_null()
+    if bezier.is_none()
+        && spline.is_none()
+        && curve.downcast_ref::<Geom2dLine>().is_none()
+        && curve.downcast_ref::<Geom2dCircle>().is_none()
     {
         return Err(Failure::new("unsupported UV curve"));
     }
@@ -119,7 +119,10 @@ pub(super) struct FaceGeometry {
 
 pub(super) fn face_geometry(face: &topods::Face) -> Checked<FaceGeometry> {
     let (surface, location) = BRepTool::surface_with_location(face)?;
-    let tface = face.tshape().downcast::<BRepTFace>();
+    let tshape = face.tshape();
+    let tface = tshape
+        .downcast_ref::<BRepTFace>()
+        .ok_or_else(|| Failure::new("null face tshape"))?;
     Ok(FaceGeometry {
         orientation: face.orientation(),
         carrier: (location_bits(&location)?, surface_bits(&surface)?),
@@ -183,29 +186,38 @@ pub(super) fn edge_geometry(
     edge: &topods::Edge,
     allowed: Option<AddedSupport<'_>>,
 ) -> Checked<EdgeGeometry> {
-    let raw = edge.tshape().downcast::<BRepTEdge>();
+    let tshape = edge.tshape();
+    let raw = tshape
+        .downcast_ref::<BRepTEdge>()
+        .ok_or_else(|| Failure::new("null edge tshape"))?;
     let mut representations = Vec::new();
     let mut extras = 0;
-    let curves = raw.curves();
-    let any_after = curves.len();
-    for (i, candidate) in curves.into_iter().enumerate() {
-        let rep = candidate
-            .get()
-            .ok_or_else(|| Failure::new("null edge representation"))?;
-        if let Some(match_) = &allowed
-            && rep.is_curve_on_surface_at(match_.carrier, &match_.relative)
-        {
-            let spline = rep.pcurve()?.downcast::<Geom2dBSplineCurve>();
-            if i + 1 != any_after || rep.is_curve_on_closed_surface() || spline.is_null() {
-                return Err(Failure::new(
-                    "added stock representation must be one open cubic",
-                ));
+    raw.with_curves(|curves| -> Checked<()> {
+        let any_after = curves.len();
+        representations.reserve(any_after);
+        for (i, candidate) in curves.iter().enumerate() {
+            let rep = candidate
+                .get()
+                .ok_or_else(|| Failure::new("null edge representation"))?;
+            if let Some(match_) = &allowed
+                && rep.is_curve_on_surface_at(match_.carrier, &match_.relative)
+            {
+                let pcurve = rep.pcurve()?;
+                if i + 1 != any_after
+                    || rep.is_curve_on_closed_surface()
+                    || pcurve.downcast_ref::<Geom2dBSplineCurve>().is_none()
+                {
+                    return Err(Failure::new(
+                        "added stock representation must be one open cubic",
+                    ));
+                }
+                extras += 1;
+                continue;
             }
-            extras += 1;
-            continue;
+            representations.push(representation(candidate, rep)?);
         }
-        representations.push(representation(&candidate, rep)?);
-    }
+        Ok(())
+    })?;
     if extras != usize::from(allowed.is_some()) {
         return Err(Failure::new("expected exactly one additional stock pcurve"));
     }
@@ -250,7 +262,9 @@ fn representation(
         let uv_pair =
             |pair: (Point2, Point2)| [pair.0, pair.1].map(|p| [p.x().to_bits(), p.y().to_bits()]);
         let (endpoints, seam) = if rep.is_curve_on_closed_surface() {
-            let closed = handle.downcast::<BRepCurveOnClosedSurface>();
+            let closed = handle
+                .downcast_ref::<BRepCurveOnClosedSurface>()
+                .ok_or_else(|| Failure::new("null closed curve on surface"))?;
             let other = (
                 uv_bits(&rep.pcurve2()?)?,
                 rep.continuity()? as u32,
@@ -258,7 +272,9 @@ fn representation(
             );
             (uv_pair(closed.uv_points()), Some(other))
         } else {
-            let open = handle.downcast::<BRepCurveOnSurface>();
+            let open = handle
+                .downcast_ref::<BRepCurveOnSurface>()
+                .ok_or_else(|| Failure::new("null curve on surface"))?;
             (uv_pair(open.uv_points()), None)
         };
         return Ok(Representation::Surface {
@@ -289,7 +305,10 @@ pub(super) enum PointRepresentation {
 }
 
 pub(super) fn vertex_geometry(vertex: &topods::Vertex) -> Checked<VertexGeometry> {
-    let raw = vertex.tshape().downcast::<BRepTVertex>();
+    let tshape = vertex.tshape();
+    let raw = tshape
+        .downcast_ref::<BRepTVertex>()
+        .ok_or_else(|| Failure::new("null vertex tshape"))?;
     let point_representations = raw
         .points()
         .iter()
