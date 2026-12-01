@@ -24,49 +24,41 @@ pub struct KronrodSingleIntegration {
     absolute_floor: f64,
 }
 impl<'a> Quadrature<'a> {
-    fn with_order<R>(order: i32, f: impl FnOnce(&Quadrature<'_>) -> R) -> Option<R> {
+    fn run_table_order<R>(
+        order: i32,
+        gw_buf: &mut [f64],
+        kp_buf: &mut [f64],
+        kw_buf: &mut [f64],
+        f: impl FnOnce(&Quadrature<'_>) -> R,
+    ) -> Option<R> {
         let half = ((order + 1) / 2) as usize;
         let gw_len = half / 2;
+        if !fill_kronrod_half_tables(
+            order,
+            &mut gw_buf[..gw_len],
+            &mut kp_buf[..half],
+            &mut kw_buf[..half],
+        ) {
+            return None;
+        }
+        let q = Quadrature {
+            gw: &gw_buf[..gw_len],
+            kp: &kp_buf[..half],
+            kw: &kw_buf[..half],
+            half,
+        };
+        Some(f(&q))
+    }
+
+    fn with_order<R>(order: i32, f: impl FnOnce(&Quadrature<'_>) -> R) -> Option<R> {
         if order <= 15 {
-            let mut gw_buf = [0.0_f64; 4];
-            let mut kp_buf = [0.0_f64; 8];
-            let mut kw_buf = [0.0_f64; 8];
-            if !fill_kronrod_half_tables(
-                order,
-                &mut gw_buf[..gw_len],
-                &mut kp_buf[..half],
-                &mut kw_buf[..half],
-            ) {
-                return None;
-            }
-            let q = Quadrature {
-                gw: &gw_buf[..gw_len],
-                kp: &kp_buf[..half],
-                kw: &kw_buf[..half],
-                half,
-            };
-            return Some(f(&q));
+            return Self::run_table_order(order, &mut [0.0; 4], &mut [0.0; 8], &mut [0.0; 8], f);
         }
         if order <= 123 {
-            let mut gw_buf = [0.0_f64; 31];
-            let mut kp_buf = [0.0_f64; 62];
-            let mut kw_buf = [0.0_f64; 62];
-            if !fill_kronrod_half_tables(
-                order,
-                &mut gw_buf[..gw_len],
-                &mut kp_buf[..half],
-                &mut kw_buf[..half],
-            ) {
-                return None;
-            }
-            let q = Quadrature {
-                gw: &gw_buf[..gw_len],
-                kp: &kp_buf[..half],
-                kw: &kw_buf[..half],
-                half,
-            };
-            return Some(f(&q));
+            return Self::run_table_order(order, &mut [0.0; 31], &mut [0.0; 62], &mut [0.0; 62], f);
         }
+        let half = ((order + 1) / 2) as usize;
+        let gw_len = half / 2;
         let g_order = order / 2;
         let n = order as usize;
         let mut gp_buf = vec![0.0_f64; g_order as usize];

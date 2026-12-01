@@ -51,23 +51,7 @@ pub fn write_general(
     value: f64,
     precision: usize,
 ) -> io::Result<()> {
-    if !value.is_finite() {
-        return out.write_all(glibc_nonfinite_bytes(value));
-    }
-    if value == 0.0 {
-        return out.write_all(if value.is_sign_negative() {
-            b"-0"
-        } else {
-            b"0"
-        });
-    }
-    let significant = precision.max(1);
-    if significant > STACK_PRECISION_LIMIT {
-        return out.write_all(format_general_heap(value, significant).as_bytes());
-    }
-    let mut buf = [0u8; 64];
-    let (start, end) = format_general_stack(value, significant, &mut buf);
-    out.write_all(&buf[start..end])
+    with_formatted_general(value, precision, |bytes| out.write_all(bytes))
 }
 
 /// Formats `value` like `printf("%.*g", precision, value)` in the "C" locale.
