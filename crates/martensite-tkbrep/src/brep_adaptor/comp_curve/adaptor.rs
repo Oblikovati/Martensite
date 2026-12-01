@@ -18,7 +18,7 @@ impl BRepAdaptorCompCurve {
 
     /// The first edge adaptor, which the canonical-kind members read.
     fn first_curve(&self) -> Result<Handle<BRepAdaptorCurve>, Failure> {
-        let state = self.snapshot();
+        let state = self.state.read();
         state.curve(1)?;
         Ok(state.curves()?[0].clone())
     }
@@ -92,14 +92,16 @@ impl Adaptor3dCurve for BRepAdaptorCompCurve {
             let start = state.knot(index)?;
             // The first edge writes all its bounds; each next one skips its first bound.
             let skip = usize::from(index > 1);
-            let mapped: Vec<f64> = if delta < 0.0 {
-                edge_bounds.iter().rev().skip(skip).copied().collect()
+            if delta < 0.0 {
+                for &value in edge_bounds.iter().rev().skip(skip) {
+                    set_bound(bounds, k, start + (value - first) * delta)?;
+                    k += 1;
+                }
             } else {
-                edge_bounds.iter().skip(skip).copied().collect()
-            };
-            for value in mapped {
-                set_bound(bounds, k, start + (value - first) * delta)?;
-                k += 1;
+                for &value in edge_bounds.iter().skip(skip) {
+                    set_bound(bounds, k, start + (value - first) * delta)?;
+                    k += 1;
+                }
             }
         }
         Ok(())

@@ -99,6 +99,19 @@ impl DiscretePCurve {
             orientation,
         }
     }
+    /// Reads two sample points under a single read lock.
+    #[inline]
+    pub(crate) fn get_point_pair(
+        &self,
+        first: i32,
+        second: i32,
+    ) -> Result<(Point2, Point2), Failure> {
+        let samples = self.samples.read();
+        let len = samples.points.len();
+        let i1 = mesh_index(first, len, "GetPoint")?;
+        let i2 = mesh_index(second, len, "GetPoint")?;
+        Ok((samples.points[i1], samples.points[i2]))
+    }
 }
 parameter_members!(DiscretePCurve);
 impl MeshPCurve for DiscretePCurve {

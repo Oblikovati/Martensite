@@ -70,6 +70,9 @@ impl FaceSegment {
         })?;
         if first.curve.object_address() == second.curve.object_address() {
             let curve = first.curve.upgrade();
+            if let Some(discrete) = curve.downcast_ref::<crate::brep_mesh_data::DiscretePCurve>() {
+                return discrete.get_point_pair(first.index, second.index);
+            }
             return Ok((
                 curve.get_point(first.index)?,
                 curve.get_point(second.index)?,

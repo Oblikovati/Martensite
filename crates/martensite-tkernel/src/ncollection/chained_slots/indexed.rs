@@ -9,24 +9,33 @@ use crate::{
 };
 use std::fmt::Debug;
 
+#[cold]
+#[inline(never)]
+fn index_out_of_range(kind: &str, index: usize, size: usize) -> Failure {
+    Failure::with_type(
+        "Standard_OutOfRange",
+        &format!("{kind} index {index}; expected 1..={size}"),
+        "",
+    )
+}
+
 impl<K, V> ChainedSlots<K, V> {
     /// Standard_OutOfRange unless `index` is in `1..=extent()`; `kind` names the map.
+    #[inline]
     pub(in crate::ncollection) fn check_index(
         &self,
         index: usize,
         kind: &str,
     ) -> Result<(), Failure> {
-        if index == 0 || index > self.size() {
-            return Err(Failure::with_type(
-                "Standard_OutOfRange",
-                &format!("{kind} index {index}; expected 1..={}", self.size()),
-                "",
-            ));
+        let size = self.size();
+        if index == 0 || index > size {
+            return Err(index_out_of_range(kind, index, size));
         }
         Ok(())
     }
     /// Lookup: always hashes; returns the bound index (0 when absent)
     /// and the key's bucket. Callers prepared a table.
+    #[inline]
     pub(in crate::ncollection) fn find_index(
         &self,
         key: &K,
@@ -58,12 +67,15 @@ impl<K, V> ChainedSlots<K, V> {
         drop(self.remove(last));
     }
     /// The key, value and exclusive value of a valid index.
+    #[inline]
     pub(in crate::ncollection) fn key_at(&self, index: usize) -> &K {
         self.payload.key(index - 1)
     }
+    #[inline]
     pub(in crate::ncollection) fn value_at(&self, index: usize) -> &V {
         self.payload.value(index - 1)
     }
+    #[inline]
     pub(in crate::ncollection) fn value_at_mut(&mut self, index: usize) -> &mut V {
         self.payload.value_mut(index - 1)
     }
