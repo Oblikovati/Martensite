@@ -5,17 +5,18 @@ use super::corner_tools::{extend_surface, inters_update_on_same, update_on_edge}
 use crate::chfi_ds::{State, StripeHandle, SurfDataHandle, lock};
 use crate::chfi3d::{edge_state, index_of_surf_data};
 use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
-use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve2d, BRepAdaptorSurface};
-use martensite_tkbrep::topexp::Explorer;
+use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorCurve2d, BRepAdaptorSurface};
+use martensite_tkbrep::topexp::{self, Explorer};
 use martensite_tkbrep::topods::{self, Edge, Face, Vertex};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::Geom2dCurve;
-use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkg3d::geom::GeomCurve;
 use martensite_tkg3d::geom_adaptor::GeomAdaptorSurface;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
-use martensite_tkmath::gp::Point2;
+use martensite_tkgeombase::extrema::ExtPC;
+use martensite_tkmath::gp::{Point2, Point3};
 
 /// The state of a corner of one contour.
 pub(super) struct OneCorner {
@@ -200,6 +201,39 @@ impl ChFi3dBuilder {
         oc.fad = topods::face(self.ds.shape(lock(&oc.fd).index(oc.ifad), true))?;
         oc.fop = topods::face(self.ds.shape(lock(&oc.fd).index(oc.ifop), true))?;
         oc.fv = self.other_face(&arcpiv, &oc.fad)?;
+        // When `ifad` is a keep-edge (`SurfRst`) side ending at a vertex `vend` of the
+        // obstacle edge, `other_face(&arcpiv, &oc.fad)` is the consumed overflowing face,
+        // so pick the closing end face containing both `vtx` and `vend`.
+        let (on_curve_ifad, cp_ifad) = {
+            let g = lock(&oc.fd);
+            (
+                g.is_on_curve(oc.ifad),
+                g.vertex(oc.isfirst, oc.ifad).clone(),
+            )
+        };
+        let on_consumed_flank =
+            on_curve_ifad && !oc.fv.is_null() && super::find_face::contain_e(&oc.fv, &oc.arcspine)?;
+        if on_consumed_flank {
+            let f_ov = oc.fv.clone();
+            let vend = if cp_ifad.is_vertex() {
+                cp_ifad.vertex().ok().cloned()
+            } else {
+                None
+            };
+            for s in self.my_vf_map.find_from_key(vtx.as_ref())?.iter() {
+                let f = topods::face(s)?;
+                if !f.is_same(&oc.fad)
+                    && !f.is_same(&f_ov)
+                    && !f.is_same(&oc.fop)
+                    && vend
+                        .as_ref()
+                        .is_none_or(|ve| has_vertex(f.as_ref(), ve).unwrap_or(false))
+                {
+                    oc.fv = f;
+                    break;
+                }
+            }
+        }
         let isinface = has_vertex(oc.fv.as_ref(), vtx)?;
         if !isinface && lock(&oc.fd).vertex(oc.isfirst, 3 - oc.ifad).is_on_arc() {
             oc.ifad = 3 - oc.ifad;
@@ -218,6 +252,7 @@ impl ChFi3dBuilder {
         oc.fv.set_orientation(Orientation::Forward);
         oc.fad.set_orientation(Orientation::Forward);
         oc.fop.set_orientation(Orientation::Forward);
+        let mut fallback_prol: Option<(Edge, Orientation)> = None;
         for e in self.my_ve_map.find_from_key(vtx.as_ref())?.iter() {
             if !oc.arcprol.is_null() {
                 break;
@@ -225,15 +260,27 @@ impl ChFi3dBuilder {
             if arcpiv.is_same(e) {
                 continue;
             }
+            let edge = topods::edge(e)?;
+            let on_fop = !on_consumed_flank || super::find_face::contain_e(&oc.fop, &edge)?;
             let mut ex = Explorer::new(oc.fv.as_ref(), ShapeEnum::Edge, ShapeEnum::Shape)?;
             while ex.more() {
                 if e.is_same(ex.current()) {
-                    oc.arcprol = topods::edge(e)?;
-                    oc.oarcprolv = ex.current().orientation();
+                    if on_fop {
+                        oc.arcprol = edge;
+                        oc.oarcprolv = ex.current().orientation();
+                    } else if fallback_prol.is_none() {
+                        fallback_prol = Some((edge, ex.current().orientation()));
+                    }
                     break;
                 }
                 ex.next()?;
             }
+        }
+        if oc.arcprol.is_null()
+            && let Some((e, o)) = fallback_prol
+        {
+            oc.arcprol = e;
+            oc.oarcprolv = o;
         }
         if oc.arcprol.is_null() {
             return Ok(false);
@@ -297,18 +344,20 @@ impl ChFi3dBuilder {
                 r
             };
             let cpad = lock(&oc.fd).vertex(oc.isfirst, oc.ifad).clone();
-            let pced: Handle<dyn Adaptor2dCurve2d> =
-                Handle::new(BRepAdaptorCurve2d::with_edge_on_face(cpad.arc()?, &oc.fv)?)
-                    .into_upcast();
-            let (f, l) = {
-                let g = lock(&oc.fd);
-                (
-                    g.interference(oc.ifad).first_parameter(),
-                    g.interference(oc.ifad).last_parameter(),
-                )
-            };
-            if l - f > 10. * self.tolesp {
-                self.update_side_on_edge(&oc.fd, (oc.isfirst, oc.ifad), &hbs, &pced, &hgs)?;
+            if inters && super::find_face::contain_e(&oc.fv, cpad.arc()?)? {
+                let pced: Handle<dyn Adaptor2dCurve2d> =
+                    Handle::new(BRepAdaptorCurve2d::with_edge_on_face(cpad.arc()?, &oc.fv)?)
+                        .into_upcast();
+                let (f, l) = {
+                    let g = lock(&oc.fd);
+                    (
+                        g.interference(oc.ifad).first_parameter(),
+                        g.interference(oc.ifad).last_parameter(),
+                    )
+                };
+                if l - f > 10. * self.tolesp {
+                    self.update_side_on_edge(&oc.fd, (oc.isfirst, oc.ifad), &hbs, &pced, &hgs)?;
+                }
             }
             if prepare_on_same {
                 let mut s = save_cp;
@@ -319,26 +368,124 @@ impl ChFi3dBuilder {
             }
             return Ok(Some(inters));
         }
-        let (cv1, cv2) = {
+        let (cv1, cv2, ic1, ic2) = {
             let g = lock(&oc.fd);
             (
                 g.vertex(oc.isfirst, 1).clone(),
                 g.vertex(oc.isfirst, 2).clone(),
+                g.is_on_curve1().then(|| g.index_of_c1()).transpose()?,
+                g.is_on_curve2().then(|| g.index_of_c2()).transpose()?,
             )
         };
+        let obs1 = ic1
+            .map(|i| topods::edge(self.ds.shape(i, true)))
+            .transpose()?;
+        let obs2 = ic2
+            .map(|i| topods::edge(self.ds.shape(i, true)))
+            .transpose()?;
         let mut fv = Face::default();
-        if !self.find_face_avoid(vtx, (&cv1, &cv2), &mut fv, &oc.fop)? {
+        let found = self.find_face_avoid(vtx, (&cv1, &cv2), &mut fv, &oc.fop)?
+            || ((obs1.is_some() || obs2.is_some())
+                && self.find_face_surf_rst(vtx, (&cv1, &cv2), (obs1, obs2), &mut fv, &oc.fop)?);
+        if !found {
             return Ok(Some(false));
         }
         oc.fv = fv;
         oc.hbs.initialize(&oc.fv, true)?;
-        for ons in [1, 2] {
-            let arc = lock(&oc.fd).vertex(oc.isfirst, ons).arc()?.clone();
+        let is_surf_rst = ic1.is_some() || ic2.is_some();
+        for (ons, ic) in [(1, ic1), (2, ic2)] {
+            let mut cp = lock(&oc.fd).vertex(oc.isfirst, ons).clone();
+            if let Some(ic_idx) = ic
+                && !cp.is_vertex()
+            {
+                let ecur = topods::edge(self.ds.shape(ic_idx, true))?;
+                let (vf, vl) = topexp::vertices(&ecur, false);
+                for ve in [vf, vl] {
+                    if !has_vertex(oc.fv.as_ref(), &ve)? {
+                        continue;
+                    }
+                    let pt = BRepTool::pnt(&ve)?;
+                    let dist = cp.point().distance(&pt);
+                    if dist <= (10.0 * self.tolesp).max(cp.tolerance()) {
+                        let tol = cp.tolerance().max(dist);
+                        cp.set_point(pt);
+                        cp.set_vertex(&ve);
+                        if cp.is_on_arc() {
+                            let par = BRepTool::parameter(&ve, &ecur)?;
+                            cp.set_arc(tol, &ecur, par, cp.transition_on_arc()?);
+                        }
+                        *lock(&oc.fd).change_vertex(oc.isfirst, ons) = cp.clone();
+                        break;
+                    }
+                }
+            }
+            if !cp.is_on_arc() && is_surf_rst {
+                let f_ons = topods::face(self.ds.shape(lock(&oc.fd).index(ons), true))?;
+                if let Some((arc, par, pt, tr)) =
+                    self.snap_point_to_shared_edge(vtx, &f_ons, &oc.fv, &cp)?
+                {
+                    let tol = cp.tolerance().max(cp.point().distance(&pt));
+                    cp.set_point(pt);
+                    cp.set_arc(tol, &arc, par, tr);
+                    *lock(&oc.fd).change_vertex(oc.isfirst, ons) = cp.clone();
+                }
+            }
+            if !cp.is_on_arc() {
+                continue;
+            }
+            let arc = cp.arc()?.clone();
+            if !super::find_face::contain_e(&oc.fv, &arc)? {
+                continue;
+            }
             let pced: Handle<dyn Adaptor2dCurve2d> =
                 Handle::new(BRepAdaptorCurve2d::with_edge_on_face(&arc, &oc.fv)?).into_upcast();
             self.update_side_on_edge(&oc.fd, (oc.isfirst, ons), &hbs, &pced, &hgs)?;
         }
         Ok(Some(true))
+    }
+
+    /// Find the edge shared by `f_ons` and `fv` incident to `vtx` and project `cp` onto it,
+    /// returning `(edge, param, point, transition_on_arc)` when `cp` lies near that edge.
+    fn snap_point_to_shared_edge(
+        &self,
+        vtx: &Vertex,
+        f_ons: &Face,
+        fv: &Face,
+        cp: &crate::chfi_ds::CommonPoint,
+    ) -> Result<Option<(Edge, f64, Point3, Orientation)>, Failure> {
+        let mut best: Option<(f64, Edge, f64, Point3, Orientation)> = None;
+        for s in self.my_ve_map.find_from_key(vtx.as_ref())?.iter() {
+            let e = topods::edge(s)?;
+            if !super::find_face::contain_e(f_ons, &e)? || !super::find_face::contain_e(fv, &e)? {
+                continue;
+            }
+            let c = BRepAdaptorCurve::with_edge(&e)?;
+            let ext = ExtPC::with_curve(cp.point(), &c as &dyn Adaptor3dCurve, self.tolesp)?;
+            if !ext.is_done() || ext.nb_ext()? == 0 {
+                continue;
+            }
+            let (vf, vl) = topexp::vertices(&e, false);
+            let tr = if vf.is_same(vtx) {
+                Orientation::Forward
+            } else if vl.is_same(vtx) {
+                Orientation::Reversed
+            } else {
+                continue;
+            };
+            for k in 1..=ext.nb_ext()? {
+                let d2 = ext.square_distance(k)?;
+                if best.as_ref().is_none_or(|b| d2 < b.0) {
+                    let p_on = ext.point(k)?;
+                    let par = p_on.parameter();
+                    if par >= c.first_parameter()? - self.tolesp
+                        && par <= c.last_parameter()? + self.tolesp
+                    {
+                        best = Some((d2, e.clone(), par, *p_on.value(), tr));
+                    }
+                }
+            }
+        }
+        Ok(best.map(|(_, e, par, pt, tr)| (e, par, pt, tr)))
     }
 
     /// `Update(face, edonface, surf, fi, cp, isfirst)` on the side `ons` of a surface data.

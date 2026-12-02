@@ -232,9 +232,12 @@ fn chamfers_on_all_edges_of_a_pyramid_close_the_apex_with_a_plate() {
     }
     b.compute().unwrap();
     assert!(b.builder_base().is_done());
+    // Baseline updated for #663: `plate_store::approximate` tightened the GeomPlate G0
+    // approximation threshold from `10 * g0_error` to `1.5 * g0_error + tol` (nbmax = 16),
+    // removing the apex-cap approximation sag (volume 323.4384 -> 323.4637, BRepCheck-valid).
     assert_native(
         &b.builder_base().shape().unwrap(),
-        (4644397605036952622, 4643853278911463474),
+        (4644398050460841308, 4643853473438978947),
     );
 }
 

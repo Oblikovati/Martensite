@@ -100,6 +100,9 @@ impl GeomPlateBuildPlateSurface {
         let curve = live(curv, "the curve to project")?;
         let (udeb_check, ufin_check) = (curve.first_parameter()?, curve.last_parameter()?);
         let proj = live(&projector, "the projection")?;
+        if proj.nb_curves() == 0 {
+            return Ok(Handle::default());
+        }
         let (proj_udeb, proj_ufin) = proj.bounds(1)?;
         let partial: bool = proj.nb_curves() != 1
             || (udeb_check - proj_udeb).abs() > precision::p_confusion()

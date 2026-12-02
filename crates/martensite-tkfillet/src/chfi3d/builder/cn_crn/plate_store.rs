@@ -40,12 +40,14 @@ pub(super) struct Plate {
 /// its criterion error.
 fn approximate(
     psurf: &mut GeomPlateBuildPlateSurface,
+    tolapp3d: f64,
 ) -> Result<(Handle<dyn GeomSurface>, f64, f64), Failure> {
     let gp_plate = psurf.surface();
     let (mut s2d, mut s3d) = (Sequence::<Xy>::default(), Sequence::<Xyz>::default());
     psurf.disc2d_contour(4, &mut s2d)?;
     psurf.disc3d_contour(4, 0, &mut s3d)?;
-    let seuil = f64::max(1.0e-4, 10.0 * psurf.g0_error());
+    let tol = tolapp3d.min(1.0e-4);
+    let seuil = f64::max(tol, 1.5 * psurf.g0_error() + tol);
     let critere = GeomPlatePlateG0Criterion::new(
         &s2d,
         &s3d,
@@ -53,15 +55,8 @@ fn approximate(
         AdvApp2VarCriterionType::Absolute,
         AdvApp2VarCriterionRepartition::Regular,
     );
-    let mapp = GeomPlateMakeApprox::with_criterion(
-        &gp_plate,
-        &critere,
-        1.0e-4,
-        9,
-        8,
-        Continuity::C1,
-        1.1,
-    )?;
+    let mapp =
+        GeomPlateMakeApprox::with_criterion(&gp_plate, &critere, tol, 16, 8, Continuity::C1, 1.1)?;
     Ok((
         mapp.surface().cast(),
         mapp.approx_error(),
@@ -76,7 +71,7 @@ impl ChFi3dBuilder {
         c: &mut Corner,
         psurf: &mut GeomPlateBuildPlateSurface,
     ) -> Result<(), Failure> {
-        let (surf, approx_error, criterion_error) = approximate(psurf)?;
+        let (surf, approx_error, criterion_error) = approximate(psurf, self.tolapp3d)?;
         let isurf = self
             .ds
             .add_surface(&TopOpeBRepDSSurface::new(&surf, approx_error));

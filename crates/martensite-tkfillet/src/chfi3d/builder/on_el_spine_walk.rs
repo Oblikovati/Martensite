@@ -179,10 +179,18 @@ impl dyn ChFi3dBuilderOps + '_ {
                 hs: (&mut wk.side1.hs, &mut wk.side2.hs),
                 it: its,
             };
-            let (p1, p2, first) = self.start_sol(stripe, hguide, &mut faces)?;
-            wk.side1.pp = p1;
-            wk.side2.pp = p2;
-            wk.first = first;
+            match self.start_sol(stripe, hguide, &mut faces) {
+                Ok((p1, p2, first)) => {
+                    wk.side1.pp = p1;
+                    wk.side2.pp = p2;
+                    wk.first = first;
+                }
+                Err(err) => {
+                    if !self.start_sol_overflow(stripe, hguide, wk, its)? {
+                        return Err(err);
+                    }
+                }
+            }
             wk.last = wf;
             if hguide.is_periodic()? {
                 wk.last = wk.first - hguide.period()?;

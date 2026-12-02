@@ -145,6 +145,15 @@ impl ChFi3dBuilder {
             ae.edges[nb] = cv2.arc()?.clone();
         }
         if ae.is_on_same[1] {
+            if ae.faces[nb - 1].is_null() && cv1.is_on_arc() {
+                let mut f = Face::default();
+                cherche_face1(
+                    self.my_ef_map.find_from_key(cv1.arc()?.as_ref())?,
+                    &ae.f1,
+                    &mut f,
+                )?;
+                ae.faces[nb - 1] = f;
+            }
             ae.edges[nb] = cherche_edge1(&ae.faces[nb - 1], &ae.f2)?;
             ae.faces[nb] = ae.f2.clone();
         }

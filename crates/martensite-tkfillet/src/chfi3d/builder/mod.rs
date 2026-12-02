@@ -51,6 +51,7 @@ mod spkp_fill;
 mod spkp_place;
 mod start_obstacle;
 mod start_obstacle_end;
+mod start_overflow;
 mod start_sol;
 mod trunc;
 mod two_corner_inter;
@@ -231,6 +232,30 @@ pub trait ChFi3dBuilderOps {
         par: f64,
         soldep: &mut Vector<'static>,
     ) -> Result<(bool, State, State), Failure>;
+    /// First section for a keep-edge (`SurfRst`) overflow start: solves for the ball tangent
+    /// to `surf_side` and passing through the restriction `rst_side` at `par`.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn perform_first_section_surf_rst(
+        &self,
+        _s: &SpineHandle,
+        _hguide: &Handle<ElSpine>,
+        _choix: i32,
+        _surf_side: (
+            &Handle<BRepAdaptorSurface>,
+            martensite_tkg3d::top_abs::Orientation,
+            &WalkingDomain,
+        ),
+        _rst_side: (
+            &Handle<BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+            &Handle<BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+        ),
+        _par: f64,
+        _soldep: &mut Vector<'static>,
+    ) -> Result<bool, Failure> {
+        Ok(false)
+    }
     /// `SetRegul()`: the continuities of the edges between the fillets and the faces.
     fn set_regul(&mut self) -> Result<(), Failure>;
 }
