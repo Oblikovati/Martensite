@@ -80,10 +80,13 @@ mod tests {
             save: Some(PathBuf::from("/tmp/now.json")),
             compare: Some(PathBuf::from("/tmp/base.json")),
         };
-        let spec = bench_command(Path::new("/repo"), &request);
+        let root = Path::new("/repo");
+        let spec = bench_command(root, &request);
         let rendered = spec.display();
-        assert!(rendered.contains("--manifest-path /repo/scripts/bench/Cargo.toml"));
-        assert!(rendered.contains("--target-dir /repo/target/bench"));
+        let expected_manifest = root.join("scripts").join("bench").join("Cargo.toml");
+        let expected_target = root.join("target").join("bench");
+        assert!(rendered.contains(&format!("--manifest-path {}", expected_manifest.display())));
+        assert!(rendered.contains(&format!("--target-dir {}", expected_target.display())));
         assert!(rendered.contains("--warmup 1 --iters 5 --filter tkbrep --json"));
         assert!(rendered.contains("--save /tmp/now.json --compare /tmp/base.json"));
     }
