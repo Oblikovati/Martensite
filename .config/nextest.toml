@@ -1,0 +1,13 @@
+# Nextest configuration shared by local `cargo xtask` runs and GitHub Actions CI.
+# Doctests are executed separately via `cargo test --doc`.
+
+[profile.default]
+fail-fast = false
+status-level = "fail"
+final-status-level = "flaky"
+
+[profile.ci]
+fail-fast = false
+retries = 1
+status-level = "fail"
+final-status-level = "flaky"

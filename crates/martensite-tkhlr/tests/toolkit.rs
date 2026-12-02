@@ -4,3 +4,4 @@ include!("suites/cases_00.rs");
 
 #[path = "parting.rs"]
 mod parting_query;
+include!("suites/cases_01.rs");

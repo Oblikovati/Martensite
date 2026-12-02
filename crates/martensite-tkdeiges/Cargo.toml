@@ -59,44 +59,8 @@ name = "toolkit"
 path = "tests/toolkit.rs"
 
 # Process-wide format defaults must remain isolated from ordinary configuration tests.
-[[test]]
-name = "static_initialization"
-path = "tests/static_initialization.rs"
-
 # Reads public IGES files into shapes and writes them back.
-[[test]]
-name = "iges_round_trip"
-path = "tests/iges_round_trip.rs"
-
-[[test]]
-name = "iges_public_files"
-path = "tests/iges_public_files.rs"
-
-[[test]]
-name = "iges_entity_records"
-path = "tests/iges_entity_records.rs"
-
-[[test]]
-name = "iges_write_settings"
-path = "tests/iges_write_settings.rs"
-
-[[test]]
-name = "de_iges_provider"
-path = "tests/de_iges_provider.rs"
-
-[[test]]
-name = "iges_torus_faces"
-path = "tests/iges_torus_faces.rs"
-
-[[test]]
-name = "iges_two_threads"
-path = "tests/iges_two_threads.rs"
-
 # The exchange scripts of documents with public inputs, graded on their whole stream.
 [[test]]
 name = "restored_cases"
 path = "tests/restored_cases/main.rs"
-
-[[test]]
-name = "wrapper_configuration_cases"
-path = "tests/wrapper_configuration_cases.rs"

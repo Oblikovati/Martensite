@@ -285,11 +285,9 @@ mod tests {
         let (runner, plan) = fixture("crates/martensite-kernel/src/lib.rs");
         let context = context_at(&runner, Path::new("/repo"));
         test_package(&context, &plan, "martensite-kernel", 0, &BuildTarget::Host).unwrap();
-        assert!(
-            runner
-                .commands()
-                .contains(&"cargo test --locked --package martensite-kernel --no-fail-fast".into())
-        );
+        assert!(runner.commands().contains(
+            &"cargo nextest run --locked --package martensite-kernel --no-fail-fast".into()
+        ));
         assert!(test_package(&context, &plan, "martensite-math", 0, &BuildTarget::Host).is_err());
     }
 
@@ -382,7 +380,9 @@ mod tests {
             }
         }
         let commands = runner.commands();
-        let tests = commands.iter().filter(|c| c.starts_with("cargo test "));
+        let tests = commands
+            .iter()
+            .filter(|c| c.starts_with("cargo nextest run "));
         assert_eq!(tests.count(), 6);
     }
 
@@ -403,7 +403,7 @@ mod tests {
             !runner
                 .commands()
                 .iter()
-                .any(|c| c.starts_with("cargo test "))
+                .any(|c| c.starts_with("cargo test ") || c.starts_with("cargo nextest "))
         );
     }
 
@@ -417,7 +417,7 @@ mod tests {
             !runner
                 .commands()
                 .iter()
-                .any(|c| c.starts_with("cargo test "))
+                .any(|c| c.starts_with("cargo test ") || c.starts_with("cargo nextest "))
         );
     }
 }

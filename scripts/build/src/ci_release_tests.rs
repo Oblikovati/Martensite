@@ -82,7 +82,7 @@ fn assert_leaf_tests_on_each_platform(
         let target = BuildTarget::Triple(platform.triple.into());
         test_shard(context, plan, 0, &target).unwrap();
         let command = format!(
-            "cargo test --locked --package martensite-kernel --target {} --no-fail-fast",
+            "cargo nextest run --locked --package martensite-kernel --target {} --no-fail-fast",
             platform.triple
         );
         assert!(runner.commands().contains(&command));
@@ -103,11 +103,9 @@ fn empty_release_scope_has_no_test_jobs_and_rejects_shard_execution() {
     let target = BuildTarget::Triple(crate::targets::PRIMARY_TARGET.triple.into());
     assert!(test_shard(&context, &plan, 0, &target).is_err());
     let commands = fixture.runner.commands();
-    assert!(
-        commands
-            .iter()
-            .all(|command| !command.starts_with("cargo test"))
-    );
+    assert!(commands.iter().all(|command| {
+        !command.starts_with("cargo test") && !command.starts_with("cargo nextest")
+    }));
 }
 
 fn unchanged_release() -> ReleaseScopeFixture {

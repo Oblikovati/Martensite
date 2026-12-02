@@ -190,7 +190,7 @@ fn assert_release_dispatch(checks_only: bool) {
 
 fn assert_release_commands(commands: &[String], checks_only: bool) {
     assert_eq!(
-        commands.iter().any(|c| c.starts_with("cargo test ")),
+        commands.iter().any(|c| c.starts_with("cargo nextest run ")),
         !checks_only
     );
     assert!(commands.iter().any(|c| c.starts_with("cargo package ")));

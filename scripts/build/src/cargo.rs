@@ -203,8 +203,14 @@ impl<'a> CargoTasks<'a> {
         target: &BuildTarget,
         optimization: script_budget_profiles::Optimization,
     ) -> BuildResult<()> {
-        self.runner
-            .run(&self.test_spec(selection, target, optimization))
+        let mut outcomes = vec![
+            self.runner
+                .run(&self.test_spec(selection, target, optimization)),
+        ];
+        if let Some(doc) = self.doc_test_spec(selection, target, optimization) {
+            outcomes.push(self.runner.run(&doc));
+        }
+        outcomes.into_iter().collect()
     }
 
     fn test_spec(
@@ -214,12 +220,38 @@ impl<'a> CargoTasks<'a> {
         optimization: script_budget_profiles::Optimization,
     ) -> CommandSpec {
         let mut spec = self
-            .selected("test", selection, target)
+            .cargo(&["nextest", "run", "--locked"])
+            .args(selection.cargo_args())
+            .args(target.cargo_args())
             .arg("--no-fail-fast");
         if tests_case_runner(selection) {
             spec = spec.args(["--features", "martensite-process-policy/case-runner"]);
         }
         renderer_test_environment(optimization.apply(spec), self.root, selection, target)
+    }
+
+    fn doc_test_spec(
+        &self,
+        selection: &PackageSelection,
+        target: &BuildTarget,
+        optimization: script_budget_profiles::Optimization,
+    ) -> Option<CommandSpec> {
+        let libs = without_build_driver(selection);
+        if matches!(&libs, PackageSelection::Packages(names) if names.is_empty()) {
+            return None;
+        }
+        let mut spec = self
+            .selected("test", &libs, target)
+            .args(["--doc", "--no-fail-fast"]);
+        if tests_case_runner(&libs) {
+            spec = spec.args(["--features", "martensite-process-policy/case-runner"]);
+        }
+        Some(renderer_test_environment(
+            optimization.apply(spec),
+            self.root,
+            &libs,
+            target,
+        ))
     }
 
     /// Release build that returns the shippable artifacts cargo reported.

@@ -6,6 +6,9 @@ runs:
     - name: Install the toolchain pinned by rust-toolchain.toml
       shell: bash
       run: rustup toolchain install
+    - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+      with:
+        tool: nextest
     # The visualization tests load FreeType at run time. Windows runners have none, so
     # build the version install-windows.ps1 pins, with the same options.
     - name: Build FreeType for the visualization tests (Windows)

@@ -24,38 +24,9 @@ name = "toolkit"
 path = "tests/toolkit.rs"
 
 [[test]]
-name = "finite_element_reference_cache"
-path = "tests/finite_element_reference_cache.rs"
-
-[[test]]
-name = "fit_constraints_reference_cache"
-path = "tests/fit_constraints_reference_cache.rs"
-
-[[test]]
 name = "finite_element_corpus_replay"
 path = "tests/finite_element_corpus_replay.rs"
 
 [[test]]
-name = "polynomial_arithmetic_corpus_replay"
-path = "tests/polynomial_arithmetic_corpus_replay.rs"
-
-[[test]]
-name = "bivariate_retained_corpus"
-path = "tests/bivariate_retained_corpus.rs"
-
-[[test]]
 name = "geometry_text_corpus_replay"
 path = "tests/geometry_text_corpus_replay.rs"
-
-[[test]]
-name = "bivariate_output_capacity"
-path = "tests/bivariate_output_capacity.rs"
-
-[[test]]
-name = "extrema_conic_classification"
-path = "tests/extrema_conic_classification.rs"
-
-
-[[test]]
-name = "extrema_spline_minima"
-path = "tests/extrema_spline_minima.rs"

@@ -16,7 +16,8 @@ fn isolated_process_policy_keeps_case_runner_coverage() {
     assert_eq!(
         runner.commands(),
         [
-            "cargo test --locked --package martensite-process-policy --no-fail-fast --features martensite-process-policy/case-runner"
+            "cargo nextest run --locked --package martensite-process-policy --no-fail-fast --features martensite-process-policy/case-runner",
+            "cargo test --locked --package martensite-process-policy --doc --no-fail-fast --features martensite-process-policy/case-runner"
         ]
     );
     assert!(tests_case_runner(&PackageSelection::Workspace));
@@ -54,7 +55,7 @@ fn gate_commands_exclude_host_math_and_optional_integration_features() {
     tasks.test(&PackageSelection::Workspace, &target).unwrap();
     tasks.package_sources(&PackageSelection::Workspace).unwrap();
     let commands = runner.commands();
-    assert_eq!(commands.len(), 6 + usize::from(cfg!(windows)));
+    assert_eq!(commands.len(), 8 + usize::from(cfg!(windows)));
     for command in commands {
         let command = command.replace(" --features martensite-process-policy/case-runner", "");
         assert!(

@@ -44,10 +44,6 @@ path = "tests/dataset_cases/main.rs"
 
 # Requires the process-wide unbound-image fallback list to start empty.
 [[test]]
-name = "brep_algo_image_fallback"
-path = "tests/brep_algo_image_fallback.rs"
-
-[[test]]
 name = "modalg_6_bug28054_2"
 path = "tests/modalg_6_bug28054_2.rs"
 
@@ -60,124 +56,12 @@ name = "modalg_7_bug29573"
 path = "tests/modalg_7_bug29573.rs"
 
 [[test]]
-name = "edges_intersector_state"
-path = "tests/edges_intersector_state.rs"
-
-[[test]]
-name = "faces_intersector"
-path = "tests/faces_intersector.rs"
-
-[[test]]
-name = "intersection_line_records"
-path = "tests/intersection_line_records.rs"
-
-[[test]]
-name = "intersection_point_iterator"
-path = "tests/intersection_point_iterator.rs"
-
-[[test]]
 name = "face_edge_intersector"
 path = "tests/face_edge_intersector.rs"
 
 [[test]]
-name = "point_geom_classification"
-path = "tests/point_geom_classification.rs"
-
-[[test]]
 name = "ff_transition_geom_tool"
 path = "tests/ff_transition_geom_tool.rs"
-
-[[test]]
-name = "edges_intersector_geometry"
-path = "tests/edges_intersector_geometry.rs"
-
-[[test]]
-name = "ds_record_copy"
-path = "tests/ds_record_copy.rs"
-
-[[test]]
-name = "faces_filler_storage"
-path = "tests/faces_filler_storage.rs"
-
-[[test]]
-name = "faces_filler_line_bounds"
-path = "tests/faces_filler_line_bounds.rs"
-
-[[test]]
-name = "faces_filler_restriction"
-path = "tests/faces_filler_restriction.rs"
-
-[[test]]
-name = "loop_extension"
-path = "tests/loop_extension.rs"
-
-[[test]]
-name = "builder1_extension"
-path = "tests/builder1_extension.rs"
-
-[[test]]
-name = "builder_extension"
-path = "tests/builder_extension.rs"
-
-[[test]]
-name = "faces_filler_classification"
-path = "tests/faces_filler_classification.rs"
-
-[[test]]
-name = "faces_filler_fill_line"
-path = "tests/faces_filler_fill_line.rs"
-
-[[test]]
-name = "faces_filler_load_line"
-path = "tests/faces_filler_load_line.rs"
-
-[[test]]
-name = "faces_filler_position_lines"
-path = "tests/faces_filler_position_lines.rs"
-
-[[test]]
-name = "faces_filler_closing"
-path = "tests/faces_filler_closing.rs"
-
-[[test]]
-name = "faces_filler_section_edges"
-path = "tests/faces_filler_section_edges.rs"
-
-[[test]]
-name = "faces_filler_insertion"
-path = "tests/faces_filler_insertion.rs"
-
-[[test]]
-name = "ff_dumper"
-path = "tests/ff_dumper.rs"
-
-[[test]]
-name = "ff_dumper_transient"
-path = "tests/ff_dumper_transient.rs"
-
-[[test]]
-name = "fuse_face_extension"
-path = "tests/fuse_face_extension.rs"
-
-[[test]]
-name = "shape_set_live_cursors"
-path = "tests/shape_set_live_cursors.rs"
-
-[[test]]
-name = "shape_set_extension_state"
-path = "tests/shape_set_extension_state.rs"
-
-[[test]]
-name = "builder_result_arrays"
-path = "tests/builder_result_arrays.rs"
-
-[[test]]
-name = "area_extension"
-path = "tests/area_extension.rs"
-
-[[test]]
-name = "source_contract_repair_controls"
-path = "tests/source_contract_repair_controls.rs"
 
 [[test]]
 name = "case_source_reports"

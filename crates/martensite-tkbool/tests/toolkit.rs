@@ -8,3 +8,4 @@ mod case_bugs_bop_rules;
 mod case_common_bop_rules;
 
 include!("suites/cases_00.rs");
+include!("suites/cases_01.rs");

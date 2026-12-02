@@ -25,10 +25,22 @@ fn specs(selection: PackageSelection) -> Vec<CommandSpec> {
 }
 fn package_spec(name: &str) -> CommandSpec {
     let base = CommandSpec::new("cargo", Path::new("/repo")).args([
+        "nextest",
+        "run",
+        "--locked",
+        "--package",
+        name,
+        "--no-fail-fast",
+    ]);
+    apply_ci_artifact_defaults(base, |key| std::env::var_os(key).is_some())
+}
+fn doc_spec(name: &str) -> CommandSpec {
+    let base = CommandSpec::new("cargo", Path::new("/repo")).args([
         "test",
         "--locked",
         "--package",
         name,
+        "--doc",
         "--no-fail-fast",
     ]);
     apply_ci_artifact_defaults(base, |key| std::env::var_os(key).is_some())
@@ -65,14 +77,20 @@ fn boolean_tests_bind_the_ci_optimization_profile() {
     let found = specs(PackageSelection::Packages(vec![
         "martensite-boolean-cases".into(),
     ]));
-    assert_eq!(found, [optimized(package_spec("martensite-boolean-cases"))]);
+    assert_eq!(
+        found,
+        [
+            optimized(package_spec("martensite-boolean-cases")),
+            optimized(doc_spec("martensite-boolean-cases")),
+        ]
+    );
 }
 #[test]
 fn all_existing_ci_script_packages_keep_light_optimization() {
     for name in CI_SCRIPT_PACKAGES {
         assert_eq!(
             specs(PackageSelection::Packages(vec![name.into()])),
-            [optimized(package_spec(name))]
+            [optimized(package_spec(name)), optimized(doc_spec(name))]
         );
     }
 }
@@ -80,7 +98,10 @@ fn all_existing_ci_script_packages_keep_light_optimization() {
 fn unrelated_package_keeps_its_original_ambient_profile() {
     assert_eq!(
         specs(PackageSelection::Packages(vec!["martensite-tkmath".into()])),
-        [package_spec("martensite-tkmath")]
+        [
+            package_spec("martensite-tkmath"),
+            doc_spec("martensite-tkmath")
+        ]
     );
 }
 #[test]
@@ -91,11 +112,15 @@ fn mixed_selection_runs_each_package_once_without_losing_case_runner_features() 
     ]));
     let ordinary = package_spec("martensite-process-policy")
         .args(["--features", "martensite-process-policy/case-runner"]);
+    let ordinary_doc = doc_spec("martensite-process-policy")
+        .args(["--features", "martensite-process-policy/case-runner"]);
     assert_eq!(
         found,
         [
             ordinary,
-            optimized(package_spec("martensite-boolean-cases"))
+            ordinary_doc,
+            optimized(package_spec("martensite-boolean-cases")),
+            optimized(doc_spec("martensite-boolean-cases")),
         ]
     );
 }
@@ -145,7 +170,7 @@ fn assert_membership_count(
 #[test]
 fn a_failing_group_does_not_skip_the_other_profile_group() {
     let runner = RecordingRunner::default().with_exit_code(
-        "cargo test --locked --package martensite-tkmath --no-fail-fast",
+        "cargo nextest run --locked --package martensite-tkmath --no-fail-fast",
         1,
     );
     let selection = PackageSelection::Packages(vec![
@@ -157,7 +182,7 @@ fn a_failing_group_does_not_skip_the_other_profile_group() {
             .test(&selection, &BuildTarget::Host)
             .is_err()
     );
-    assert_eq!(runner.commands().len(), 2);
+    assert_eq!(runner.commands().len(), 4);
 }
 #[test]
 fn workflow_uses_driver_package_policy_and_preserves_release_wide_optimization() {
@@ -207,11 +232,15 @@ fn a_reduced_workspace_never_selects_absent_script_packages() {
     CargoTasks::new(&runner, Path::new("/repo"))
         .test(&PackageSelection::Workspace, &BuildTarget::Host)
         .unwrap();
+    let specs = runner.command_specs();
     assert_eq!(
-        runner.command_specs().last().unwrap(),
-        &package_spec("martensite-tkmath")
+        &specs[specs.len() - 2..],
+        &[
+            package_spec("martensite-tkmath"),
+            doc_spec("martensite-tkmath")
+        ]
     );
-    assert_eq!(runner.commands().len(), 2);
+    assert_eq!(runner.commands().len(), 3);
 }
 
 #[test]
