@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
 ### Added
 
 - Added the recurring kernel API benchmark suite in `scripts/bench` wired into `cargo xtask bench` (`--filter`, `--warmup`, `--iters`, `--json`, `--save`, `--compare`), plus `BRepTVertex::with_points` in `martensite-tkbrep` for zero-clone vertex point representation reads (#659).
