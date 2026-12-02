@@ -289,14 +289,15 @@ mod tests {
         )
         .unwrap();
         let selection = "--package martensite-kernel --package martensite-math";
-        let tail: Vec<_> = runner.commands().into_iter().rev().take(4).rev().collect();
+        let tail: Vec<_> = runner.commands().into_iter().rev().take(5).rev().collect();
         assert_eq!(
             tail,
             [
                 "cargo metadata --format-version 1 --no-deps --locked".to_owned(),
                 format!("cargo clippy --locked {selection} --all-targets -- -D warnings"),
                 format!("cargo build --locked {selection} --all-targets"),
-                format!("cargo test --locked {selection} --no-fail-fast"),
+                format!("cargo nextest run --locked {selection} --no-fail-fast"),
+                format!("cargo test --locked {selection} --doc --no-fail-fast"),
             ]
         );
     }
@@ -311,11 +312,11 @@ mod tests {
         )
         .unwrap();
         let commands = runner.commands();
-        assert!(
-            commands
-                .iter()
-                .all(|c| !c.starts_with("cargo clippy") && !c.starts_with("cargo test"))
-        );
+        assert!(commands.iter().all(|c| {
+            !c.starts_with("cargo clippy")
+                && !c.starts_with("cargo test")
+                && !c.starts_with("cargo nextest")
+        }));
         assert!(commands.contains(&"git -c core.safecrlf=false diff --check base1".to_owned()));
     }
 
@@ -345,7 +346,7 @@ mod tests {
         assert!(!ran(&clippy, "cargo build") && !ran(&clippy, "git -c core.safecrlf=false diff"));
         let build = stage_commands(CheckStage::Build, MATH_CHANGE);
         assert!(ran(&build, "cargo build") && !ran(&build, "cargo clippy"));
-        assert!(!ran(&build, "cargo test"));
+        assert!(!ran(&build, "cargo test") && !ran(&build, "cargo nextest"));
     }
 
     #[test]
@@ -438,7 +439,7 @@ mod lint_setting_tests {
             !runner
                 .commands()
                 .iter()
-                .any(|line| line.starts_with("cargo test"))
+                .any(|line| line.starts_with("cargo test") || line.starts_with("cargo nextest"))
         );
     }
 }

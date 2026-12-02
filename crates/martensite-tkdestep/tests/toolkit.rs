@@ -3,3 +3,4 @@
 include!("suites/cases_00.rs");
 #[path = "suites/geom_step_round_trip.rs"]
 mod geom_step_round_trip;
+include!("suites/cases_01.rs");

@@ -13,3 +13,4 @@ mod font_availability_disposition;
 
 #[path = "wrapped_text_regions.rs"]
 mod wrapped_text_regions;
+include!("suites/cases_01.rs");

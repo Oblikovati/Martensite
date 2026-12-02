@@ -5,6 +5,15 @@ members = ["crates/*", "scripts/build"]
 exclude = ["scripts/bench"]
 resolver = "3"
 
+# Trim local dev/test disk bloat and link time: panic backtraces only need
+# line tables for workspace crates, and third-party dependencies rarely need
+# debug symbols locally. CI overrides both to `debug = 0` + `strip = "debuginfo"`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Every isolated dataset case verifies its executable three times (#228).
 # Keep debug assertions enabled while avoiding unoptimized SHA rounds.
 [profile.dev.package.sha2]

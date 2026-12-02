@@ -56,54 +56,7 @@ name = "viewer_cases"
 path = "tests/viewer_cases/main.rs"
 
 [[test]]
-name = "tkbo_loft_pave_filler"
-path = "tests/tkbo_loft_pave_filler.rs"
-
-[[test]]
-name = "filling_bug23380"
-path = "tests/filling_bug23380.rs"
-
-[[test]]
 name = "offset_repeats_itself"
 path = "tests/offset_repeats_itself.rs"
 
-[[test]]
-name = "offset_bug26233"
-path = "tests/offset_bug26233.rs"
-
-[[test]]
-name = "modalg_8_bug32964"
-path = "tests/modalg_8_bug32964.rs"
-
-[[test]]
-name = "offset_cap_orientation"
-path = "tests/offset_cap_orientation.rs"
-
-[[test]]
-name = "offset_bug5806"
-path = "tests/offset_bug5806.rs"
-
-[[test]]
-name = "offset_wire_002_a1"
-path = "tests/offset_wire_002_a1.rs"
-
-[[test]]
-name = "modalg_7_bug28684_2"
-path = "tests/modalg_7_bug28684_2.rs"
-
-[[test]]
-name = "offset_shape_type_i_a1"
-path = "tests/offset_shape_type_i_a1.rs"
-
-[[test]]
-name = "offset_faces_type_i_a1"
-path = "tests/offset_faces_type_i_a1.rs"
-
-[[test]]
-name = "offset_wire_001_a1"
-path = "tests/offset_wire_001_a1.rs"
-
 # Geometry feedback only; the whole views are a separate check.
-[[test]]
-name = "filling_gplate22786_geometry"
-path = "tests/filling_gplate22786_geometry.rs"

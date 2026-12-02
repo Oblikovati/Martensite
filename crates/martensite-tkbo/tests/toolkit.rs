@@ -3,3 +3,4 @@
 #![allow(clippy::excessive_precision, clippy::approx_constant)] // Expected values keep their recorded decimals.
 include!("suites/cases_00.rs");
 include!("suites/cases_01.rs");
+include!("suites/cases_02.rs");

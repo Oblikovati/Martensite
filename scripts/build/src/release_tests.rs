@@ -166,13 +166,16 @@ const PRIMARY_ASSETS: [&str; 10] = [
 ];
 
 /// The cargo gates after `cargo metadata`, in the order a release runs them.
-fn release_gates() -> [String; 6] {
+fn release_gates() -> [String; 7] {
     [
         "cargo fmt --package martensite-kernel --check".to_owned(),
         "cargo fmt --package martensite-math --check".to_owned(),
         format!("cargo clippy --locked --workspace --target {TRIPLE} --all-targets -- -D warnings"),
         format!(
-            "cargo test --locked --package martensite-kernel --package martensite-math --target {TRIPLE} --no-fail-fast"
+            "cargo nextest run --locked --package martensite-kernel --package martensite-math --target {TRIPLE} --no-fail-fast"
+        ),
+        format!(
+            "cargo test --locked --package martensite-kernel --package martensite-math --target {TRIPLE} --doc --no-fail-fast"
         ),
         release_build_command(),
         "cargo package --locked --package martensite-kernel --package martensite-math".to_owned(),
@@ -214,7 +217,7 @@ fn delegated_release_tests_preserve_validation_build_and_packaging() {
         .collect();
     let expected: Vec<_> = release_gates()
         .into_iter()
-        .filter(|c| !c.starts_with("cargo test "))
+        .filter(|c| !c.starts_with("cargo test ") && !c.starts_with("cargo nextest "))
         .collect();
     assert_eq!(commands, expected);
     assert_eq!(asset_names(&assets), PRIMARY_ASSETS);
@@ -346,7 +349,7 @@ fn mixed_release_retains_dependency_version_and_ships_only_changed_source() {
     );
     assert!(runner.commands().iter().any(|command| command
         == &format!(
-            "cargo test --locked --package martensite-kernel --target {TRIPLE} --no-fail-fast"
+            "cargo nextest run --locked --package martensite-kernel --target {TRIPLE} --no-fail-fast"
         )));
     assert!(runner.commands().iter().any(|command| command
         == "cargo package --locked --package martensite-kernel --package martensite-math"));

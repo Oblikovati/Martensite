@@ -59,10 +59,6 @@ name = "composition_filter_ancestry_native"
 path = "tests/composition_filter_ancestry_native.rs"
 
 [[test]]
-name = "composition_filter_compiler_calls"
-path = "tests/composition_filter_compiler_calls.rs"
-
-[[test]]
 name = "composition_stored_filters_live"
 path = "tests/composition_stored_filters_live.rs"
 
@@ -71,41 +67,13 @@ name = "stored_filters_cost"
 path = "examples/stored_filters_cost.rs"
 
 [[test]]
-name = "migration_runtime_ancestry"
-path = "tests/migration_runtime_ancestry.rs"
-
-[[test]]
 name = "migration_exception_contracts"
 path = "tests/migration_exception_contracts.rs"
-
-[[test]]
-name = "selectmgr_reference_contracts"
-path = "tests/selectmgr_reference_contracts.rs"
 
 [[test]]
 name = "rtti_descriptor_handle_contracts"
 path = "tests/rtti_descriptor_handle_contracts.rs"
 
 [[test]]
-name = "rtti_dynamic_descriptor_dispatch"
-path = "tests/rtti_dynamic_descriptor_dispatch.rs"
-
-[[test]]
-name = "textured_shape_group_cursor"
-path = "tests/textured_shape_group_cursor.rs"
-
-[[test]]
-name = "textured_shape_presentation_cursor"
-path = "tests/textured_shape_presentation_cursor.rs"
-
-[[test]]
-name = "texture_retirement_override"
-path = "tests/texture_retirement_override.rs"
-
-[[test]]
 name = "sphere_factory_contract"
 path = "tests/sphere_factory_contract.rs"
-
-[[test]]
-name = "composition_filter_public_bindings"
-path = "tests/composition_filter_public_bindings.rs"

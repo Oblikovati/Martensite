@@ -74,12 +74,16 @@ web-sys = { version = "=0.3.107", features = [
 
 # Test modules share one executable per toolkit to avoid repeated linkage.
 [[test]]
-name = "map_traversal_order"
-path = "tests/map_traversal_order.rs"
-
-[[test]]
 name = "toolkit"
 path = "tests/toolkit.rs"
+
+[[test]]
+name = "packed_map_native_rehash"
+path = "tests/packed_map_native_rehash.rs"
+
+[[test]]
+name = "packed_map_object_storage"
+path = "tests/packed_map_object_storage.rs"
 
 # Mutates process locale and reexecutes exact test names.
 [[test]]
@@ -87,10 +91,6 @@ name = "standard_c_locale_sentry"
 path = "tests/standard_c_locale_sentry.rs"
 
 # Process-wide umask mutation must not share the general toolkit test executable (#89).
-[[test]]
-name = "osd_umask_api_behavior"
-path = "tests/osd_umask_api_behavior.rs"
-
 # Mutates process locale and reexecutes exact test names.
 [[test]]
 name = "standard_character_locale"
@@ -107,90 +107,26 @@ name = "standard_runtime_api_behavior"
 path = "tests/standard_runtime_api_behavior/main.rs"
 
 # Mutates the process-wide failure stack length.
-[[test]]
-name = "standard_runtime_stack_api_behavior"
-path = "tests/standard_runtime_stack_api_behavior.rs"
-
 # Mutates the process-wide failure stack length.
-[[test]]
-name = "aliased_array_exception_stacks"
-path = "tests/aliased_array_exception_stacks.rs"
-
 # Mutates the process-wide failure stack length.
-[[test]]
-name = "packed_map_iterator_errors"
-path = "tests/packed_map_iterator_errors.rs"
-
 # Mutates process signal and stack settings.
-[[test]]
-name = "osd_timing_api_behavior"
-path = "tests/osd_timing_api_behavior.rs"
-
 # Replaces the process-wide default messenger printers.
-[[test]]
-name = "message_defaults_behavior"
-path = "tests/message_defaults_behavior.rs"
-
 # Replaces the process-wide default messenger printers.
-[[test]]
-name = "messenger_report_case_log"
-path = "tests/messenger_report_case_log.rs"
-
 # Replaces the process-wide default messenger printers.
-[[test]]
-name = "message_messenger"
-path = "tests/message_messenger.rs"
-
 # Mutates process-wide ResourceDebug and Unicode format.
-[[test]]
-name = "resource_api_behavior"
-path = "tests/resource_api_behavior.rs"
-
 # Replaces the process-wide allocation callback.
-[[test]]
-name = "mmgr_opt_callback_unwind"
-path = "tests/mmgr_opt_callback_unwind.rs"
-
 # Observes process-wide allocations through its own global allocator.
-[[test]]
-name = "packed_map_native_rehash"
-path = "tests/packed_map_native_rehash.rs"
-
 # Observes process-wide allocations through its own global allocator.
-[[test]]
-name = "packed_map_object_storage"
-path = "tests/packed_map_object_storage.rs"
-
 # Observes the process-wide common allocator handle count.
-[[test]]
-name = "ordered_borrowed_clear"
-path = "tests/ordered_borrowed_clear.rs"
-
 # Observes the process-wide common allocator handle count.
-[[test]]
-name = "ordered_copy_lifetimes"
-path = "tests/ordered_copy_lifetimes.rs"
-
 # Replaces the process-wide allocation callback.
-[[test]]
-name = "mmgr_opt_initialize"
-path = "tests/mmgr_opt_initialize.rs"
-
 # Replaces the process-wide allocation callback.
-[[test]]
-name = "standard_services_api_behavior"
-path = "tests/standard_services_api_behavior.rs"
-
 # Process signal controls execute only in explicitly selected children (#278).
 [[test]]
 name = "osd_cpu_limit_signal"
 path = "tests/osd_cpu_limit_signal.rs"
 
 # Miri-verified Send/Sync concurrency contracts for audited unsafe impls (#63).
-[[test]]
-name = "unsafe_send_sync_audit"
-path = "tests/unsafe_send_sync_audit.rs"
-
 # Paired performance cases against OCCT TKernel (#583); `cargo xtask occt-parity` runs them.
 [[bench]]
 name = "occt_parity"

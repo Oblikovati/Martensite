@@ -11,7 +11,7 @@ fn test_spec(root: &Path, selection: &PackageSelection, target: &BuildTarget) ->
     runner
         .command_specs()
         .into_iter()
-        .find(|spec| spec.display().starts_with("cargo test "))
+        .find(|spec| spec.display().starts_with("cargo nextest run "))
         .unwrap()
 }
 fn unbound_test_spec(
@@ -27,7 +27,9 @@ fn unbound_test_spec(
         .remove(0);
     let selection = &group.selection;
     let mut spec = CargoTasks::new(&runner, root)
-        .selected("test", selection, target)
+        .cargo(&["nextest", "run", "--locked"])
+        .args(selection.cargo_args())
+        .args(target.cargo_args())
         .arg("--no-fail-fast");
     if tests_case_runner(selection) {
         spec = spec.args(["--features", "martensite-process-policy/case-runner"]);

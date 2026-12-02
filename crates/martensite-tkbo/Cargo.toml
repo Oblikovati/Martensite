@@ -41,16 +41,8 @@ name = "toolkit"
 path = "tests/toolkit.rs"
 
 [[test]]
-name = "thread_safety_contract"
-path = "tests/thread_safety_contract.rs"
-
-[[test]]
 name = "two_process_determinism"
 path = "tests/two_process_determinism.rs"
-
-[[test]]
-name = "deep_isolation"
-path = "tests/deep_isolation.rs"
 
 # The boolean case scripts: one child process, one memory raster and one graded stream per case.
 [[test]]
@@ -58,76 +50,12 @@ name = "perf_modalg_bug26542"
 path = "tests/perf_modalg_bug26542.rs"
 
 [[test]]
-name = "modalg_2_bug2986"
-path = "tests/modalg_2_bug2986.rs"
-
-[[test]]
-name = "same_domain_state_contracts"
-path = "tests/same_domain_state_contracts.rs"
-
-[[test]]
-name = "preparation_state_contracts"
-path = "tests/preparation_state_contracts.rs"
-
-[[test]]
-name = "constructor_allocator_contracts"
-path = "tests/constructor_allocator_contracts.rs"
-
-[[test]]
-name = "derived_constructor_allocator_contracts"
-path = "tests/derived_constructor_allocator_contracts.rs"
-
-[[test]]
-name = "contained_allocator_contracts"
-path = "tests/contained_allocator_contracts.rs"
-
-[[test]]
-name = "argument_move_contracts"
-path = "tests/argument_move_contracts.rs"
-
-[[test]]
-name = "ds_allocator_contracts"
-path = "tests/ds_allocator_contracts.rs"
-
-[[test]]
-name = "ds_storage_contracts"
-path = "tests/ds_storage_contracts.rs"
-
-[[test]]
-name = "iterator_allocator_contracts"
-path = "tests/iterator_allocator_contracts.rs"
-
-[[test]]
-name = "bopsection_c6_legacy"
-path = "tests/bopsection_c6_legacy.rs"
-
-[[test]]
-name = "modalg_4_bug693_1"
-path = "tests/modalg_4_bug693_1.rs"
-
-[[test]]
-name = "modalg_8_bug32721"
-path = "tests/modalg_8_bug32721.rs"
-
-[[test]]
 name = "moddata_2_bug2784"
 path = "tests/moddata_2_bug2784.rs"
 
 [[test]]
-name = "modalg_8_bug3294x"
-path = "tests/modalg_8_bug3294x.rs"
-
-[[test]]
-name = "modalg_1_buc60533"
-path = "tests/modalg_1_buc60533.rs"
-
-[[test]]
 name = "modalg_1_bug13116"
 path = "tests/modalg_1_bug13116.rs"
-
-[[test]]
-name = "removefeatures_mass_text"
-path = "tests/removefeatures_mass_text.rs"
 
 [[test]]
 name = "topology_face_capture"
@@ -145,16 +73,8 @@ path = "tests/topology_boolean_capture.rs"
 required-features = ["x11-integration-tests"]
 
 [[test]]
-name = "case_checksection_controls"
-path = "tests/case_checksection_controls.rs"
-
-[[test]]
 name = "perf_bop_report_controls"
 path = "tests/perf_bop_report_controls.rs"
-
-[[test]]
-name = "boolean_shape_counts_contract"
-path = "tests/boolean_shape_counts_contract.rs"
 
 [[test]]
 name = "solid_shell_progress_public"
@@ -169,24 +89,12 @@ name = "defeaturing_progress_public"
 path = "tests/defeaturing_progress_public.rs"
 
 [[test]]
-name = "constant_progress_public"
-path = "tests/constant_progress_public.rs"
-
-[[test]]
 name = "wire_extension_public"
 path = "tests/wire_extension_public/main.rs"
 
 [[test]]
 name = "face_progress_public"
 path = "tests/face_progress_public.rs"
-
-[[test]]
-name = "pave_raw_progress_public"
-path = "tests/pave_raw_progress_public.rs"
-
-[[test]]
-name = "builder_raw_progress_public"
-path = "tests/builder_raw_progress_public.rs"
 
 [[test]]
 name = "api_ranged_entries_public"
@@ -199,11 +107,3 @@ path = "tests/classify_faces_progress_public.rs"
 [[test]]
 name = "modeling_fixture_box_cut"
 path = "tests/modeling_fixture_box_cut.rs"
-
-[[test]]
-name = "surface_projection"
-path = "tests/surface_projection.rs"
-
-[[test]]
-name = "seeded_boolean_corpus"
-path = "tests/seeded_boolean_corpus.rs"

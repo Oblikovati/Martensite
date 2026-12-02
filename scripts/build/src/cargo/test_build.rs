@@ -42,7 +42,7 @@ mod tests {
         assert_eq!(
             runner.commands(),
             [
-                "cargo test --locked --package martensite-tkbo --target x86_64-unknown-linux-gnu --no-fail-fast --no-run"
+                "cargo nextest run --locked --package martensite-tkbo --target x86_64-unknown-linux-gnu --no-fail-fast --no-run"
             ]
         );
         let script = tasks.test_spec(
