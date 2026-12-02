@@ -9,8 +9,8 @@ use super::simul_rst::{WalkSide, rst_refs};
 use super::{ChFi3dFilBuilder, constant_radius};
 use crate::blend::BlendAppFunction;
 use crate::brep_blend::{BRepBlendLineHandle, SharedAppFunction};
-use crate::chfi_ds::{ErrorStatus, Shared, SpineHandle, SurfDataHandle, lock};
-use crate::chfi3d::builder::{LineFunction, RstCall, RstWalk, SurfOut};
+use crate::chfi_ds::{ElSpine, ErrorStatus, Shared, SpineHandle, SurfDataHandle, lock};
+use crate::chfi3d::builder::{LineFunction, RstCall, RstRef, RstWalk, SurfOut};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::top_abs::Orientation;
@@ -239,5 +239,115 @@ impl ChFi3dFilBuilder {
             self.split_surf(seq, &lin)?;
         }
         Ok(())
+    }
+
+    /// Solves a single `SurfRst` first section at `par` for a keep-edge overflow start.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub(super) fn perform_first_section_surf_rst_impl(
+        &self,
+        spine: &SpineHandle,
+        hguide: &Handle<ElSpine>,
+        choix: i32,
+        surf_side: (
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorSurface>,
+            Orientation,
+            &crate::brep_blend::WalkingDomain,
+        ),
+        rst_side: (
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+        ),
+        par: f64,
+        soldep: &mut martensite_tkmath::math::Vector<'static>,
+    ) -> Result<bool, Failure> {
+        use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
+        use martensite_tkg3d::top_abs::State as TopState;
+        use martensite_tkmath::gp::Point2;
+        use martensite_tkmath::math::{FunctionSetRoot, Vector};
+
+        let radius = constant_radius(spine, NOT_FILLET)?;
+        let (hs_fv, hc, hs_ov, hcref) = rst_side;
+        let rst_ref = RstRef {
+            pc: hc,
+            sref: hs_ov,
+            pcref: hcref,
+        };
+        let refs = super::functions::RstSideRefs {
+            surf: hs_fv,
+            rst: &rst_ref,
+        };
+        let settings = FunctionSettings {
+            guide: hguide,
+            choix,
+            shape: self.section_shape,
+        };
+        fn solve_fn<F: SurfRstFillet>(
+            func: &mut F,
+            par: f64,
+            tol3d: f64,
+            tol2d: f64,
+            hc: &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+            surf_dom: &crate::brep_blend::WalkingDomain,
+            soldep: &mut Vector<'static>,
+        ) -> Result<bool, Failure> {
+            func.set_param(par)?;
+            let mut tol = Vector::with_bounds(1, 3)?;
+            let mut inf = Vector::with_bounds(1, 3)?;
+            let mut sup = Vector::with_bounds(1, 3)?;
+            func.get_tolerance(&mut tol, tol3d)?;
+            func.get_bounds(&mut inf, &mut sup)?;
+            let mut solver = FunctionSetRoot::new(func, &tol, 30)?;
+            solver.perform_bounded(func, soldep, &inf, &sup, false)?;
+            func.take_failure()?;
+            if !solver.is_done() {
+                return Ok(false);
+            }
+            let root = solver.root()?;
+            if !func.is_solution(root, tol3d)? {
+                return Ok(false);
+            }
+            let w_rst = root[3];
+            let (wf, wl) = (hc.first_parameter()?, hc.last_parameter()?);
+            if w_rst < wf - tol2d || w_rst > wl + tol2d {
+                return Ok(false);
+            }
+            let p_surf = Point2::new(root[1], root[2]);
+            let state = surf_dom.classify(p_surf, tol2d, false)?;
+            if state != TopState::In && state != TopState::On {
+                return Ok(false);
+            }
+            soldep[1] = root[1];
+            soldep[2] = root[2];
+            soldep[3] = w_rst.clamp(wf, wl);
+            Ok(true)
+        }
+        if let Some(rad) = radius {
+            let parts = surf_rst_const(surf_side.0, surf_side.1, &refs, rad, &settings)?;
+            let mut f = lock(&parts.func);
+            solve_fn(
+                &mut *f,
+                par,
+                self.base.tolapp3d,
+                self.base.tol2d,
+                hc,
+                surf_side.2,
+                soldep,
+            )
+        } else {
+            let law = law_of(spine, hguide)?;
+            let parts = surf_rst_evol(surf_side.0, surf_side.1, &refs, &law, &settings)?;
+            let mut f = lock(&parts.func);
+            solve_fn(
+                &mut *f,
+                par,
+                self.base.tolapp3d,
+                self.base.tol2d,
+                hc,
+                surf_side.2,
+                soldep,
+            )
+        }
     }
 }

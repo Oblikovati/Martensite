@@ -44,6 +44,8 @@ pub mod encoderegularity_a7;
 pub mod fillet_contour_regressions;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
+#[path = "../issue_663_chfi3d.rs"]
+pub mod issue_663_chfi3d;
 #[path = "../modalg_1_bug140.rs"]
 pub mod modalg_1_bug140;
 #[path = "../modalg_2_bug22695.rs"]

@@ -45,16 +45,29 @@ impl ChFi3dBuilder {
                 g.vertex(oc.isfirst, 2).clone(),
             )
         };
+        let (ic1, ic2) = {
+            let g = lock(&oc.fd);
+            (
+                g.is_on_curve1().then(|| g.index_of_c1()).transpose()?,
+                g.is_on_curve2().then(|| g.index_of_c2()).transpose()?,
+            )
+        };
         let et = if oc.ifad == 1 {
-            match edge_orientation(&oc.fv, cv1.arc()?)? {
-                Some(o) => top_abs::reverse(top_abs::compose(o, cv1.transition_on_arc()?)),
-                None => Orientation::Forward,
+            if cv1.is_on_arc() {
+                match edge_orientation(&oc.fv, cv1.arc()?)? {
+                    Some(o) => top_abs::reverse(top_abs::compose(o, cv1.transition_on_arc()?)),
+                    None => Orientation::Forward,
+                }
+            } else {
+                Orientation::Forward
             }
-        } else {
+        } else if cv2.is_on_arc() {
             match edge_orientation(&oc.fv, cv2.arc()?)? {
                 Some(o) => top_abs::compose(o, cv2.transition_on_arc()?),
                 None => Orientation::Forward,
             }
+        } else {
+            Orientation::Forward
         };
         let i1 = index_point_in_ds(&cv1, &mut self.ds)?;
         let i2 = index_point_in_ds(&cv2, &mut self.ds)?;
@@ -62,6 +75,63 @@ impl ChFi3dBuilder {
             let mut s = lock(&oc.stripe);
             s.set_index_point(i1, oc.isfirst, 1);
             s.set_index_point(i2, oc.isfirst, 2);
+        }
+        // When a keep-edge (`SurfRst`) side ends on an obstacle edge perpendicular to `oc.fv`
+        // and the edge on `oc.fv` between `vtx` and that obstacle vertex borders the consumed
+        // overflowing face (which contains `oc.arcspine`), mark that consumed edge as removed.
+        for (cv, ic, idx_pt) in [(&cv1, ic1, i1), (&cv2, ic2, i2)] {
+            let Some(ic) = ic else {
+                continue;
+            };
+            let vend = if cv.is_vertex() {
+                cv.vertex()?.clone()
+            } else {
+                let edge = topods::edge(self.ds.shape(ic, true))?;
+                let (vf, vl) = topexp::vertices(&edge, false);
+                let pt = cv.point();
+                if BRepTool::pnt(&vf)?.square_distance(&pt)
+                    <= BRepTool::pnt(&vl)?.square_distance(&pt)
+                {
+                    vf
+                } else {
+                    vl
+                }
+            };
+            let mut ex = Explorer::new(
+                &oc.fv.oriented(Orientation::Forward),
+                ShapeEnum::Edge,
+                ShapeEnum::Shape,
+            )?;
+            while ex.more() {
+                let e = topods::edge(ex.current())?;
+                ex.next()?;
+                let (vf, vl) = topexp::vertices(&e, false);
+                let matches = (vf.is_same(vtx) && vl.is_same(&vend))
+                    || (vl.is_same(vtx) && vf.is_same(&vend));
+                if !matches {
+                    continue;
+                }
+                let borders_consumed_flank =
+                    self.my_ef_map.find_from_key(e.as_ref())?.iter().any(|s| {
+                        topods::face(s).ok().is_some_and(|f| {
+                            !f.is_same(&oc.fv)
+                                && super::find_face::contain_e(&f, &oc.arcspine).unwrap_or(false)
+                        })
+                    });
+                if !borders_consumed_flank {
+                    continue;
+                }
+                let ov = if vf.is_same(&vend) {
+                    Orientation::Forward
+                } else {
+                    Orientation::Reversed
+                };
+                let par = BRepTool::parameter(&vend, &e)?;
+                let ie = self.ds.add_shape(e.as_ref());
+                let iv = fil_point_in_ds(top_abs::reverse(ov), ie, idx_pt, par, cv.is_vertex());
+                self.ds.change_shape_interferences_index(ie)?.append(iv);
+                break;
+            }
         }
         if !cork.intcouture {
             self.write_whole_cork(oc, vtx, ishape, et, cork, (&cv1, &cv2))?;

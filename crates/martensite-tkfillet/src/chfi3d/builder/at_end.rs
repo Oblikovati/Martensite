@@ -432,12 +432,15 @@ impl ChFi3dBuilder {
             return Ok(AtEndNext::Cut);
         }
         if ae.nface == 3 {
-            self.three_faces_chain(ae)?;
+            if self.three_faces_chain(ae).is_err() {
+                return Ok(AtEndNext::MoreThreeCorner);
+            }
             return Ok(AtEndNext::Cut);
         }
-        if !self.many_faces_chain(ae)? {
-            return Ok(AtEndNext::IntersectMoreCorner);
+        match self.many_faces_chain(ae) {
+            Ok(true) => Ok(AtEndNext::Cut),
+            Ok(false) => Ok(AtEndNext::IntersectMoreCorner),
+            Err(_) => Ok(AtEndNext::MoreThreeCorner),
         }
-        Ok(AtEndNext::Cut)
     }
 }

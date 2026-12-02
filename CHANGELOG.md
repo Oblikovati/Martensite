@@ -10,6 +10,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 - Switched `cargo xtask` test execution and PR test partitioning from `cargo test` to `cargo-nextest` (with `.config/nextest.toml` enabling 1 automatic retry in CI and keeping doctests on `cargo test --doc`), installed `cargo-nextest` in the GitHub Actions workflow, added `[profile.dev]` `debug = "line-tables-only"` and `[profile.dev.package."*"] debug = false` to root `Cargo.toml` to trim local build/link time and `target/` size, and consolidated 159 standalone `[[test]]` binaries across 10 toolkits (`martensite-tkfillet`, `martensite-tkbool`, `martensite-tkbo`, `martensite-tkernel`, `martensite-tkdestep`, `martensite-tkhlr`, `martensite-tkoffset`, `martensite-tkdeiges`, `martensite-tkv3d`, `martensite-tkgeombase`) into their existing `tests/toolkit.rs` executables.
 
+### Fixed
+
+- Fixed `ChFi3d` filleting failures and 4-sided corner patch tolerance inflation in `martensite-tkfillet` and `martensite-tkgeomalgo` (#663): added a face-overflow keep-edge (`SurfRst`) start fallback (`start_sol_overflow`) and corner-closing support (`find_face_surf_rst`, consumed-flank removal, obstacle-vertex/shared-edge snapping, and in-place bounded BSpline fillet extension for cork intersections); guarded empty curve-on-surface projections in `GeomPlateBuildPlateSurface::project_curve` so `reproject_on_approximation` runs instead of throwing `Standard_NoSuchObject`; extended `inters_update_on_same` and `at_end` / `one_corner` fallbacks for drafted and previously filleted corner vertices; and tightened the `GeomPlateMakeApprox` G0 criterion threshold in `cn_crn::plate_store::approximate` from `10 * g0_error` (`nbmax = 9`) to `1.5 * g0_error + tol` (`nbmax = 16`).
+
 ## [0.18.0] - 2026-12-02
 
 ### Added

@@ -206,6 +206,27 @@ pub(super) fn inters_update_on_same(
     )? {
         return Ok(true);
     }
+    // When `fprol` is a curved fillet or drafted face, the trace `c3d_fi` may stop slightly
+    // short of `fprol`; retry on `c3d_fi` extended within its natural parameter bounds.
+    if !c.is_periodic() {
+        let span = (ul - uf).abs();
+        let ext_f = (uf - 0.5 * span).max(c.first_parameter());
+        let ext_l = (ul + 0.5 * span).min(c.last_parameter());
+        if ext_f < uf - 1.0e-9 || ext_l > ul + 1.0e-9 {
+            let hc3df_ext: Handle<dyn Adaptor3dCurve> =
+                Handle::new(GeomAdaptorCurve::with_range(c3d_fi, ext_f, ext_l)?).into_upcast();
+            if update_on_face(
+                hbs,
+                &hc3df_ext,
+                (&mut *fiop, &mut *cpop),
+                fprol_uv,
+                is_first,
+                c3d_u,
+            )? {
+                return Ok(true);
+            }
+        }
+    }
     if !is_tangent_faces(eprol, fprol, fop, Continuity::G1)? {
         return Ok(false);
     }

@@ -191,7 +191,8 @@ impl dyn ChFi3dBuilderOps + '_ {
             }
             if wk.forward {
                 let obst = wk.side1.obstacle || wk.side2.obstacle;
-                fini = wl - wk.last <= 10. * tolesp || (wk.intl != 0 && !obst);
+                fini = wl - wk.last <= 10. * tolesp
+                    || (wk.intl != 0 && (!obst || wk.last >= lastedlastp - 10. * tolesp));
                 if !fini
                     && hguide.is_periodic()?
                     && wl - wk.last < hguide.period()? * 1.0e-3
@@ -199,7 +200,10 @@ impl dyn ChFi3dBuilderOps + '_ {
                 {
                     return Ok(());
                 }
-                if fini && complete {
+                let need_back = complete
+                    && firstsov - wf > 10. * tolesp
+                    && !(wk.intf != 0 && obst && firstsov <= 10. * tolesp);
+                if fini && need_back {
                     wk.reference = crate::chfi3d::surf_data_at(stripe, 1).ok();
                     wk.forward = false;
                     fini = false;
@@ -211,7 +215,8 @@ impl dyn ChFi3dBuilderOps + '_ {
             }
             if !wk.forward {
                 let obst = wk.side1.obstacle || wk.side2.obstacle;
-                fini = wk.first - wf <= 10. * tolesp || (wk.intf != 0 && !obst);
+                fini = wk.first - wf <= 10. * tolesp
+                    || (wk.intf != 0 && (!obst || wk.first <= 10. * tolesp));
                 complete = false;
                 wk.last = wf;
             }

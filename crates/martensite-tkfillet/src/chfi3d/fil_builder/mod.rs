@@ -232,6 +232,27 @@ impl ChFi3dBuilderOps for ChFi3dFilBuilder {
     ) -> Result<(bool, State, State), Failure> {
         self.perform_first_section_impl(s, hguide, choix, surfaces, domains, par, soldep)
     }
+    fn perform_first_section_surf_rst(
+        &self,
+        s: &SpineHandle,
+        hguide: &Handle<ElSpine>,
+        choix: i32,
+        surf_side: (
+            &Handle<BRepAdaptorSurface>,
+            martensite_tkg3d::top_abs::Orientation,
+            &WalkingDomain,
+        ),
+        rst_side: (
+            &Handle<BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+            &Handle<BRepAdaptorSurface>,
+            &Handle<martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d>,
+        ),
+        par: f64,
+        soldep: &mut Vector<'static>,
+    ) -> Result<bool, Failure> {
+        self.perform_first_section_surf_rst_impl(s, hguide, choix, surf_side, rst_side, par, soldep)
+    }
     fn set_regul(&mut self) -> Result<(), Failure> {
         self.set_regul_impl()
     }

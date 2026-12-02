@@ -99,6 +99,9 @@ blend_case!(
     bugs_modalg_8_bug_gh501,
     "tests/bugs/modalg_8/bug_gh501",
     group: Bugs,
+    // Fixed by #663: stopping an obstacle walk at the spine end prevents the spurious
+    // post-end `tolerance ang` failure on `bug_gh501`.
+    native_improvement: Some("ScriptStep Exception: tolerance ang"),
     steps: &[
         Step::Profile(Profile::Vertex("vEdgeBackRight", [0.0, 0.0, 0.0])),
         Step::Profile(Profile::Vertex("vEdgeBackLeft", [-5.0, 0.0, 0.0])),

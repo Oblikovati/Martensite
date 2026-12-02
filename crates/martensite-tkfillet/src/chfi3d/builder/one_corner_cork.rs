@@ -8,17 +8,20 @@ use super::one_corner::pcurve_of;
 use super::one_corner::value_2d;
 use crate::chfi_ds::{State, lock};
 use crate::chfi3d::{IntersectionCurves, boite, bound_fac, bound_surf, compute_curves, couture};
-use martensite_tkbool::top_ope_brep_ds::{TopOpeBRepDSCurve, TopOpeBRepDSPoint};
+use martensite_tkbool::top_ope_brep_ds::{
+    TopOpeBRepDSCurve, TopOpeBRepDSPoint, TopOpeBRepDSSurface,
+};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{self, Edge, Face};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
-use martensite_tkg3d::geom::{GeomCurve, GeomTrimmedCurve};
-use martensite_tkg3d::geom_adaptor::GeomAdaptorCurve;
+use martensite_tkg3d::geom::{GeomBoundedSurface, GeomCurve, GeomSurface, GeomTrimmedCurve};
+use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
 use martensite_tkg3d::top_abs::Orientation;
-use martensite_tkgeombase::extrema::ExtCC;
+use martensite_tkgeombase::extrema::{ExtAlgo, ExtCC, ExtFlag, ExtPS};
+use martensite_tkgeombase::geom_lib::extend_surf_by_length;
 use martensite_tkmath::gp::Point2;
 
 impl ChFi3dBuilder {
@@ -26,22 +29,57 @@ impl ChFi3dBuilder {
     /// of the fillet, split where it crosses the seam of the face.
     pub(super) fn cork_curve(&mut self, oc: &OneCorner) -> Result<Cork, Failure> {
         let hgs: Handle<dyn Adaptor3dSurface> = bound_surf(&self.ds, &oc.fd, 1, 2)?.cast();
-        let (cv1, cv2) = {
+        let (cv1, cv2, ic1, ic2) = {
             let g = lock(&oc.fd);
             (
                 g.vertex(oc.isfirst, 1).clone(),
                 g.vertex(oc.isfirst, 2).clone(),
+                g.is_on_curve1().then(|| g.index_of_c1()).transpose()?,
+                g.is_on_curve2().then(|| g.index_of_c2()).transpose()?,
             )
         };
+        let uv_on_fv =
+            |cv: &crate::chfi_ds::CommonPoint, _ic: Option<i32>| -> Result<Point2, Failure> {
+                if cv.is_on_arc()
+                    && super::find_face::contain_e(&oc.fv, cv.arc()?)?
+                    && let Ok(pc) = pcurve_of(cv.arc()?, &oc.fv)
+                    && let Ok(uv) = value_2d(&pc, cv.parameter_on_arc()?)
+                {
+                    return Ok(uv);
+                }
+                let ext = martensite_tkgeombase::extrema::ExtPS::with_surface(
+                    cv.point(),
+                    &*oc.hbs,
+                    self.tol2d,
+                    self.tol2d,
+                    martensite_tkgeombase::extrema::ExtFlag::Min,
+                    martensite_tkgeombase::extrema::ExtAlgo::Grad,
+                )?;
+                if ext.is_done() && ext.nb_ext()? > 0 {
+                    let mut best = (f64::INFINITY, Point2::default());
+                    for k in 1..=ext.nb_ext()? {
+                        let d2 = ext.square_distance(k)?;
+                        if d2 < best.0 {
+                            let (u, v) = ext.point(k)?.parameter();
+                            best = (d2, Point2::new(u, v));
+                        }
+                    }
+                    return Ok(best.1);
+                }
+                Err(Failure::with_message(
+                    "Standard_ConstructionError",
+                    "Failed to get p-curve of edge",
+                ))
+            };
         let mut pfac1 = if oc.onsame && oc.ifop == 1 {
             oc.p2dbout
         } else {
-            value_2d(&pcurve_of(cv1.arc()?, &oc.fv)?, cv1.parameter_on_arc()?)?
+            uv_on_fv(&cv1, ic1)?
         };
         let mut pfac2 = if oc.onsame && oc.ifop == 2 {
             oc.p2dbout
         } else {
-            value_2d(&pcurve_of(cv2.arc()?, &oc.fv)?, cv2.parameter_on_arc()?)?
+            uv_on_fv(&cv2, ic2)?
         };
         let pfil1 = Self::fillet_end_point(&oc.fd, 1, oc.isfirst)?;
         let pfil2 = Self::fillet_end_point(&oc.fd, 2, oc.isfirst)?;
@@ -60,7 +98,8 @@ impl ChFi3dBuilder {
             // The native default wholeCurv = true.
             true,
             &mut out,
-        )? {
+        )? && !self.cork_curve_extended(oc, (&hgs, &hbs), (pardeb, parfin), &mut out)?
+        {
             return Err(Failure::new("OneCorner : echec calcul intersection"));
         }
         let c = out.c3d.get().ok_or_else(|| Failure::new("OneCorner"))?;
@@ -80,6 +119,77 @@ impl ChFi3dBuilder {
             }
         }
         Ok(cork)
+    }
+
+    /// Fallback when a bounded (BSpline) fillet surface stops slightly short of `oc.fv`:
+    /// extend the fillet along V at the `oc.isfirst` end, re-project the corner endpoints,
+    /// intersect, and publish the extended surface into `self.ds`.
+    fn cork_curve_extended(
+        &mut self,
+        oc: &OneCorner,
+        (hgs, hbs): (&Handle<dyn Adaptor3dSurface>, &Handle<dyn Adaptor3dSurface>),
+        (pardeb, parfin): ([f64; 4], [f64; 4]),
+        out: &mut IntersectionCurves,
+    ) -> Result<bool, Failure> {
+        let isurf = lock(&oc.fd).surf();
+        let surf = self.ds.surface(isurf).surface().clone();
+        let mut s1: Handle<dyn GeomBoundedSurface> = surf.cast();
+        if s1.is_null() {
+            return Ok(false);
+        }
+        let (Some(gs), Some(bs)) = (hgs.get(), hbs.get()) else {
+            return Ok(false);
+        };
+        let p_bs1 = bs.value(pardeb[2], pardeb[3])?;
+        let p_bs2 = bs.value(parfin[2], parfin[3])?;
+        let d1 = gs.value(pardeb[0], pardeb[1])?.distance(&p_bs1);
+        let d2 = gs.value(parfin[0], parfin[1])?.distance(&p_bs2);
+        let length = (10.0 * d1.max(d2)).max(10.0 * self.tolapp3d);
+        extend_surf_by_length(&mut s1, length, 1, false, !oc.isfirst)?;
+        let gs1: Handle<dyn GeomSurface> = s1.upcast();
+        let hgs_ext: Handle<dyn Adaptor3dSurface> =
+            Handle::new(GeomAdaptorSurface::with_surface(&gs1)?).into_upcast();
+        let proj_on_ext = |pt: martensite_tkmath::gp::Point3,
+                           fallback: (f64, f64)|
+         -> Result<(f64, f64), Failure> {
+            let ext = ExtPS::with_surface(
+                pt,
+                hgs_ext
+                    .get()
+                    .ok_or_else(|| Failure::new("cork_curve_extended"))?,
+                self.tol2d,
+                self.tol2d,
+                ExtFlag::Min,
+                ExtAlgo::Grad,
+            )?;
+            if !ext.is_done() || ext.nb_ext()? == 0 {
+                return Ok(fallback);
+            }
+            let mut best = (f64::INFINITY, fallback);
+            for k in 1..=ext.nb_ext()? {
+                let sq = ext.square_distance(k)?;
+                if sq < best.0 {
+                    best = (sq, ext.point(k)?.parameter());
+                }
+            }
+            Ok(best.1)
+        };
+        let (u1, v1) = proj_on_ext(p_bs1, (pardeb[0], pardeb[1]))?;
+        let (u2, v2) = proj_on_ext(p_bs2, (parfin[0], parfin[1]))?;
+        let pd = [u1, v1, pardeb[2], pardeb[3]];
+        let pf = [u2, v2, parfin[2], parfin[3]];
+        if !compute_curves(
+            (&hgs_ext, hbs),
+            (pd, pf),
+            (self.tolapp3d, self.tol2d),
+            true,
+            out,
+        )? {
+            return Ok(false);
+        }
+        let tol = self.ds.surface(isurf).tolerance();
+        *self.ds.change_surface(isurf) = TopOpeBRepDSSurface::new(&gs1, tol);
+        Ok(true)
     }
 
     /// The cork split at the seam of the face when it crosses it inside.
@@ -193,6 +303,9 @@ impl ChFi3dBuilder {
             Some(i) => i,
         };
         if !inters {
+            if !prepare_on_same && self.perform_intersection_at_end(index).is_ok() {
+                return Ok(());
+            }
             return Err(Failure::with_message(
                 "Standard_NotImplemented",
                 "OneCorner : bouchon non ecrit",
