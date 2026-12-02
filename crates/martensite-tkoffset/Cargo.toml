@@ -60,3 +60,7 @@ name = "offset_repeats_itself"
 path = "tests/offset_repeats_itself.rs"
 
 # Geometry feedback only; the whole views are a separate check.
+
+[[test]]
+name = "filling_gplate22786_geometry"
+path = "tests/filling_gplate22786_geometry.rs"

@@ -132,3 +132,7 @@ path = "tests/osd_cpu_limit_signal.rs"
 name = "occt_parity"
 path = "benches/occt_parity/main.rs"
 harness = false
+
+[[test]]
+name = "osd_timing_api_behavior"
+path = "tests/osd_timing_api_behavior.rs"

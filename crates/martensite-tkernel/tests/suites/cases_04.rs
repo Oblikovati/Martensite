@@ -16,8 +16,6 @@ pub mod mmgr_opt_initialize;
 pub mod ordered_borrowed_clear;
 #[path = "../ordered_copy_lifetimes.rs"]
 pub mod ordered_copy_lifetimes;
-#[path = "../osd_timing_api_behavior.rs"]
-pub mod osd_timing_api_behavior;
 #[path = "../osd_umask_api_behavior.rs"]
 pub mod osd_umask_api_behavior;
 #[path = "../packed_map_iterator_errors.rs"]

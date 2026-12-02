@@ -52,3 +52,43 @@ path = "tests/contap_analytic_failure_capture.rs"
 [[test]]
 name = "dataset_cases"
 path = "tests/dataset_cases/main.rs"
+
+[[test]]
+name = "algo_numeric"
+path = "tests/algo_numeric.rs"
+
+[[test]]
+name = "boundary_walking_numeric"
+path = "tests/boundary_walking_numeric.rs"
+
+[[test]]
+name = "data_numeric"
+path = "tests/data_numeric.rs"
+
+[[test]]
+name = "function_numeric"
+path = "tests/function_numeric.rs"
+
+[[test]]
+name = "hider_numeric"
+path = "tests/hider_numeric.rs"
+
+[[test]]
+name = "outliner_numeric"
+path = "tests/outliner_numeric.rs"
+
+[[test]]
+name = "polygonal_numeric"
+path = "tests/polygonal_numeric.rs"
+
+[[test]]
+name = "reflection_numeric"
+path = "tests/reflection_numeric.rs"
+
+[[test]]
+name = "sampling_numeric"
+path = "tests/sampling_numeric.rs"
+
+[[test]]
+name = "search_numeric"
+path = "tests/search_numeric.rs"

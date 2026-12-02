@@ -30,10 +30,6 @@ pub mod modalg_1_buc60533;
 pub mod modalg_2_bug2986;
 #[path = "../modalg_4_bug693_1.rs"]
 pub mod modalg_4_bug693_1;
-#[path = "../modalg_8_bug32721.rs"]
-pub mod modalg_8_bug32721;
-#[path = "../modalg_8_bug3294x.rs"]
-pub mod modalg_8_bug3294x;
 #[path = "../pave_raw_progress_public.rs"]
 pub mod pave_raw_progress_public;
 #[path = "../preparation_state_contracts.rs"]

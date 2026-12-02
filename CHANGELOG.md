@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Switched `cargo xtask` test execution and PR test partitioning from `cargo test` to `cargo-nextest` (with `.config/nextest.toml` enabling 1 automatic retry in CI and keeping doctests on `cargo test --doc`), installed `cargo-nextest` in the GitHub Actions workflow, added `[profile.dev]` `debug = "line-tables-only"` and `[profile.dev.package."*"] debug = false` to root `Cargo.toml` to trim local build/link time and `target/` size, and consolidated 173 standalone `[[test]]` binaries across 10 toolkits (`martensite-tkfillet`, `martensite-tkbool`, `martensite-tkbo`, `martensite-tkernel`, `martensite-tkdestep`, `martensite-tkhlr`, `martensite-tkoffset`, `martensite-tkdeiges`, `martensite-tkv3d`, `martensite-tkgeombase`) into their existing `tests/toolkit.rs` executables.
+- Switched `cargo xtask` test execution and PR test partitioning from `cargo test` to `cargo-nextest` (with `.config/nextest.toml` enabling 1 automatic retry in CI and keeping doctests on `cargo test --doc`), installed `cargo-nextest` in the GitHub Actions workflow, added `[profile.dev]` `debug = "line-tables-only"` and `[profile.dev.package."*"] debug = false` to root `Cargo.toml` to trim local build/link time and `target/` size, and consolidated 159 standalone `[[test]]` binaries across 10 toolkits (`martensite-tkfillet`, `martensite-tkbool`, `martensite-tkbo`, `martensite-tkernel`, `martensite-tkdestep`, `martensite-tkhlr`, `martensite-tkoffset`, `martensite-tkdeiges`, `martensite-tkv3d`, `martensite-tkgeombase`) into their existing `tests/toolkit.rs` executables.
 
 ## [0.18.0] - 2026-12-02
 
