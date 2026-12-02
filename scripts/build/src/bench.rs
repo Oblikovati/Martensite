@@ -31,8 +31,8 @@ pub fn run_bench(context: &BuildContext<'_>, request: &BenchRequest) -> BuildRes
 }
 
 fn bench_command(root: &std::path::Path, request: &BenchRequest) -> CommandSpec {
-    let manifest = root.join("scripts/bench/Cargo.toml");
-    let target_dir = root.join("target/bench");
+    let manifest = root.join("scripts").join("bench").join("Cargo.toml");
+    let target_dir = root.join("target").join("bench");
     let mut args = vec![
         "run".to_owned(),
         "--release".to_owned(),
