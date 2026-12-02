@@ -128,13 +128,10 @@ impl BRepAlgoAsDes {
             .relations
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if relations.down.is_bound(shape) {
-            return relations
-                .down
-                .change_seek(shape)
-                .expect("bound descendant list");
-        }
-        &mut relations.unbound_descendants
+        relations
+            .down
+            .change_seek(shape)
+            .unwrap_or(&mut relations.unbound_descendants)
     }
     /// Replaces an associated shape in both directions; `associations.replace(&old, &new)`.
     pub fn replace(&mut self, old: &Shape, new: &Shape) {
@@ -180,14 +177,11 @@ impl BRepAlgoAsDes {
             .relations
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let descendants = if relations.down.is_bound(shape) {
-            relations
-                .down
-                .change_seek(shape)
-                .expect("bound descendant list")
-        } else {
-            &mut relations.unbound_descendants
-        };
+        let relations = &mut *relations;
+        let descendants = relations
+            .down
+            .change_seek(shape)
+            .unwrap_or(&mut relations.unbound_descendants);
         edit(descendants)
     }
     /// Replaces an associated shape in both directions through a shared native handle;

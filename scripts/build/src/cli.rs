@@ -47,6 +47,8 @@ pub enum BuildCommand {
     },
     /// Compare a toolkit's paired performance cases with OCCT on this machine (#583).
     OcctParity(OcctParityArgs),
+    /// Run the recurring kernel API benchmark suite (`scripts/bench`).
+    Bench(BenchArgs),
     /// Compile or check OpenPBR GLSL shaders into Vulkan 1.3 SPIR-V binaries (#624).
     Shaders {
         /// Fail if committed `.spv` binaries differ from freshly compiled output.
@@ -62,6 +64,42 @@ pub enum BuildCommand {
     /// Entry points used by `.github/workflows/martensite.yml`.
     #[command(subcommand)]
     Ci(CiCommand),
+}
+
+/// Arguments of `cargo xtask bench`.
+#[derive(clap::Args)]
+pub struct BenchArgs {
+    /// Only run cases whose name contains this substring.
+    #[arg(long)]
+    filter: Option<String>,
+    /// Warmup iterations before timing.
+    #[arg(long, default_value_t = 2)]
+    warmup: usize,
+    /// Timed iterations per case.
+    #[arg(long, default_value_t = 9)]
+    iters: usize,
+    /// Emit machine-readable JSON instead of a table.
+    #[arg(long)]
+    json: bool,
+    /// Save results as JSON to this path for later comparison.
+    #[arg(long)]
+    save: Option<PathBuf>,
+    /// Compare current results against a saved baseline JSON file.
+    #[arg(long)]
+    compare: Option<PathBuf>,
+}
+
+impl BenchArgs {
+    fn request(&self) -> crate::bench::BenchRequest {
+        crate::bench::BenchRequest {
+            filter: self.filter.clone(),
+            warmup: self.warmup,
+            iters: self.iters,
+            json: self.json,
+            save: self.save.clone(),
+            compare: self.compare.clone(),
+        }
+    }
 }
 
 /// Arguments of `cargo xtask occt-parity --occt /opt/occt --cpus 8-15`.
@@ -208,6 +246,7 @@ fn dispatch(context: &BuildContext<'_>, command: BuildCommand) -> BuildResult<()
         BuildCommand::OcctParity(args) => {
             crate::occt_parity::run_occt_parity(context, &args.request())
         }
+        BuildCommand::Bench(args) => crate::bench::run_bench(context, &args.request()),
         BuildCommand::Shaders { check } => crate::shaders::compile_shaders(context, check)
             .and_then(|()| crate::wgsl_lighting::generate_wgsl_lighting(context, check)),
         BuildCommand::WasmCheck { clippy } => crate::wasm::run_wasm_check(context, clippy),

@@ -19,10 +19,11 @@ pub(super) fn update_map(
     the_value: &Shape,
     the_map: &mut HistoryMap,
 ) -> Result<bool, Failure> {
-    if !the_map.is_bound(the_key) {
-        the_map.bind(the_key.clone(), List::default());
-    }
-    let a_list = the_map.change_find(the_key)?;
+    let a_list = if let Some(list) = the_map.change_seek(the_key) {
+        list
+    } else {
+        the_map.bound(the_key.clone(), List::default())
+    };
     if a_list.iter().any(|s| the_value.is_same(s)) {
         return Ok(false);
     }

@@ -20,8 +20,8 @@ pub(super) fn combine_non_manifold(
     let (mut retained, mut appended) = (Vec::new(), Vec::new());
     let mut seen = MapOfShape::default();
     for shell in shells.iter() {
-        if replacements.is_bound(shell) {
-            let result = resolve(shell, &replacements)?;
+        if let Some(first) = replacements.seek(shell) {
+            let result = resolve_from(first, &replacements);
             if seen.add(result.clone()) {
                 appended.push(topods::shell(&result)?);
             }
@@ -56,8 +56,8 @@ fn merge_group(shells: &[Shell], replacements: &mut ShapeMap<Shape>) -> Result<(
     let mut included = MapOfShape::default();
     let mut changed = false;
     for shell in shells {
-        if replacements.is_bound(shell) {
-            let resolved = resolve(shell, replacements)?;
+        if let Some(first) = replacements.seek(shell) {
+            let resolved = resolve_from(first, replacements);
             if included.add(resolved.clone()) {
                 append_faces(&mut merged, &resolved, false)?;
             }
@@ -74,15 +74,15 @@ fn merge_group(shells: &[Shell], replacements: &mut ShapeMap<Shape>) -> Result<(
     }
     Ok(())
 }
-fn resolve(shape: &Shape, replacements: &ShapeMap<Shape>) -> Result<Shape, Failure> {
-    let mut current = replacements.find(shape)?.clone();
+fn resolve_from(first: &Shape, replacements: &ShapeMap<Shape>) -> Shape {
+    let mut current = first.clone();
     while let Some(next) = replacements.seek(&current) {
         if next.is_same(&current) {
             break;
         }
         current = next.clone();
     }
-    Ok(current)
+    current
 }
 pub(super) fn append_faces(shell: &mut Shell, shape: &Shape, reverse: bool) -> Result<(), Failure> {
     for face in Explorer::new(shape, ShapeEnum::Face, ShapeEnum::Shape)? {

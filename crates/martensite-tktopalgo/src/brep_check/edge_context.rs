@@ -386,19 +386,25 @@ impl BRepCheckEdge {
             cylindrical_bound,
         };
         let mut pcurve_found: bool = false;
-        for cr in tedge.curves() {
-            let Some(r) = cr.get() else {
-                continue;
-            };
-            if cr.object_address() == cref.object_address()
-                || !r.is_curve_on_surface_at(&check.surface, &location)
-            {
-                continue;
+        let ok = tedge.with_curves(|curves| -> Result<bool, Failure> {
+            for cr in curves {
+                let Some(r) = cr.get() else {
+                    continue;
+                };
+                if cr.object_address() == cref.object_address()
+                    || !r.is_curve_on_surface_at(&check.surface, &location)
+                {
+                    continue;
+                }
+                pcurve_found = true;
+                if !check.check_pcurve(cr, etrsf)? {
+                    return Ok(false);
+                }
             }
-            pcurve_found = true;
-            if !check.check_pcurve(&cr, etrsf)? {
-                return Ok(false);
-            }
+            Ok(true)
+        })?;
+        if !ok {
+            return Ok(false);
         }
         if !pcurve_found {
             check.check_projection()?;

@@ -236,10 +236,9 @@ impl BRepCheckWire {
         let mut cradoc: DataMap<Shape, List<Shape>, ShapeMapHasher> = DataMap::default();
         let mut map_ve = IndexedDataMapOfShapeListOfShape::default();
         for edge in edges.iter().filter(|e| is_oriented(e)) {
-            if !cradoc.is_bound(edge) {
-                cradoc.bind(edge.clone(), List::default());
-            }
-            cradoc.change_find(edge)?.append(edge.clone());
+            cradoc
+                .try_emplaced(edge.clone(), List::default)
+                .append(edge.clone());
             map_s.add(edge.clone());
             for vertex in sub_shapes(edge, ShapeEnum::Vertex)? {
                 if is_oriented(&vertex) {

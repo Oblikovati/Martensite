@@ -40,9 +40,9 @@ impl ShapeFixFace {
         let mut new_wires = 0;
         for child in ShapeIterator::new(source, false, true).filter(eligible_wire) {
             wires += 1;
-            if !groups.is_bound(&child) {
+            let Some(internal) = groups.seek(&child) else {
                 continue;
-            }
+            };
             let wire = topods::wire(&child)?;
             let edges = ShapeExtendWireData::from_wire(&wire, true, true)?;
             if edges.nb_edges() == 0 {
@@ -51,7 +51,6 @@ impl ShapeFixFace {
             if !split_wire_closed(&edges)? {
                 return Ok(None);
             }
-            let internal = groups.find(&child)?;
             faces.push(self.build_split_face(source, &wire, internal)?);
             new_wires += 1 + internal.length();
         }

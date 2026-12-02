@@ -26,12 +26,14 @@ impl BRepToolsShapeSet {
 
     fn add_vertex_geometry(&mut self, shape: &Shape) -> Result<(), Failure> {
         let tvertex = vertex_tshape(shape, "BRepTools_ShapeSet::AddGeometry")?;
-        for point in tvertex.points() {
-            let Some(point) = point.get() else { continue };
-            self.add_point_geometry(point)?;
-            self.change_locations().add(&point.location());
-        }
-        Ok(())
+        tvertex.with_points(|points| {
+            for point in points {
+                let Some(point) = point.get() else { continue };
+                self.add_point_geometry(point)?;
+                self.change_locations().add(&point.location());
+            }
+            Ok(())
+        })
     }
 
     fn add_point_geometry(&mut self, point: &dyn BRepPointRepresentation) -> Result<(), Failure> {
@@ -48,13 +50,15 @@ impl BRepToolsShapeSet {
 
     fn add_edge_geometry(&mut self, shape: &Shape) -> Result<(), Failure> {
         let tedge = edge_tshape(shape, "BRepTools_ShapeSet::AddGeometry")?;
-        for representation in tedge.curves() {
-            let Some(representation) = representation.get() else {
-                continue;
-            };
-            self.add_curve_geometry(representation)?;
-        }
-        Ok(())
+        tedge.with_curves(|curves| {
+            for representation in curves {
+                let Some(representation) = representation.get() else {
+                    continue;
+                };
+                self.add_curve_geometry(representation)?;
+            }
+            Ok(())
+        })
     }
 
     fn add_curve_geometry(&mut self, curve: &dyn BRepCurveRepresentation) -> Result<(), Failure> {

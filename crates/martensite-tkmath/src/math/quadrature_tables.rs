@@ -113,6 +113,38 @@ pub fn kronrod_points_and_weights(
     );
     true
 }
+/// Fills the first-half Kronrod nodes (`kp[..half]`), first-half Kronrod weights
+/// (`kw[..half]`), and first-half Gauss weights (`gw[..half / 2]`) directly from the
+/// static tables for odd `3 <= order <= 123`, where `half = (order + 1) / 2`.
+#[inline]
+pub(super) fn fill_kronrod_half_tables(
+    order: i32,
+    gw: &mut [f64],
+    kp: &mut [f64],
+    kw: &mut [f64],
+) -> bool {
+    if !(3..=123).contains(&order) || order % 2 == 0 {
+        return false;
+    }
+    let k = (order as usize) / 2;
+    let k_start = k * (k + 1) / 2 - 1;
+    for i in 0..k {
+        kp[i] = -kronrod::point(k_start + i);
+        kw[i] = kronrod::weight(k_start + i);
+    }
+    kp[k] = kronrod::point(k_start + k);
+    kw[k] = kronrod::weight(k_start + k);
+    let g_start = 1 + (k / 2) * k.div_ceil(2);
+    let g_half = k / 2;
+    for (i, slot) in gw.iter_mut().take(g_half).enumerate() {
+        *slot = gauss::weight(g_start + i);
+    }
+    if k % 2 == 1 {
+        gw[g_half] = gauss::weight(g_start + g_half);
+    }
+    true
+}
+
 fn copy_table(
     order: i32,
     start: usize,

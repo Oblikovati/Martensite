@@ -108,8 +108,8 @@ fn edge_multiplicity(
     let mut counts = DataMap::default();
     for index in 1..=wire.nb_edges() {
         let edge = wire.edge(index)?.into_shape();
-        if counts.is_bound(&edge) {
-            *counts.change_find(&edge)? += 1;
+        if let Some(count) = counts.change_seek(&edge) {
+            *count += 1;
         } else {
             counts.bind(edge, 1);
         }
@@ -121,10 +121,9 @@ fn append_face_link(
     edge: Shape,
     face: &Face,
 ) -> Result<(), Failure> {
-    if !links.is_bound(&edge) {
-        links.bind(edge.clone(), List::default());
-    }
-    links.change_find(&edge)?.append(face.clone().into_shape());
+    links
+        .try_emplaced(edge, List::default)
+        .append(face.clone().into_shape());
     Ok(())
 }
 

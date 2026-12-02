@@ -27,6 +27,8 @@ pub struct BRepGPropUFunction {
     vertex: Point3,
     coeffs: [f64; 4],
     v_param: f64,
+    v_sincos: (f64, f64),
+    needs_v_sincos: bool,
     value_type: ValueType,
     is_by_point: bool,
     failure: Option<Failure>,
@@ -40,11 +42,14 @@ impl BRepGPropUFunction {
         let mut stored = [0.0; 4];
         let n = coeffs.len().min(4);
         stored[..n].copy_from_slice(&coeffs[..n]);
+        let needs_v_sincos = surface.needs_v_sincos();
         Self {
             surface: surface.clone(),
             vertex,
             coeffs: stored,
             v_param: 0.,
+            v_sincos: (0.0, 1.0),
+            needs_v_sincos,
             value_type: ValueType::Unknown,
             is_by_point,
             failure: None,
@@ -57,8 +62,12 @@ impl BRepGPropUFunction {
     }
 
     /// `SetVParam(theVParam)`: the fixed V of the integral; `f.set_v_param(0.5)`.
+    #[inline]
     pub fn set_v_param(&mut self, v_param: f64) {
         self.v_param = v_param;
+        if self.needs_v_sincos {
+            self.v_sincos = martensite_cmath::sincos(v_param);
+        }
     }
 
     /// The exception a `value` call kept (and forgets it); `f.take_failure()`.
@@ -68,8 +77,11 @@ impl BRepGPropUFunction {
 
     /// `VolumeValue(X, thePMP0, theS, theD1)`: the volume integrand, the point minus the
     /// vertex, and by plane the normal and distance factors (0 by point).
+    #[inline]
     fn volume_value(&self, x: f64) -> Result<(f64, Xyz, f64, f64), Failure> {
-        let (point, normal) = self.surface.normal(x, self.v_param)?;
+        let (point, normal) =
+            self.surface
+                .normal_with_v_sincos(x, self.v_param, self.v_sincos.0, self.v_sincos.1)?;
         let pmp0 = point.xyz() - self.vertex.xyz();
         if self.is_by_point {
             return Ok((pmp0.dot(*normal.xyz()), pmp0, 0.0, 0.0));

@@ -99,8 +99,8 @@ impl ShapeFixWireframe {
     ) -> Result<(Shape, bool), Failure> {
         let location = child.location().clone();
         child.set_location(&Location::default(), false)?;
-        let mut result = if replacements.is_bound(&child) {
-            replacements.find(&child)?.oriented(child.orientation())
+        let mut result = if let Some(cached) = replacements.seek(&child) {
+            cached.oriented(child.orientation())
         } else {
             self.state.write().shape = child.clone();
             self.fix_wire_gaps()?;

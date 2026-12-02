@@ -1,0 +1,30 @@
+[package]
+name = "martensite-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = 2
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+martensite-tkernel = { path = "../../crates/martensite-tkernel" }
+martensite-tkmath = { path = "../../crates/martensite-tkmath" }
+martensite-tkg3d = { path = "../../crates/martensite-tkg3d" }
+martensite-tkgeombase = { path = "../../crates/martensite-tkgeombase" }
+martensite-tkbrep = { path = "../../crates/martensite-tkbrep" }
+martensite-tkprim = { path = "../../crates/martensite-tkprim" }
+martensite-tkfillet = { path = "../../crates/martensite-tkfillet" }
+martensite-tktopalgo = { path = "../../crates/martensite-tktopalgo" }
+martensite-tkshhealing = { path = "../../crates/martensite-tkshhealing" }
+martensite-tkbo = { path = "../../crates/martensite-tkbo" }
+martensite-tkmesh = { path = "../../crates/martensite-tkmesh" }
+martensite-tkdeobj = { path = "../../crates/martensite-tkdeobj" }
+martensite-tkdeply = { path = "../../crates/martensite-tkdeply" }
+martensite-tkcdf = { path = "../../crates/martensite-tkcdf" }

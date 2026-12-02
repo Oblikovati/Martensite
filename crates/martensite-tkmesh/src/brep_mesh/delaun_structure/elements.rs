@@ -13,6 +13,23 @@ impl BRepMeshDataStructureOfDelaun {
     pub fn elements_of_domain(&self) -> PackedMap<i32> {
         self.connectivity.read().element_domain.same_walk_copy()
     }
+    /// Count active elements in the domain without cloning the packed map.
+    pub(crate) fn elements_of_domain_extent(&self) -> i32 {
+        self.connectivity.read().element_domain.extent()
+    }
+    /// Visit the three node indices of every domain triangle under a single read lock.
+    pub(crate) fn for_each_domain_element_nodes(
+        &self,
+        mut visit: impl FnMut(usize, [i32; 3]) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let state = self.connectivity.read();
+        for (offset, element_id) in state.element_domain.iter().enumerate() {
+            let element = state.element(element_id)?;
+            let nodes = state.element_nodes(&element)?;
+            visit(offset, nodes)?;
+        }
+        Ok(())
+    }
     /// Append before registering adjacent pairs, retaining partial changes on failure; `mesh.add_element(&triangle)?`.
     pub fn add_element(&self, element: &BRepMeshTriangle) -> Result<i32, Failure> {
         let mut state = self.connectivity.write();
@@ -53,17 +70,7 @@ impl BRepMeshDataStructureOfDelaun {
     }
     /// Derive nodes solely from the first and third oriented edges; `mesh.element_nodes(&triangle)?`.
     pub fn element_nodes(&self, element: &BRepMeshTriangle) -> Result<[i32; 3], Failure> {
-        let state = self.connectivity.read();
-        let first = state.links.find_key(element.edges[0] as usize)?;
-        let third = state.links.find_key(element.edges[2] as usize)?;
-        let mut nodes = [first.first_node, first.last_node, third.last_node];
-        if !element.orientations[0] {
-            nodes.swap(0, 1);
-        }
-        if element.orientations[2] {
-            nodes[2] = third.first_node;
-        }
-        Ok(nodes)
+        self.connectivity.read().element_nodes(element)
     }
     /// Clear active elements and then remove their unattached free links; `mesh.clear_domain()?`.
     pub fn clear_domain(&self) -> Result<(), Failure> {
@@ -86,6 +93,18 @@ impl BRepMeshDataStructureOfDelaun {
     }
 }
 impl DelaunConnectivity {
+    pub(super) fn element_nodes(&self, element: &BRepMeshTriangle) -> Result<[i32; 3], Failure> {
+        let first = self.links.find_key(element.edges[0] as usize)?;
+        let third = self.links.find_key(element.edges[2] as usize)?;
+        let mut nodes = [first.first_node, first.last_node, third.last_node];
+        if !element.orientations[0] {
+            nodes.swap(0, 1);
+        }
+        if element.orientations[2] {
+            nodes[2] = third.first_node;
+        }
+        Ok(nodes)
+    }
     pub(super) fn element(&self, index: i32) -> Result<BRepMeshTriangle, Failure> {
         self.elements
             .value(index.wrapping_sub(1))

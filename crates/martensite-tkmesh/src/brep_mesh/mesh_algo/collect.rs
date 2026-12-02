@@ -10,38 +10,35 @@ pub(super) fn collect_triangles(
     data: &mut BaseMeshAlgoData,
 ) -> Result<Option<Handle<Triangulation>>, Failure> {
     let structure = data.get_structure().clone();
-    let triangles = structure.elements_of_domain();
-    if triangles.is_empty() {
+    let triangle_count = structure.elements_of_domain_extent();
+    if triangle_count == 0 {
         return Ok(None);
     }
     let result = Handle::new(Triangulation::new());
-    result.resize_triangles(triangles.extent(), false)?;
-    for (offset, element_id) in triangles.iter().enumerate() {
-        let element = structure.get_element(element_id)?;
-        let mut nodes = structure.element_nodes(&element)?;
+    result.resize_triangles(triangle_count, false)?;
+    let used = used_nodes_mut(data);
+    structure.for_each_domain_element_nodes(|offset, mut nodes| {
         for node in &mut nodes {
-            *node = compact_index(used_nodes_mut(data), *node)?;
+            *node = compact_index(used, *node);
         }
         result.set_triangle(
             offset as i32 + 1,
             Triangle::new(nodes[0], nodes[1], nodes[2]),
-        )?;
-    }
+        )
+    })?;
     result.resize_nodes(used_nodes(data).extent() as i32, false)?;
     result.add_uv_nodes()?;
     Ok(Some(result))
 }
 
 /// The compact index of a structure node, bound to the next index on first use.
-fn compact_index(
-    used: &mut martensite_tkernel::ncollection::DataMap<i32, i32>,
-    node: i32,
-) -> Result<i32, Failure> {
-    if !used.is_bound(&node) {
-        let next = used.extent() as i32 + 1;
-        used.bind(node, next);
+fn compact_index(used: &mut martensite_tkernel::ncollection::DataMap<i32, i32>, node: i32) -> i32 {
+    if let Some(&existing) = used.seek(&node) {
+        return existing;
     }
-    used.find(&node).copied()
+    let next = used.extent() as i32 + 1;
+    used.bind(node, next);
+    next
 }
 
 /// `collectNodes`: the 3d point and the (virtual) 2d point of every used node.
@@ -51,8 +48,9 @@ pub(super) fn collect_nodes<A: BaseMeshAlgoHooks + ?Sized>(
 ) -> Result<(), Failure> {
     let data = algo.base_data();
     let structure = data.get_structure();
+    let used = used_nodes(data);
     for index in 1..=data.get_nodes_map().len() as i32 {
-        let Ok(node_index) = used_nodes(data).find(&index).copied() else {
+        let Some(&node_index) = used.seek(&index) else {
             continue;
         };
         let vertex = structure.get_node(index)?;

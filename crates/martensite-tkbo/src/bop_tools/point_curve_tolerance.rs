@@ -100,12 +100,39 @@ impl<'a> VertexCorrection<'a> {
         curve: &Handle<dyn GeomCurve>,
         relative: &Location,
     ) -> Result<(), Failure> {
-        for point in vertex_tshape(self.vertex, "CorrectPointOnCurve")?.points() {
-            if point.is_point_on_curve_at(curve, relative) {
-                self.check_parameter(curve, relative, point.parameter())?;
+        let mut max_needed: Option<f64> = None;
+        vertex_tshape(self.vertex, "CorrectPointOnCurve")?.with_points(|points| {
+            for point in points {
+                if point.is_point_on_curve_at(curve, relative)
+                    && let Some(needed) =
+                        self.needed_tolerance(curve, relative, point.parameter())?
+                {
+                    max_needed = Some(max_needed.map_or(needed, |cur| cur.max(needed)));
+                }
             }
+            Ok::<_, Failure>(())
+        })?;
+        // Update vertex tolerance only after releasing the `with_points` read lock.
+        if let Some(needed) = max_needed {
+            BRepBuilder::default().update_vertex_tolerance(self.vertex, needed)?;
         }
         Ok(())
+    }
+    fn needed_tolerance(
+        &self,
+        curve: &Handle<dyn GeomCurve>,
+        relative: &Location,
+        parameter: f64,
+    ) -> Result<Option<f64>, Failure> {
+        let point = curve
+            .value(parameter)?
+            .transformed(relative.transformation());
+        let squared = self.point.square_distance(&point);
+        if squared <= self.squared_tolerance {
+            return Ok(None);
+        }
+        let needed = squared.sqrt() + self.margin;
+        Ok((needed < self.maximum && !self.avoided.contains(self.vertex)).then_some(needed))
     }
     fn check_parameter(
         &self,
@@ -113,15 +140,7 @@ impl<'a> VertexCorrection<'a> {
         relative: &Location,
         parameter: f64,
     ) -> Result<(), Failure> {
-        let point = curve
-            .value(parameter)?
-            .transformed(relative.transformation());
-        let squared = self.point.square_distance(&point);
-        if squared <= self.squared_tolerance {
-            return Ok(());
-        }
-        let needed = squared.sqrt() + self.margin;
-        if needed < self.maximum && !self.avoided.contains(self.vertex) {
+        if let Some(needed) = self.needed_tolerance(curve, relative, parameter)? {
             BRepBuilder::default().update_vertex_tolerance(self.vertex, needed)?;
         }
         Ok(())

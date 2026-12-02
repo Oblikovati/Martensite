@@ -133,15 +133,16 @@ impl BRepMeshDelaun {
         edge_id: i32,
         boundary: &super::triangle_build::LoopEdges,
     ) -> Result<Option<(i32, i32)>, Failure> {
-        for link in self.mesh_ref()?.links_connected_to(pivot)?.iter() {
-            if *link == edge_id || !boundary.is_bound(link) {
+        let links = self.mesh_ref()?.links_connected_to_buf(pivot)?;
+        for &link in links.as_slice() {
+            if link == edge_id || !boundary.is_bound(&link) {
                 continue;
             }
-            let edge = self.get_edge(*link)?;
+            let edge = self.get_edge(link)?;
             if edge.last_node() != pivot {
-                return Ok(Some((edge.first_node(), -*link)));
+                return Ok(Some((edge.first_node(), -link)));
             }
-            return Ok(Some((edge.last_node(), *link)));
+            return Ok(Some((edge.last_node(), link)));
         }
         Ok(None)
     }

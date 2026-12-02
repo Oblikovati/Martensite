@@ -21,10 +21,7 @@ fn set_of_faces(
     faces: &mut BRepExtremaOverlapMap,
     face_idx: i32,
 ) -> Result<&mut PackedMap<i32>, Failure> {
-    if !faces.is_bound(&face_idx) {
-        faces.bind(face_idx, PackedMap::default());
-    }
-    faces.change_find(&face_idx)
+    Ok(faces.try_emplaced(face_idx, PackedMap::default))
 }
 
 /// `BRepExtrema_OverlapTool`: the faces of two
@@ -172,13 +169,11 @@ impl BRepExtremaOverlapTool {
         trg_idx2: i32,
     ) -> Result<Option<(i32, i32, BRepExtremaFilterResult)>, Failure> {
         let face_idx1: i32 = self.my_set1.get_face_id(trg_idx1)?;
-        let is_in_set: bool = self.my_overlap_sub_shapes1.is_bound(&face_idx1);
         let face_idx2: i32 = self.my_set2.get_face_id(trg_idx2)?;
-        if is_in_set
-            && self
-                .my_overlap_sub_shapes1
-                .find(&face_idx1)?
-                .contains(face_idx2)
+        if self
+            .my_overlap_sub_shapes1
+            .seek(&face_idx1)
+            .is_some_and(|faces| faces.contains(face_idx2))
         {
             return Ok(None);
         }

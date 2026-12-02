@@ -82,9 +82,12 @@ impl BinShapeWriter {
             tedge.same_range(),
             tedge.degenerated(),
         );
-        for representation in tedge.curves() {
-            self.write_curve_record(out, &representation)?;
-        }
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                self.write_curve_record(out, representation)?;
+            }
+            Ok(())
+        })?;
         out.write_byte(0);
         Ok(())
     }

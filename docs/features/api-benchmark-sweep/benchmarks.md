@@ -28,6 +28,55 @@ Measurements from the 61-API public surface benchmark (`opt-level = 2`, Linux x8
 | `tkdeiges::IgesControlReader (filleted solid)` | 9.79 | 7.88 | 1.24x |
 | `tkdestep::StepControlReader (filleted solid)` | 11.19 | 9.26 | 1.21x |
 
+## Passes 10–13 Incremental Results (`main 0593ec8e2` vs `78b95b4e9`)
+
+Measured with `opt-level = 2` on Linux x86_64 on top of the merged Passes 1–9 baseline (`0593ec8e2`):
+
+| Workload | `main` (ms) | Passes 10–13 (ms) | Speedup |
+|---|---:|---:|---:|
+| `tkbrep::brep_tools::write (ASCII, meshed)` | 5.960 | 1.027 | 5.80x |
+| `tkernel::IoStream::insert_real (50k floats)` | 34.763 | 8.527 | 4.08x |
+| `tkcdf::LdomCharReference::encode (310KB)` | 3.342 | 1.003 | 3.33x |
+| `tkdeobj::RwObjWriterContext (25k v+vn+vt)` | 95.838 | 33.468 | 2.86x |
+| `tkdeply::RwPlyWriterContext (25k verts)` | 102.884 | 47.296 | 2.18x |
+| `tkbrep::bintools::write (Binary, meshed)` | 0.599 | 0.291 | 2.06x |
+| `tkmesh::BRepMeshIncrementalMesh (def 0.05)` | 13.850 | 12.497 | 1.11x |
+| `tktopalgo::BRepCheckAnalyzer (filleted)` | 6.688 | 6.246 | 1.07x |
+| **Total (8 workloads)** | **263.924** | **110.355** | **2.39x** |
+
+## Passes 14–16 Incremental Results (`cargo xtask bench`)
+
+Measured with `cargo xtask bench --warmup 2 --iters 9` (`opt-level = 2`, Linux x86_64) comparing the Pass 14 baseline (`23ea15f6c`) against Pass 16 (`b64e3117a`), on top of the Passes 1–13 gains:
+
+| Workload | Pass 14 (ms) | Pass 16 (ms) | Speedup |
+|---|---:|---:|---:|
+| `tktopalgo::BRepGProp::volume_properties` | 18.373 | 10.699 | 1.72x |
+| `tkernel::IoStream::insert_real (50k floats)` | 7.139 | 4.488 | 1.59x |
+| `tkbrep::brep_tools::write (ASCII, meshed)` | 0.823 | 0.558 | 1.48x |
+| `tkdeply::RwPlyWriterContext (25k verts)` | 19.583 | 14.028 | 1.40x |
+| `tkfillet::BRepFilletAPIMakeFillet (12 edges)` | 11.152 | 8.286 | 1.35x |
+| `tkbo::BRepAlgoAPICut (filleted - box)` | 10.228 | 7.888 | 1.30x |
+| `tktopalgo::BRepCheckAnalyzer (filleted)` | 3.442 | 2.650 | 1.30x |
+| `tkdeobj::RwObjWriterContext (25k v+vn+vt)` | 17.783 | 13.878 | 1.28x |
+| `tkmesh::BRepMeshIncrementalMesh (def 0.05)` | 6.579 | 5.963 | 1.10x |
+| `tkshhealing::ShapeFixShape (filleted)` | 4.576 | 4.306 | 1.06x |
+| **Total (all 15 cases)** | **105.732** | **77.995** | **1.36x** |
+
+## Running Recurring Benchmarks
+
+The benchmark suite lives in `scripts/bench/` and runs through `cargo xtask bench`:
+
+```bash
+# Run the full suite
+cargo xtask bench
+
+# Save a baseline before making changes
+cargo xtask bench --save /tmp/base.json
+
+# Filter to a subset and compare against the saved baseline
+cargo xtask bench --filter tkbrep --compare /tmp/base.json
+```
+
 ## Main Optimization Categories
 
 1. **Exact arithmetic and planar region building (`tkmath`, `tkbo`)**: Hybrid trailing-zero, `u64`/`u128` binary, and native 62-bit Lehmer GCD with small-quotient fast path in `positive_gcd_bigint`; in-place Taylor-shift `unit_from_symmetric_in_place` and Pascal `scaled_bernstein_in_place`; GCD-free `ExactRatio::scale_pow2`; early denominator-sign checks in `subinterval.rs`; deferred PRS content reduction; direct `GeometricCompositeV6` routing for `build_planar_line_regions`.

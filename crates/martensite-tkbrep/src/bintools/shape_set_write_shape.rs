@@ -86,9 +86,12 @@ impl BinShapeSet {
         put_bool(stream, tedge.same_parameter());
         put_bool(stream, tedge.same_range());
         put_bool(stream, tedge.degenerated());
-        for representation in tedge.curves() {
-            self.write_curve_record(&representation, stream)?;
-        }
+        tedge.with_curves(|curves| -> Result<(), Failure> {
+            for representation in curves {
+                self.write_curve_record(representation, stream)?;
+            }
+            Ok(())
+        })?;
         put_byte(stream, 0);
         Ok(())
     }

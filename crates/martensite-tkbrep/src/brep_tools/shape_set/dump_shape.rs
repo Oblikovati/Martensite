@@ -63,11 +63,13 @@ impl BRepToolsShapeSet {
         stream.insert_real(point.y()).insert_bytes(b", ");
         stream.insert_real(point.z()).insert_bytes(b"\n");
         let tvertex = vertex_tshape(shape, "BRepTools_ShapeSet::DumpGeometry")?;
-        for point in tvertex.points() {
-            let Some(point) = point.get() else { continue };
-            self.dump_point_representation(point, stream)?;
-        }
-        Ok(())
+        tvertex.with_points(|points| {
+            for point in points {
+                let Some(point) = point.get() else { continue };
+                self.dump_point_representation(point, stream)?;
+            }
+            Ok(())
+        })
     }
 
     fn dump_point_representation(
@@ -109,10 +111,12 @@ impl BRepToolsShapeSet {
         if tedge.degenerated() {
             stream.insert_bytes(b"     degenerated\n");
         }
-        for representation in tedge.curves() {
-            self.dump_curve_representation(&representation, stream)?;
-        }
-        Ok(())
+        tedge.with_curves(|curves| {
+            for representation in curves {
+                self.dump_curve_representation(representation, stream)?;
+            }
+            Ok(())
+        })
     }
 
     fn dump_curve_representation(

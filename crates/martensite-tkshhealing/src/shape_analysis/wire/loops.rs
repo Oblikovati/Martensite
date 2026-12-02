@@ -69,9 +69,7 @@ impl ShapeAnalysisWire {
         self.classify_loop_edge(index, &edge, &first, &last, maps)?;
         for vertex in [&first, &last] {
             let shape = vertex.clone().into_shape();
-            if !maps.incidence.is_bound(&shape) {
-                maps.incidence.bind(shape, List::default());
-            }
+            maps.incidence.try_emplaced(shape, List::default);
         }
         maps.append_incidence(&first, &edge)?;
         maps.append_incidence(&last, &edge)?;

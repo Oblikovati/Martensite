@@ -164,8 +164,8 @@ impl BRepMeshDelaun {
         boundary: &mut LoopEdges,
         victims: &mut Vec<i32>,
     ) -> Result<(), Failure> {
-        let neighbors = self.mesh_ref()?.links_connected_to(zombie)?;
-        for link_id in neighbors.iter().copied() {
+        let neighbors = self.mesh_ref()?.links_connected_to_buf(zombie)?;
+        for &link_id in neighbors.as_slice() {
             if survivors.contains(link_id) {
                 continue;
             }
@@ -233,8 +233,8 @@ impl BRepMeshDelaun {
         }
         survivors.add(link);
         self.kill_link_triangles(link, boundary)?;
-        let neighbors = self.mesh_ref()?.links_connected_to(endpoint)?;
-        for neighbor in neighbors.iter().copied() {
+        let neighbors = self.mesh_ref()?.links_connected_to_buf(endpoint)?;
+        for &neighbor in neighbors.as_slice() {
             let edge = self.get_edge(neighbor)?;
             self.kill_intersecting_link(
                 neighbor,

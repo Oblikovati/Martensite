@@ -25,6 +25,7 @@ use martensite_tkmath::math::{Function, KronrodSingleIntegration};
 pub struct BRepGPropTFunction {
     surface: BRepGPropFace,
     u_function: BRepGPropUFunction,
+    cached_u_order: Option<i32>,
     u_min: f64,
     tolerance: f64,
     tol_reached: f64,
@@ -57,10 +58,16 @@ impl BRepGPropTFunction {
         tolerance: f64,
     ) -> Self {
         let surface = surface.clone();
+        let cached_u_order = surface.elementary_u_order().or_else(|| {
+            (!surface.is_use_span)
+                .then(|| surface.u_integration_order().ok())
+                .flatten()
+        });
         let u_function = BRepGPropUFunction::new(&surface, vertex, is_by_point, coeffs);
         Self {
             surface,
             u_function,
+            cached_u_order,
             u_min,
             tolerance,
             tol_reached: 0.,
@@ -189,19 +196,19 @@ impl BRepGPropTFunction {
         if abs_coeff <= precision::angular() {
             return Ok(Some(0.));
         }
-        let result = if let Some(order) = self.surface.elementary_u_order() {
+        let result = if let Some(order) = self.cached_u_order {
             let stack_knots = [self.u_min, u_max];
             let start = std::cmp::min(15, order + 1).max(5);
             self.u_integrals(&stack_knots, start)?
         } else {
             let knots = self.surface.get_u_knots(self.u_min, u_max)?;
-            let knots: Vec<f64> = knots.iter().copied().collect();
+            let knots_slice = knots.as_slice();
             let start = std::cmp::min(
                 15,
-                self.surface.u_integration_order()? / (knots.len() as i32 - 1) + 1,
+                self.surface.u_integration_order()? / (knots_slice.len() as i32 - 1) + 1,
             )
             .max(5);
-            self.u_integrals(&knots, start)?
+            self.u_integrals(knots_slice, start)?
         };
         let Some((value, local_err)) = result else {
             return Ok(None);
