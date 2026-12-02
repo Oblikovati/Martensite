@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbool"
-version = "0.9.2"
+version = "0.9.1"
 dependencies = [
  "martensite-boolean-cases",
  "martensite-cmath",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeiges"
-version = "0.14.3"
+version = "0.14.2"
 dependencies = [
  "martensite-cmath",
  "martensite-geometry-raster",
@@ -974,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdestep"
-version = "0.13.4"
+version = "0.13.3"
 dependencies = [
  "martensite-cmath",
  "martensite-geometry-raster",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkhlr"
-version = "0.4.3"
+version = "0.4.2"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkoffset"
-version = "0.11.3"
+version = "0.11.2"
 dependencies = [
  "martensite-boolean-cases",
  "martensite-cmath",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkv3d"
-version = "0.8.3"
+version = "0.8.2"
 dependencies = [
  "martensite-cmath",
  "martensite-test-support",
