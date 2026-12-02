@@ -1,6 +1,6 @@
 [package]
 name = "martensite-render-core"
-version = "0.1.1"
+version = "0.1.2"
 description = "Backend-agnostic Graphic3d lowering, scene representation, and CPU ray-tracing structures for Martensite."
 edition.workspace = true
 rust-version.workspace = true
@@ -27,9 +27,9 @@ draw-record-verification = []
 
 [dependencies]
 martensite-cmath = { path = "../martensite-cmath", version = "0.3.6" }
-martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.2" }
-martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.2" }
-martensite-tkservice = { path = "../martensite-tkservice", version = "0.6.0" }
+martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
+martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
+martensite-tkservice = { path = "../martensite-tkservice", version = "0.6.2" }
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 serde_json = { version = "=1.0.154", optional = true }
