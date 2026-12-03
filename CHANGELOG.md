@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `ChFi3dFilBuilder::refine_minimum` in `martensite-tkfillet` checking the derivative residual `V · V'` instead of the actual 3D distance between the side isocurves against `tolapp3d`, which caused `SplitSurf` to spuriously split constant-width narrow circular fillets and inflate seam-vertex tolerances by two orders of magnitude (#668).
+- Fixed `ChFi3d` large-radius face-overflow (`SurfRst`) limiting-vertex corners and tolerances in `martensite-tkfillet` (#669): tightened `SurfRst` walking and `BRepBlendAppFuncRoot` solver tolerances and guarded `extended_surface`/`store_common_points` against overwriting converged BSpline endpoints with unconverged walking points; updated `find_face_surf_rst`, `on_same_faces`, `extend_on_same_corner`, `prolongation_curve`, `merge_with_traces`, `perform_one_corner` (pinched/singular end), and `ds_fil_ends` so `SurfRst` stretches ending at limiting vertices close cleanly into a `BRepCheck`-valid solid.
+
 ## [0.18.1] - 2026-12-02
 
 ### Changed

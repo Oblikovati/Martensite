@@ -86,7 +86,7 @@ impl BRepBlendSurfRstLineBuilder {
             math_vector(&[0.0; 3])?,
             math_vector(&[0.0; 3])?,
         );
-        func.get_tolerance(&mut tolerance, self.tolpoint3d)?;
+        func.get_tolerance(&mut tolerance, self.tolpoint3d.min(1.0e-5))?;
         func.get_bounds(&mut inf, &mut sup)?;
         let solver = solver_for(func, &tolerance, 30)?;
         Ok(SrMarch {

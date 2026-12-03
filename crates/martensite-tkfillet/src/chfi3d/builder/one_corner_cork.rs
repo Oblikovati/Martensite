@@ -7,7 +7,10 @@ use super::one_corner::OneCorner;
 use super::one_corner::pcurve_of;
 use super::one_corner::value_2d;
 use crate::chfi_ds::{State, lock};
-use crate::chfi3d::{IntersectionCurves, boite, bound_fac, bound_surf, compute_curves, couture};
+use crate::chfi3d::{
+    Arete, IntersectionCurves, boite, bound_fac, bound_surf, compute_arete, compute_curves,
+    couture, index_point_in_ds,
+};
 use martensite_tkbool::top_ope_brep_ds::{
     TopOpeBRepDSCurve, TopOpeBRepDSPoint, TopOpeBRepDSSurface,
 };
@@ -310,6 +313,60 @@ impl ChFi3dBuilder {
                 "Standard_NotImplemented",
                 "OneCorner : bouchon non ecrit",
             ));
+        }
+        // When both fillet sides converge to the same corner point after `update_corner_ends`,
+        // close the pinched end with a single vertex + degenerate edge (as `perform_singular_corner`).
+        if !oc.onsame {
+            let (cv1, cv2) = {
+                let g = lock(&oc.fd);
+                (
+                    g.vertex(oc.isfirst, 1).clone(),
+                    g.vertex(oc.isfirst, 2).clone(),
+                )
+            };
+            if cv1.point().distance(&cv2.point()) <= self.tolesp {
+                let (mut cv1, mut cv2) = (cv1, cv2);
+                let vpt = BRepTool::pnt(&vtx)?;
+                let tol1 = cv1.tolerance().max(cv1.point().distance(&vpt));
+                let tol2 = cv2.tolerance().max(cv2.point().distance(&vpt));
+                cv1.set_point(vpt);
+                cv1.set_vertex(&vtx);
+                cv1.set_tolerance(tol1);
+                cv2.set_point(vpt);
+                cv2.set_vertex(&vtx);
+                cv2.set_tolerance(tol2);
+                {
+                    let mut g = lock(&oc.fd);
+                    *g.change_vertex(oc.isfirst, 1) = cv1.clone();
+                    *g.change_vertex(oc.isfirst, 2) = cv2.clone();
+                }
+                let ivtx = index_point_in_ds(&cv1, &mut self.ds)?;
+                let von_s1 = Self::fillet_end_point(&oc.fd, 1, oc.isfirst)?;
+                let von_s2 = Self::fillet_end_point(&oc.fd, 2, oc.isfirst)?;
+                let isurf = lock(&oc.fd).surf();
+                let surf = self.ds.surface(isurf).surface().clone();
+                let mut arete = Arete::default();
+                compute_arete(
+                    (&cv1, von_s1),
+                    (&cv2, von_s2),
+                    &surf,
+                    &mut arete,
+                    (self.tolapp3d, self.tolapp2d),
+                    0,
+                )?;
+                let icurv = self.ds.add_curve(&mut TopOpeBRepDSCurve::new(
+                    &arete.c3d,
+                    arete.tolreached,
+                    false,
+                ));
+                let mut s = lock(&oc.stripe);
+                s.set_curve(icurv, oc.isfirst);
+                s.set_parameters(oc.isfirst, arete.pardeb, arete.parfin);
+                *s.change_pcurve(oc.isfirst) = arete.pcurv;
+                s.set_index_point(ivtx, oc.isfirst, 1);
+                s.set_index_point(ivtx, oc.isfirst, 2);
+                return Ok(());
+            }
         }
         let mut cork = self.cork_curve(&oc)?;
         self.write_cork(&oc, &vtx, &mut cork)?;

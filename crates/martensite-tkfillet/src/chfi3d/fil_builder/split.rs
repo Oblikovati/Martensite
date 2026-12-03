@@ -7,7 +7,7 @@ use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::GeomCurve;
 use martensite_tkmath::gp::Point3;
-use martensite_tkmath::math::{Function, FunctionRoot};
+use martensite_tkmath::math::FunctionRoot;
 
 /// The parameter and the gap between the two sides of the section `i` of the line.
 fn section_gap(lin: &BRepBlendLineHandle, i: i32) -> Result<(f64, f64), Failure> {
@@ -97,7 +97,7 @@ impl ChFi3dFilBuilder {
             }
             let (c, suivant) = section_gap(lin, ii)?;
             if courant < precedant && courant < suivant {
-                self.refine_minimum(&mut fonc, (a, c), (vfirst, vlast), &mut les_vi)?;
+                self.refine_minimum(&mut fonc, isos, (a, c), (vfirst, vlast), &mut les_vi)?;
             }
             a = b;
             precedant = courant;
@@ -108,11 +108,12 @@ impl ChFi3dFilBuilder {
         Ok(les_vi)
     }
 
-    /// The exact minimum between `a` and `c`, kept when `V . V'` is below the
-    /// approximation tolerance there and it is away from the ends and the last one.
+    /// The exact minimum between `a` and `c`, kept when the two side isos actually
+    /// meet within `tolapp3d` there and it is away from the ends and the last one.
     fn refine_minimum(
         &self,
         fonc: &mut ChFi3dSearchSing,
+        isos: &SideIsos,
         (a, c): (f64, f64),
         (vfirst, vlast): (f64, f64),
         les_vi: &mut Vec<f64>,
@@ -126,12 +127,11 @@ impl ChFi3dFilBuilder {
             return Ok(());
         }
         let racine = resol.root()?;
-        let mut val = 0.;
-        fonc.value(racine, &mut val);
-        if let Some(failure) = fonc.take_failure() {
-            return Err(failure);
-        }
-        if val >= self.base.tolapp3d {
+        // SearchSing finds a stationary squared distance (V . V' = 0), not a zero-width
+        // section; check the actual 3D gap so regular narrow fillets are not split (#668).
+        let p1: Point3 = isos.0.d0(racine)?;
+        let p2: Point3 = isos.1.d0(racine)?;
+        if p1.square_distance(&p2) >= self.base.tolapp3d * self.base.tolapp3d {
             return Ok(());
         }
         let lower = match les_vi.last() {

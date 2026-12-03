@@ -296,7 +296,7 @@ impl ChFi3dFilBuilder {
             let mut tol = Vector::with_bounds(1, 3)?;
             let mut inf = Vector::with_bounds(1, 3)?;
             let mut sup = Vector::with_bounds(1, 3)?;
-            func.get_tolerance(&mut tol, tol3d)?;
+            func.get_tolerance(&mut tol, tol3d.min(1.0e-5))?;
             func.get_bounds(&mut inf, &mut sup)?;
             let mut solver = FunctionSetRoot::new(func, &tol, 30)?;
             solver.perform_bounded(func, soldep, &inf, &sup, false)?;

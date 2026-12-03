@@ -132,37 +132,45 @@ impl ChFi3dBuilder {
     }
 
     /// Fallback for `FindFace` on keep-edge (`SurfRst`) corners where one side rides an
-    /// obstacle edge (`c1` or `c2`) perpendicular to the closing end face.
+    /// obstacle edge (`c1` or `c2`). Never returns a face containing `arcspine`.
     pub(super) fn find_face_surf_rst(
         &self,
         v: &Vertex,
+        arcspine: &Edge,
         (p1, p2): (&CommonPoint, &CommonPoint),
         obs_edges: (Option<Edge>, Option<Edge>),
         fv: &mut Face,
         favoid: &Face,
     ) -> Result<bool, Failure> {
         let vf = self.my_vf_map.find_from_key(v.as_ref())?;
-        for (obs_edge, p_obs) in [(obs_edges.1, p2), (obs_edges.0, p1)] {
-            let Some(edge) = obs_edge else {
-                continue;
-            };
-            let obs_faces = self.my_ef_map.find_from_key(edge.as_ref())?;
-            let v_obs = if p_obs.is_vertex() {
-                p_obs.vertex()?.clone()
-            } else {
-                let (v1, v2) = topexp::vertices(&edge, false);
-                let pt = p_obs.point();
-                let d1 = martensite_tkbrep::brep::BRepTool::pnt(&v1)?.square_distance(&pt);
-                let d2 = martensite_tkbrep::brep::BRepTool::pnt(&v2)?.square_distance(&pt);
-                if d1 <= d2 { v1 } else { v2 }
-            };
-            for s in vf.iter() {
-                *fv = topods::face(s)?;
-                if !fv.is_same(favoid)
-                    && !obs_faces.iter().any(|f| f.is_same(fv.as_ref()))
-                    && contain_v(fv, &v_obs)?
-                {
-                    return Ok(true);
+        for allow_obs_face in [false, true] {
+            for (obs_edge, p_obs) in [(obs_edges.1.as_ref(), p2), (obs_edges.0.as_ref(), p1)] {
+                let Some(edge) = obs_edge else {
+                    continue;
+                };
+                let obs_faces = self.my_ef_map.find_from_key(edge.as_ref())?;
+                let v_obs = if p_obs.is_vertex() {
+                    p_obs.vertex()?.clone()
+                } else {
+                    let (v1, v2) = topexp::vertices(edge, false);
+                    let pt = p_obs.point();
+                    let d1 = martensite_tkbrep::brep::BRepTool::pnt(&v1)?.square_distance(&pt);
+                    let d2 = martensite_tkbrep::brep::BRepTool::pnt(&v2)?.square_distance(&pt);
+                    if d1 <= d2 { v1 } else { v2 }
+                };
+                for s in vf.iter() {
+                    *fv = topods::face(s)?;
+                    if contain_e(fv, arcspine)? {
+                        continue;
+                    }
+                    if !allow_obs_face
+                        && (fv.is_same(favoid) || obs_faces.iter().any(|f| f.is_same(fv.as_ref())))
+                    {
+                        continue;
+                    }
+                    if contain_v(fv, &v_obs)? {
+                        return Ok(true);
+                    }
                 }
             }
         }

@@ -185,6 +185,7 @@ impl ChFi3dBuilder {
     /// they meet (StdFailNotDone when they cross).
     pub(super) fn merge_with_traces(
         &mut self,
+        oc: &OneCorner,
         ishape: i32,
         icurve: i32,
         cork: &Cork,
@@ -218,11 +219,18 @@ impl ChFi3dBuilder {
             };
             let seq: Vec<SurfDataHandle> = lock(&seq).clone();
             for data in &seq {
+                let is_self = std::sync::Arc::ptr_eq(data, &oc.fd);
                 let fi = {
                     let g = lock(data);
                     if ishape == g.index_of_s1() {
+                        if is_self && g.is_on_curve(1) {
+                            continue;
+                        }
                         g.interference(1).clone()
                     } else if ishape == g.index_of_s2() {
+                        if is_self && g.is_on_curve(2) {
+                            continue;
+                        }
                         g.interference(2).clone()
                     } else {
                         continue;
@@ -281,7 +289,7 @@ impl ChFi3dBuilder {
             false,
         ));
         let interfc = fil_curve_in_ds(icurve, ishape, &cork.pc, et);
-        self.merge_with_traces(ishape, icurve, cork)?;
+        self.merge_with_traces(oc, ishape, icurve, cork)?;
         self.ds
             .change_shape_interferences_index(ishape)?
             .append(interfc);
