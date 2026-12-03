@@ -281,13 +281,26 @@ impl FilDs {
             let g = lock(fd);
             (g.is_on_curve1(), g.is_on_curve2())
         };
+        let next_same_curve = |ons: i32| -> bool {
+            let cur_ic = {
+                let g = lock(fd);
+                g.is_on_curve(ons).then(|| g.index_of_c(ons).ok()).flatten()
+            };
+            let Some(ic) = cur_ic else {
+                return false;
+            };
+            self.seq.get(j).is_some_and(|next_sd| {
+                let ng = lock(next_sd);
+                ng.is_on_curve(ons) && ng.index_of_c(ons).ok() == Some(ic)
+            })
+        };
         for (k, on_curve) in [(0, c1), (1, c2)] {
             let v = if k == 0 {
                 self.v3.clone()
             } else {
                 self.v4.clone()
             };
-            if !v.is_on_arc() || (v.is_vertex() && on_curve) {
+            if !v.is_on_arc() || (v.is_vertex() && on_curve) || next_same_curve(k + 1) {
                 continue;
             }
             let iarc = dstr.add_shape(v.arc()?.as_ref());

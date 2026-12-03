@@ -100,10 +100,20 @@ fn clamped_tolerances(
     tol2d: f64,
 ) -> Result<Vector<'static>, Failure> {
     let mut tolerance = vector(func.variables())?;
-    func.get_tolerance(&mut tolerance, tol3d)?;
+    let eff3d = if func.variables() == 3 {
+        tol3d.min(1.0e-7)
+    } else {
+        tol3d
+    };
+    let cap = if func.variables() == 3 {
+        tol2d.min(1.0e-7)
+    } else {
+        tol2d
+    };
+    func.get_tolerance(&mut tolerance, eff3d)?;
     for ii in 1..=func.variables() {
-        if vget(&tolerance, ii)? > tol2d {
-            vset(&mut tolerance, ii, tol2d)?;
+        if vget(&tolerance, ii)? > cap {
+            vset(&mut tolerance, ii, cap)?;
         }
     }
     Ok(tolerance)

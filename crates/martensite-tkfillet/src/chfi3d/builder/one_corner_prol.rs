@@ -64,14 +64,29 @@ impl ChFi3dBuilder {
         let (hbop, hbs): (Handle<dyn Adaptor3dSurface>, Handle<dyn Adaptor3dSurface>) =
             (oc.hbop.upcast(), oc.hbs.upcast());
         let mut out = IntersectionCurves::default();
-        if !compute_curves(
+        let mut ok = compute_curves(
             (&hbop, &hbs),
             (pardeb, parfin),
             (self.tolapp3d, self.tol2d),
             // The native default wholeCurv = true.
             true,
             &mut out,
-        )? {
+        )?;
+        if !ok {
+            let pad = |(u0, u1, v0, v1): (f64, f64, f64, f64)| {
+                (u0 - 0.05, u1 + 0.05, v0 - 0.05, v1 + 0.05)
+            };
+            bound_fac(&oc.hbs, pad(boite(pv1, pv2)), true)?;
+            bound_fac(&oc.hbop, pad(boite(pop1, pop2)), true)?;
+            ok = compute_curves(
+                (&hbop, &hbs),
+                (pardeb, parfin),
+                (self.tolapp3d, self.tol2d),
+                true,
+                &mut out,
+            )?;
+        }
+        if !ok {
             return Err(Failure::new("OneCorner : echec calcul intersection"));
         }
         cork.tolreached = out.tolreached;

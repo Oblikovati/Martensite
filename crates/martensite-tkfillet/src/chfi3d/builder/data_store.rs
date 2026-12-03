@@ -148,17 +148,26 @@ fn extended_surface(
     }
     let surf: Handle<GeomBSplineSurface> = a_bnd.cast();
     let s = surf.get().ok_or_else(|| Failure::new("StoreData"))?;
+    let snap_lim = tolget3d.max(1.0e-4);
     if !ext1 {
-        s.set_pole(1, 1, lin.start_point_on_first().value())?;
-        s.set_pole(s.nb_u_poles(), 1, lin.start_point_on_second().value())?;
+        let p1 = lin.start_point_on_first().value();
+        let p2 = lin.start_point_on_second().value();
+        if s.pole(1, 1)?.distance(&p1) <= snap_lim {
+            s.set_pole(1, 1, p1)?;
+        }
+        if s.pole(s.nb_u_poles(), 1)?.distance(&p2) <= snap_lim {
+            s.set_pole(s.nb_u_poles(), 1, p2)?;
+        }
     }
     if !ext2 {
-        s.set_pole(1, s.nb_v_poles(), lin.end_point_on_first().value())?;
-        s.set_pole(
-            s.nb_u_poles(),
-            s.nb_v_poles(),
-            lin.end_point_on_second().value(),
-        )?;
+        let p1 = lin.end_point_on_first().value();
+        let p2 = lin.end_point_on_second().value();
+        if s.pole(1, s.nb_v_poles())?.distance(&p1) <= snap_lim {
+            s.set_pole(1, s.nb_v_poles(), p1)?;
+        }
+        if s.pole(s.nb_u_poles(), s.nb_v_poles())?.distance(&p2) <= snap_lim {
+            s.set_pole(s.nb_u_poles(), s.nb_v_poles(), p2)?;
+        }
     }
     Ok(surf)
 }
@@ -277,12 +286,14 @@ impl ChFi3dBuilder {
     fn store_common_points(
         &self,
         data: &SurfDataHandle,
-        lin: &BRepBlendLine,
+        (lin, surf): (&BRepBlendLine, &Handle<GeomBSplineSurface>),
         (s1, s2): (bool, bool),
         (ion1, ion2): (i32, i32),
         g: [bool; 4],
-        (tol_c1, tol_c2): (f64, f64),
+        (tol_c1, tol_c2, snap_lim): (f64, f64, f64),
     ) -> Result<(), Failure> {
+        let bs = surf.get().ok_or_else(|| Failure::new("StoreData"))?;
+        let (nu, nv) = (bs.nb_u_poles(), bs.nb_v_poles());
         let ends = [
             (
                 !g[0] && s1,
@@ -291,6 +302,7 @@ impl ChFi3dBuilder {
                 true,
                 ion1,
                 tol_c1,
+                bs.pole(1, 1)?,
             ),
             (
                 !g[2] && s1,
@@ -299,6 +311,7 @@ impl ChFi3dBuilder {
                 false,
                 ion1,
                 tol_c1,
+                bs.pole(1, nv)?,
             ),
             (
                 !g[1] && s2,
@@ -307,6 +320,7 @@ impl ChFi3dBuilder {
                 true,
                 ion2,
                 tol_c2,
+                bs.pole(nu, 1)?,
             ),
             (
                 !g[3] && s2,
@@ -315,11 +329,17 @@ impl ChFi3dBuilder {
                 false,
                 ion2,
                 tol_c2,
+                bs.pole(nu, nv)?,
             ),
         ];
-        for (todo, ext, trans, first, ion, tol) in ends {
+        for (todo, ext, trans, first, ion, tol, pole) in ends {
             if todo {
-                fil_common_point(ext, trans, first, lock(data).change_vertex(first, ion), tol)?;
+                let mut d = lock(data);
+                let cp = d.change_vertex(first, ion);
+                fil_common_point(ext, trans, first, cp, tol)?;
+                if !cp.is_on_arc() && cp.point().distance(&pole) > snap_lim {
+                    cp.set_point(pole);
+                }
             }
         }
         Ok(())
@@ -456,11 +476,11 @@ impl ChFi3dBuilder {
         let l = lock(lin);
         self.store_common_points(
             data,
-            &l,
+            (&l, &surf),
             (!s1.is_null(), !s2.is_null()),
             (ion1, ion2),
             g,
-            (tol_c1, tol_c2),
+            (tol_c1, tol_c2, tolget3d.max(1.0e-4)),
         )?;
         let nbp = l.nb_points();
         let mut d = lock(data);
