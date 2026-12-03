@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-03
+
 ### Fixed
 
 - Fixed `ChFi3dFilBuilder::refine_minimum` in `martensite-tkfillet` checking the derivative residual `V · V'` instead of the actual 3D distance between the side isocurves against `tolapp3d`, which caused `SplitSurf` to spuriously split constant-width narrow circular fillets and inflate seam-vertex tolerances by two orders of magnitude (#668).
