@@ -471,6 +471,9 @@ impl VulkanRuntime {
             .into_owned();
         self.limits = properties.limits;
         self.quad_diagonal = crate::quad_assembly::QuadDiagonal::for_vendor(properties.vendor_id);
+        let identity = super::driver_identity::query_driver_identity(&self.instance, physical);
+        self.memory_arena
+            .set_dedicated_buffers(super::memory_arena::requires_dedicated_buffers(&identity));
         CacheIdentity::from_properties(&properties)
     }
     fn initialize_core_features(&mut self, physical: vk::PhysicalDevice) {

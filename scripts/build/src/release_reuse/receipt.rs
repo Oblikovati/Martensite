@@ -68,6 +68,12 @@ fn add_conditional_jobs(
     }
     if outputs
         .iter()
+        .any(|(key, value)| *key == "has-macos-vulkan-tests" && value == "true")
+    {
+        names.insert(crate::macos_vulkan::JOB_NAME.into());
+    }
+    if outputs
+        .iter()
         .any(|(key, value)| *key == "renderer-admission" && value == "true")
     {
         names.insert("renderer-arm64".into());

@@ -273,12 +273,14 @@ struct ShadowMapContents {
 impl ShadowMapContents {
     fn of(maps: Option<&RenderShadowMaps>) -> Result<Self, RenderError> {
         let Some(maps) = maps.filter(|maps| !maps.maps.is_empty()) else {
-            // No map: one far-plane texel and a zero map count.
+            // No map: one far-plane texel and a zero map count, padded to one mat4 slot (80 bytes)
+            // so SPIRV-Cross's compiled MSL `occShadowMaps` argument passes Metal buffer-length
+            // validation (#672).
             return Ok(Self {
                 size: 1,
                 layers: 1,
                 texels: 1f32.to_ne_bytes().to_vec(),
-                parameters: [0f32; 4].into_iter().flat_map(f32::to_ne_bytes).collect(),
+                parameters: [0f32; 20].into_iter().flat_map(f32::to_ne_bytes).collect(),
             });
         };
         let size = maps.resolution;
@@ -433,5 +435,17 @@ fn record_upload(
             command,
             &vk::DependencyInfo::default().image_memory_barriers(&to_sampled),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_shadow_map_parameters_cover_one_matrix_slot() {
+        let contents = ShadowMapContents::of(None).unwrap();
+        assert_eq!(contents.parameters.len(), 80);
+        assert!(contents.parameters.iter().all(|&byte| byte == 0));
     }
 }

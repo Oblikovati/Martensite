@@ -68,6 +68,7 @@ jobs:
       test-matrix: ${{ steps.plan.outputs.test-matrix }}
       has-tests: ${{ steps.plan.outputs.has-tests }}
       has-sanitizer: ${{ steps.plan.outputs.has-sanitizer }}
+      has-macos-vulkan-tests: ${{ steps.plan.outputs.has-macos-vulkan-tests }}
       base-sha: ${{ steps.plan.outputs.base-sha }}
       release-history: ${{ steps.plan.outputs.release-history }}
       reuse-run: ${{ steps.reuse.outputs.reuse-run }}
@@ -239,6 +240,20 @@ jobs:
         run: rustup toolchain install nightly-2026-09-25 --profile minimal --component rust-src --target wasm32-unknown-unknown
       - run: cargo xtask wasm-check
 
+  macos-vulkan-tests:
+    needs: plan
+    if: needs.plan.outputs.has-macos-vulkan-tests == 'true' && needs.plan.outputs.reuse-run == ''
+    name: macos vulkan tests (aarch64-apple-darwin)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: true
+      - uses: ./.github/actions/setup-target
+      - uses: ./.github/actions/setup-macos-renderer-tests
+      - run: cargo xtask ci macos-vulkan-tests
+
   verify:
     permissions:
       contents: read
@@ -246,7 +261,7 @@ jobs:
     env:
       MARTENSITE_CI_BASE_SHA: ${{ needs.plan.outputs.base-sha }}
       MARTENSITE_RELEASE_HISTORY_SHA256: ${{ needs.plan.outputs.release-history }}
-    needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check]
+    needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check, macos-vulkan-tests]
     if: always() && github.event_name != 'schedule' && inputs.mode != 'cache'
     name: ${{ needs.plan.outputs.mode == 'release' && 'release' || 'pr (x86_64-unknown-linux-gnu)' }}
     runs-on: ubuntu-24.04
@@ -280,6 +295,13 @@ jobs:
         run: cargo xtask ci gate --checks "$WASM_RESULT" --tests skipped
         env:
           WASM_RESULT: ${{ needs.wasm-check.result }}
+      - name: Require macOS MoltenVK renderer tests
+        if: needs.plan.outputs.reuse-run == '' && needs.plan.outputs.mode != 'sanitizer'
+        run: cargo xtask ci gate --checks "$PLAN_RESULT" --tests "$MACOS_VULKAN_RESULT" $HAS_MACOS_VULKAN_FLAG
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          HAS_MACOS_VULKAN_FLAG: ${{ needs.plan.outputs.has-macos-vulkan-tests == 'true' && '--has-tests' || '' }}
+          MACOS_VULKAN_RESULT: ${{ needs.macos-vulkan-tests.result }}
 
       - name: Seal successful rehearsal evidence
         if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.mode == 'release'

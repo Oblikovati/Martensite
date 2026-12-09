@@ -179,6 +179,8 @@ pub enum CiCommand {
     },
     /// Check geometry cache ownership with the pinned Linux thread sanitizer.
     ThreadSanitizer,
+    /// Run the portable macOS MoltenVK renderer regression suite (#672).
+    MacosVulkanTests,
     /// Write the pipeline mode and target matrix to `GITHUB_OUTPUT`.
     Plan,
     /// Write the scheduled build-cache refresh matrix to `GITHUB_OUTPUT` (#472).
@@ -256,8 +258,8 @@ fn dispatch(context: &BuildContext<'_>, command: BuildCommand) -> BuildResult<()
 
 fn dispatch_ci(context: &BuildContext<'_>, command: CiCommand) -> BuildResult<()> {
     use CiCommand::{
-        Gate, Plan, Publish, ReusePlan, ReuseVerify, Run, SealValidation, Test, ThreadSanitizer,
-        Warm, WarmPlan,
+        Gate, MacosVulkanTests, Plan, Publish, ReusePlan, ReuseVerify, Run, SealValidation, Test,
+        ThreadSanitizer, Warm, WarmPlan,
     };
     match command {
         ReusePlan => crate::release_reuse::discover(context),
@@ -272,6 +274,7 @@ fn dispatch_ci(context: &BuildContext<'_>, command: CiCommand) -> BuildResult<()
             };
             crate::thread_sanitizer::run_selected(context, &controls)
         }
+        MacosVulkanTests => crate::macos_vulkan::run(context),
         Run(args) => run_planned(context, &args),
         Test {
             package,

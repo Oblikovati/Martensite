@@ -19,6 +19,7 @@ mod git;
 mod global_state_guard;
 mod inventory_impact;
 mod lint;
+mod macos_vulkan;
 mod occt_parity;
 mod package_manifest;
 mod plan;

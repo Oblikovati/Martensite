@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `martensite-vulkan` offscreen and windowed renders outputting pure clear color on macOS MoltenVK with `Apple Paravirtual device` by allocating dedicated `VkDeviceMemory` (`offset = 0`) for buffers on MoltenVK paravirtual GPUs (avoiding `MTLHeap` placement-buffer corruption at offsets >= 64 KiB), padded empty `occShadowMaps` storage buffers to 80 bytes to match SPIRV-Cross's compiled MSL struct length under Metal API validation, and enabled portable macOS MoltenVK renderer regression tests (`cargo xtask ci macos-vulkan-tests`) in CI (#672).
+
 ## [0.18.2] - 2026-12-03
 
 ### Fixed
