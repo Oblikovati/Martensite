@@ -102,10 +102,12 @@ pub fn matrix_outputs(
                 serde_json::json!({ "include": [] }).to_string(),
             ),
             ("has-sanitizer", "true".to_owned()),
+            ("has-macos-vulkan-tests", "false".to_owned()),
         ]);
     }
     let selection = planned_packages(context, plan)?;
     let sanitizer = crate::thread_sanitizer_selection::select(&selection.names, &selection.changed);
+    let macos_vulkan = crate::macos_vulkan::selected(&selection.names, &selection.changed);
     let packages = selection.names;
     let matrix = match plan {
         CiPlan::PullRequest { .. } => crate::pr_matrix::pr_test_matrix(&packages),
@@ -116,6 +118,7 @@ pub fn matrix_outputs(
         ("has-tests", (!packages.is_empty()).to_string()),
         ("test-matrix", matrix.to_string()),
         ("has-sanitizer", (!sanitizer.is_empty()).to_string()),
+        ("has-macos-vulkan-tests", macos_vulkan.to_string()),
     ];
     if let Some(history) = selection.history_sha256 {
         outputs.push(("release-history", history));

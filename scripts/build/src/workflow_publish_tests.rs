@@ -67,7 +67,12 @@ fn reused_release_skips_execution_only_after_plan_evidence_and_verifies_before_p
     ] {
         assert!(workflow.contains(required), "missing {required}");
     }
-    for key in ["checks", "release-tests", "thread-sanitizer"] {
+    for key in [
+        "checks",
+        "release-tests",
+        "thread-sanitizer",
+        "macos-vulkan-tests",
+    ] {
         let job = workflow
             .split(&format!("\n  {key}:\n"))
             .nth(1)

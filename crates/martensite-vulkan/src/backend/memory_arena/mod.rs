@@ -35,6 +35,14 @@ struct Block {
 #[derive(Default)]
 pub(super) struct MemoryArena {
     blocks: Mutex<Vec<Block>>,
+    dedicated_buffers: bool,
+}
+
+/// MoltenVK placement heaps corrupt buffers placed at offsets >= 64 KiB on Apple's
+/// virtualized Metal GPU (`Apple Paravirtual device`), dropping draws silently (#672).
+pub(super) fn requires_dedicated_buffers(identity: &crate::RenderDriverIdentity) -> bool {
+    identity.driver_id == vk::DriverId::MOLTENVK.as_raw() as u32
+        && identity.device_name.contains("Paravirtual")
 }
 
 /// One bound range; dropping it returns the range (or frees a dedicated allocation).
@@ -58,7 +66,9 @@ pub(super) struct MemoryRequest {
 impl MemoryLease {
     /// Reserve memory for one resource; `MemoryLease::new(&runtime, request)?`.
     pub fn new(runtime: &Arc<VulkanRuntime>, request: MemoryRequest) -> Result<Self, RenderError> {
-        if request.requirements.size >= DEDICATED_SIZE {
+        let force_dedicated = request.tiling == ResourceTiling::Buffer
+            && runtime.memory_arena.requires_dedicated_buffers();
+        if force_dedicated || request.requirements.size >= DEDICATED_SIZE {
             return dedicated_lease(runtime, request);
         }
         let (memory, offset, mapped) = runtime.memory_arena.reserve(runtime, request)?;
@@ -142,6 +152,15 @@ fn allocate_block(
 }
 
 impl MemoryArena {
+    /// Configure dedicated-buffer mode before any device allocation is issued (#672).
+    pub(super) fn set_dedicated_buffers(&mut self, dedicated: bool) {
+        self.dedicated_buffers = dedicated;
+    }
+
+    pub(super) fn requires_dedicated_buffers(&self) -> bool {
+        self.dedicated_buffers
+    }
+
     fn reserve(
         &self,
         runtime: &VulkanRuntime,
@@ -240,4 +259,46 @@ pub(super) fn bind_device_image(
     // Every image of the backend is bound here, once, right after it is created.
     runtime.work.add(DeviceCount::Images, 1);
     Ok(lease)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RenderDriverIdentity;
+
+    fn identity(driver_id: vk::DriverId, device_name: &str) -> RenderDriverIdentity {
+        RenderDriverIdentity {
+            vendor_id: 0x106b,
+            device_id: 0,
+            driver_id: driver_id.as_raw() as u32,
+            driver_version: 0,
+            driver_name: String::new(),
+            driver_info: String::new(),
+            device_name: device_name.into(),
+        }
+    }
+
+    #[test]
+    fn moltenvk_paravirtual_requires_dedicated_buffers() {
+        assert!(requires_dedicated_buffers(&identity(
+            vk::DriverId::MOLTENVK,
+            "Apple Paravirtual device",
+        )));
+    }
+
+    #[test]
+    fn bare_metal_and_non_moltenvk_keep_pooled_buffers() {
+        assert!(!requires_dedicated_buffers(&identity(
+            vk::DriverId::MOLTENVK,
+            "Apple M5",
+        )));
+        assert!(!requires_dedicated_buffers(&identity(
+            vk::DriverId::MESA_LLVMPIPE,
+            "llvmpipe",
+        )));
+        assert!(!requires_dedicated_buffers(&identity(
+            vk::DriverId::MESA_RADV,
+            "Apple Paravirtual device",
+        )));
+    }
 }

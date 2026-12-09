@@ -133,7 +133,7 @@ fn workflow_runs_the_pinned_sanitizer_and_requires_its_actual_job_result() {
     assert!(workflow.contains("run: cargo xtask ci thread-sanitizer"));
     assert!(
         workflow
-            .contains("needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check]")
+            .contains("needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check, macos-vulkan-tests]")
     );
     assert!(
         workflow.contains("cargo xtask ci gate --checks \"$PLAN_RESULT\" --tests \"$SANITIZER_RESULT\" $HAS_SANITIZER_FLAG")

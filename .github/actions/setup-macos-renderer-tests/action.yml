@@ -1,0 +1,15 @@
+name: macOS renderer test setup
+description: Installs Homebrew Vulkan loader, MoltenVK and validation layers for macOS renderer tests.
+runs:
+  using: composite
+  steps:
+    - name: Install MoltenVK, Vulkan loader and validation layers
+      shell: bash
+      run: |
+        brew install --quiet vulkan-loader molten-vk vulkan-validationlayers
+        HOMEBREW_PREFIX="$(brew --prefix)"
+        {
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$HOMEBREW_PREFIX/lib:/usr/local/lib:/usr/lib"
+          echo "VK_ICD_FILENAMES=$HOMEBREW_PREFIX/opt/molten-vk/etc/vulkan/icd.d/MoltenVK_icd.json"
+          echo "VK_LAYER_PATH=$HOMEBREW_PREFIX/opt/vulkan-validationlayers/share/vulkan/explicit_layer.d"
+        } >>"$GITHUB_ENV"

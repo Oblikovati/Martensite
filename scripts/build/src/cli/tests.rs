@@ -77,6 +77,15 @@ fn thread_sanitizer_selects_the_fixed_verification_pipeline() {
 }
 
 #[test]
+fn macos_vulkan_tests_command_parses() {
+    let cli = Cli::try_parse_from(["cargo xtask", "ci", "macos-vulkan-tests"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        BuildCommand::Ci(CiCommand::MacosVulkanTests)
+    ));
+}
+
+#[test]
 fn ci_run_arguments_are_owned_send_sync() {
     let args = CiRunArgs {
         target: "x86_64-unknown-linux-gnu".into(),

@@ -60,6 +60,7 @@ fn required_jobs_come_from_current_plan_including_conditional_arm_gate() {
         ("test-matrix", matrix.to_string()),
         ("renderer-admission", "true".into()),
         ("has-sanitizer", "true".into()),
+        ("has-macos-vulkan-tests", "true".into()),
     ];
     let names = job_names(&outputs).unwrap();
     for expected in [
@@ -67,12 +68,20 @@ fn required_jobs_come_from_current_plan_including_conditional_arm_gate() {
         "release",
         "renderer-arm64",
         "thread sanitizer (x86_64-unknown-linux-gnu)",
+        "macos vulkan tests (aarch64-apple-darwin)",
         "checks (aarch64-apple-darwin)",
         "release tests (x86_64-pc-windows-msvc, shard 1)",
     ] {
         assert!(names.contains(expected), "{expected}");
     }
     assert!(!names.contains("checks (x86_64-apple-darwin)"));
+    outputs[3].1 = "false".into();
+    assert!(
+        !job_names(&outputs)
+            .unwrap()
+            .contains("macos vulkan tests (aarch64-apple-darwin)")
+    );
+    outputs.pop();
     outputs[1].1 = "false".into();
     assert!(!job_names(&outputs).unwrap().contains("renderer-arm64"));
     outputs[2].1 = "false".into();

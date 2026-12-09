@@ -651,3 +651,7 @@ path = "tests/fillet_view_cases.rs"
 [[test]]
 name = "openpbr_and_raytrace"
 path = "tests/openpbr_and_raytrace.rs"
+
+[[test]]
+name = "moltenvk_render_regressions"
+path = "tests/moltenvk_render_regressions.rs"

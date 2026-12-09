@@ -151,7 +151,7 @@ mod tests {
             .unwrap();
         assert!(
             verify.contains(
-                "needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check]"
+                "needs: [plan, checks, tests, release-tests, thread-sanitizer, wasm-check, macos-vulkan-tests]"
             )
         );
         assert!(verify.contains("if: always()"));

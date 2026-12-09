@@ -94,6 +94,7 @@ fn opt_in_sanitizer_mode_selects_only_toolkit_borrowed_jobs_without_native_matri
             ("has-tests", "false".to_owned()),
             ("test-matrix", "{\"include\":[]}".to_owned()),
             ("has-sanitizer", "true".to_owned()),
+            ("has-macos-vulkan-tests", "false".to_owned()),
         ]
     );
 }
