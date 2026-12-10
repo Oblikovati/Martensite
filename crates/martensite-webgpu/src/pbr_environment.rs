@@ -14,6 +14,8 @@ const CLEARED_RADIANCE: [f32; 3] = [1., 1., 1.];
 pub(crate) const DEFAULT_SPEC_LEVELS: u32 = 6;
 /// Half-float one, the value of every cleared specular texel channel.
 const HALF_ONE: [u8; 2] = 0x3C00_u16.to_le_bytes();
+/// Zero texels large enough for every 1x1 placeholder texture (6 cube faces * 8 bytes = 48).
+const ZERO_PLACEHOLDER_BYTES: [u8; 48] = [0; 48];
 
 /// One environment image: view dimension, format, extent, level count and texel bytes.
 struct EnvironmentImage {
@@ -34,8 +36,42 @@ pub(crate) fn cleared_environment(
 ) -> wgpu::BindGroup {
     let views = cleared_views(device, queue, spec_levels);
     let samplers = environment_samplers(device, spec_levels);
-    let mut entries = Vec::new();
-    for (binding, (view, sampler)) in views.iter().zip(&samplers).enumerate() {
+    environment_bind_group(
+        device,
+        layout,
+        "reference-lighting-cleared-env",
+        &views,
+        &samplers,
+    )
+}
+
+/// Lightweight 1x1 group-2 bind group for non-OpenPBR draws (#675).
+/// Example: `placeholder_environment(&device, &queue, &layout)`.
+pub(crate) fn placeholder_environment(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::BindGroup {
+    let views = placeholder_views(device, queue);
+    let samplers = environment_samplers(device, 1);
+    environment_bind_group(
+        device,
+        layout,
+        "reference-lighting-placeholder-env",
+        &views,
+        &samplers,
+    )
+}
+
+fn environment_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    views: &[wgpu::TextureView],
+    samplers: &[wgpu::Sampler],
+) -> wgpu::BindGroup {
+    let mut entries = Vec::with_capacity(views.len() * 2);
+    for (binding, (view, sampler)) in views.iter().zip(samplers).enumerate() {
         entries.push(wgpu::BindGroupEntry {
             binding: binding as u32,
             resource: wgpu::BindingResource::TextureView(view),
@@ -46,10 +82,28 @@ pub(crate) fn cleared_environment(
         });
     }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("reference-lighting-cleared-env"),
+        label: Some(label),
         layout,
         entries: &entries,
     })
+}
+
+fn placeholder_views(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<wgpu::TextureView> {
+    placeholder_images()
+        .iter()
+        .map(|image| upload_image(device, queue, image, &ZERO_PLACEHOLDER_BYTES))
+        .collect()
+}
+
+fn placeholder_images() -> [EnvironmentImage; 6] {
+    [
+        lut_2d(wgpu::TextureFormat::Rg16Float, 1, 1, 4),
+        lut_2d(wgpu::TextureFormat::Rgba32Float, 1, 1, 16),
+        specular_image(1),
+        lut_3d(wgpu::TextureFormat::Rg16Float, 1, 4),
+        lut_2d(wgpu::TextureFormat::R16Float, 1, 1, 2),
+        lut_2d(wgpu::TextureFormat::Rgba16Float, 1, 1, 8),
+    ]
 }
 
 fn cleared_views(
@@ -114,16 +168,20 @@ fn lut_2d(
 }
 
 fn dielectric_lut() -> EnvironmentImage {
+    lut_3d(wgpu::TextureFormat::Rg16Float, DIELECTRIC_LUT_SIZE, 4)
+}
+
+fn lut_3d(format: wgpu::TextureFormat, size: u32, texel_bytes: u32) -> EnvironmentImage {
     EnvironmentImage {
         dimension: wgpu::TextureViewDimension::D3,
-        format: wgpu::TextureFormat::Rg16Float,
+        format,
         extent: wgpu::Extent3d {
-            width: DIELECTRIC_LUT_SIZE,
-            height: DIELECTRIC_LUT_SIZE,
-            depth_or_array_layers: DIELECTRIC_LUT_SIZE,
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
         },
         levels: 1,
-        texel_bytes: 4,
+        texel_bytes,
     }
 }
 

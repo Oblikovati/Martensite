@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Deferred WebGPU OpenPBR environment LUT generation and texture upload in `martensite-webgpu` until the first OpenPBR (`shading_mode == 2`) or custom user-program surface draw by binding a 1×1 placeholder group-2 environment on unlit/Phong pipelines, and hoisted loop-invariant Hammersley VNDF disk samples, tangent bases, Charlie sheen tables, and CIE XYZ wavelength weights out of the inner loops in `martensite_render_core::openpbr_luts` while preserving bit-exact IEEE-754 half-float LUT outputs (#675).
+
 ## [0.18.3] - 2026-12-09
 
 ### Fixed

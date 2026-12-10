@@ -1,4 +1,32 @@
-use super::{cleared_diffuse_sh, cleared_specular_bytes, specular_image};
+use super::{
+    ZERO_PLACEHOLDER_BYTES, cleared_diffuse_sh, cleared_specular_bytes, placeholder_images,
+    specular_image,
+};
+
+#[test]
+fn placeholder_images_fit_zero_buffer_and_match_binding_dimensions() {
+    let images = placeholder_images();
+    let dims = images.each_ref().map(|img| img.dimension);
+    assert_eq!(
+        dims,
+        [
+            wgpu::TextureViewDimension::D2,
+            wgpu::TextureViewDimension::D2,
+            wgpu::TextureViewDimension::Cube,
+            wgpu::TextureViewDimension::D3,
+            wgpu::TextureViewDimension::D2,
+            wgpu::TextureViewDimension::D2,
+        ]
+    );
+    for image in &images {
+        assert_eq!(image.levels, 1);
+        let bytes = image.extent.width
+            * image.extent.height
+            * image.extent.depth_or_array_layers
+            * image.texel_bytes;
+        assert!((bytes as usize) <= ZERO_PLACEHOLDER_BYTES.len());
+    }
+}
 
 #[test]
 fn cleared_sh_keeps_only_the_constant_coefficient() {
