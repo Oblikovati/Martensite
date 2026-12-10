@@ -595,13 +595,17 @@ fn draw_surface(
         pipelines.surface_pipeline(device, key)
     };
 
+    let needs_openpbr = draw.user_program.is_some() || uniforms.mode_clip_flags[0] == 2;
     pass.set_pipeline(pipeline);
     if draw.capping_pass == RenderCappingPass::Surface {
         pass.set_stencil_reference(0);
     }
+    let env_bg = pipelines
+        .lighting
+        .env_bind_group(device, queue, needs_openpbr);
     pass.set_bind_group(0, &u_bg, &[]);
     pass.set_bind_group(1, &t_bg, &[]);
-    pass.set_bind_group(2, &pipelines.lighting.cleared_env, &[]);
+    pass.set_bind_group(2, env_bg, &[]);
     pass.set_bind_group(3, shadows, &[]);
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);

@@ -1,15 +1,18 @@
 //! Bind groups 2 and 3 of the generated reference lighting (shaders/generated/lighting_*.wgsl):
 //! group 2 holds the OpenPBR LUTs and environment, group 3 the shadow maps (#650).
 //!
-//! The images come from `pbr_environment` (the reference's cleared environment) and
-//! `shadow_maps` (the frame's maps, or a set of count zero, which the reference reads as
-//! "no shadow": `lightShadow` returns 1.0).
+//! Non-OpenPBR draws (unlit and Phong family) bind a 1x1 placeholder group 2 so pipeline creation
+//! and UI/Phong startup do not eagerly precompute OpenPBR LUTs (#675); the first OpenPBR or custom
+//! user-program draw lazily builds and caches `cleared_environment`.
+
+use std::sync::OnceLock;
 
 /// Layouts and default bind groups of the generated lighting's groups 2 and 3.
 pub(crate) struct LightingBindings {
     pub env_layout: wgpu::BindGroupLayout,
     pub shadow_layout: wgpu::BindGroupLayout,
-    pub cleared_env: wgpu::BindGroup,
+    placeholder_env: wgpu::BindGroup,
+    cleared_env: OnceLock<wgpu::BindGroup>,
     pub shadow_maps: crate::shadow_maps::ShadowMapGroups,
 }
 
@@ -18,19 +21,37 @@ impl LightingBindings {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let env_layout = env_layout(device);
         let shadow_layout = shadow_layout(device);
-        let cleared_env = crate::pbr_environment::cleared_environment(
-            device,
-            queue,
-            &env_layout,
-            crate::pbr_environment::DEFAULT_SPEC_LEVELS,
-        );
+        let placeholder_env =
+            crate::pbr_environment::placeholder_environment(device, queue, &env_layout);
         let shadow_maps = crate::shadow_maps::ShadowMapGroups::new(device, queue, &shadow_layout);
         Self {
             env_layout,
             shadow_layout,
-            cleared_env,
+            placeholder_env,
+            cleared_env: OnceLock::new(),
             shadow_maps,
         }
+    }
+
+    /// Return the group-2 environment bind group, lazily uploading OpenPBR LUTs on demand (#675).
+    /// Example: `bindings.env_bind_group(&device, &queue, shading_mode == 2)`.
+    pub(crate) fn env_bind_group(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        needs_openpbr: bool,
+    ) -> &wgpu::BindGroup {
+        if !needs_openpbr {
+            return &self.placeholder_env;
+        }
+        self.cleared_env.get_or_init(|| {
+            crate::pbr_environment::cleared_environment(
+                device,
+                queue,
+                &self.env_layout,
+                crate::pbr_environment::DEFAULT_SPEC_LEVELS,
+            )
+        })
     }
 }
 
@@ -129,5 +150,27 @@ fn sampler_entry(binding: u32, filtering: bool) -> wgpu::BindGroupLayoutEntry {
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Sampler(kind),
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LightingBindings;
+    use crate::{WebGpuContext, WebGpuOptions, realm::block_on};
+
+    #[test]
+    fn openpbr_environment_is_deferred_until_requested() {
+        let options = WebGpuOptions {
+            validation: true,
+            ..WebGpuOptions::default()
+        };
+        let ctx = block_on(WebGpuContext::new_async(options)).expect("WebGPU context");
+        let state = ctx.state.get("lighting_bindings_test").expect("same realm");
+        let bindings = LightingBindings::new(&state.device, &state.queue);
+        assert!(bindings.cleared_env.get().is_none());
+        let _placeholder = bindings.env_bind_group(&state.device, &state.queue, false);
+        assert!(bindings.cleared_env.get().is_none());
+        let _openpbr = bindings.env_bind_group(&state.device, &state.queue, true);
+        assert!(bindings.cleared_env.get().is_some());
     }
 }
