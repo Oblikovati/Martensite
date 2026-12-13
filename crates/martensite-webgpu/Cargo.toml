@@ -1,6 +1,6 @@
 [package]
 name = "martensite-webgpu"
-version = "0.2.1"
+version = "0.2.2"
 description = "Zero-unsafe WebGPU (wgpu) visualization renderer for Martensite on browser WebAssembly and desktop."
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-martensite-render-core = { path = "../martensite-render-core", version = "0.1.2" }
+martensite-render-core = { path = "../martensite-render-core", version = "0.1.3" }
 martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
 martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 martensite-tkservice = { path = "../martensite-tkservice", version = "0.6.2" }

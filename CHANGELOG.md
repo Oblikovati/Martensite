@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-13
+
 ### Fixed
 
 - Fixed `ChFi3d` corner cork-curve and end-cut bounding (`one_corner_cork`, `at_end_cut_last`, `corner_tools::recale_certified`) in `martensite-tkfillet` when a fillet terminates on a seam-bearing periodic face (e.g. a conical chamfer or cylinder) whose seam crosses between the fillet's two endpoint parameters: endpoints are now recaled across the periodic seam when geometrically certified closer to the fillet midpoint, preventing complementary-arc surface trimming and multi-millimeter vertex/edge tolerance blowups (Oblikovati#4349; also resolves upstream OCCT `OCC602` and `OCC28354`).
