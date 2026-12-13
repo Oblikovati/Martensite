@@ -8,6 +8,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed `ChFi3d` corner cork-curve and end-cut bounding (`one_corner_cork`, `at_end_cut_last`, `corner_tools::recale_certified`) in `martensite-tkfillet` when a fillet terminates on a seam-bearing periodic face (e.g. a conical chamfer or cylinder) whose seam crosses between the fillet's two endpoint parameters: endpoints are now recaled across the periodic seam when geometrically certified closer to the fillet midpoint, preventing complementary-arc surface trimming and multi-millimeter vertex/edge tolerance blowups (Oblikovati#4349; also resolves upstream OCCT `OCC602` and `OCC28354`).
 - Deferred WebGPU OpenPBR environment LUT generation and texture upload in `martensite-webgpu` until the first OpenPBR (`shading_mode == 2`) or custom user-program surface draw by binding a 1×1 placeholder group-2 environment on unlit/Phong pipelines, and hoisted loop-invariant Hammersley VNDF disk samples, tangent bases, Charlie sheen tables, and CIE XYZ wavelength weights out of the inner loops in `martensite_render_core::openpbr_luts` while preserving bit-exact IEEE-754 half-float LUT outputs (#675).
 
 ## [0.18.3] - 2026-12-09

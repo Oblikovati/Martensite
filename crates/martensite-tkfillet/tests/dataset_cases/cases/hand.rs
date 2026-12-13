@@ -280,6 +280,9 @@ blend_case!(
     bugs_modalg_7_bug28354,
     "tests/bugs/modalg_7/bug28354",
     group: Bugs,
+    // Fixed by periodic seam-crossing cork recaling (Oblikovati #4349): fillet endpoints
+    // touching a seam edge now compute the local seam arc cleanly without destroying the shape.
+    native_improvement: Some("Error: Filleting destroys shape if the filleted edge touches a seam edge"),
     steps: &[
         Step::Puts("TODO OCC28354 ALL: Error: Filleting destroys shape if the filleted edge touches a seam edge"),
         Step::Puts("============"),

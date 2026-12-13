@@ -1,7 +1,7 @@
 //! The cork curve of a corner of one contour and the driver `PerformOneCorner`.
 use super::ChFi3dBuilder;
 use super::compute::spine_of;
-use super::corner_tools::{recale, select_stripe};
+use super::corner_tools::{recale, recale_certified, select_stripe};
 use super::one_corner::Cork;
 use super::one_corner::OneCorner;
 use super::one_corner::pcurve_of;
@@ -86,8 +86,13 @@ impl ChFi3dBuilder {
         };
         let pfil1 = Self::fillet_end_point(&oc.fd, 1, oc.isfirst)?;
         let pfil2 = Self::fillet_end_point(&oc.fd, 2, oc.isfirst)?;
+        let seam_edge = couture(&oc.fv)?;
         if oc.onsame {
             recale(&oc.hbs, &mut pfac1, &mut pfac2, oc.ifad == 1)?;
+        } else if seam_edge.is_some() {
+            let mid_fil =
+                hgs.value(0.5 * (pfil1.x() + pfil2.x()), 0.5 * (pfil1.y() + pfil2.y()))?;
+            recale_certified(&oc.hbs, &mut pfac1, &mut pfac2, mid_fil)?;
         }
         let pardeb = [pfil1.x(), pfil1.y(), pfac1.x(), pfac1.y()];
         let parfin = [pfil2.x(), pfil2.y(), pfac2.x(), pfac2.y()];
@@ -115,7 +120,7 @@ impl ChFi3dBuilder {
             tolreached: out.tolreached,
             ..Cork::default()
         };
-        if let Some(edgecouture) = couture(&oc.fv)? {
+        if let Some(edgecouture) = seam_edge {
             cork.edgecouture = edgecouture.clone();
             if !BRepTool::degenerated(&edgecouture)? {
                 self.split_at_seam(&mut cork, &edgecouture)?;

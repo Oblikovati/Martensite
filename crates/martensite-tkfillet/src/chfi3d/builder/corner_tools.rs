@@ -387,11 +387,7 @@ pub(super) fn recale(
     p2: &mut Point2,
     refon1: bool,
 ) -> Result<(), Failure> {
-    let mut surf = bs.transformed_surface().geom_surface_original();
-    let ts: Handle<GeomRectangularTrimmedSurface> = surf.downcast();
-    if let Some(t) = ts.get() {
-        surf = t.basis_surface();
-    }
+    let surf = basis_surface(bs)?;
     let s = surf.get().ok_or_else(|| Failure::new("ChFi3dRecale"))?;
     if s.is_u_periodic() {
         let (mut u1, mut u2) = (p1.x(), p2.x());
@@ -406,6 +402,67 @@ pub(super) fn recale(
         p2.set_y(v2);
     }
     Ok(())
+}
+
+/// Shift periodic face endpoint parameters `(p1, p2)` across the seam when the resulting
+/// parametric midpoint lies geometrically closer to `guide_mid` than the unshifted midpoint.
+/// Certifies the branch choice per periodic axis so corners straddling a seam bound the
+/// local seam neighborhood instead of the complementary arc (Oblikovati #4349).
+pub(super) fn recale_certified(
+    bs: &BRepAdaptorSurface,
+    p1: &mut Point2,
+    p2: &mut Point2,
+    guide_mid: martensite_tkmath::gp::Point3,
+) -> Result<(), Failure> {
+    let surf = basis_surface(bs)?;
+    let s = surf.get().ok_or_else(|| Failure::new("ChFi3dRecale"))?;
+    if s.is_u_periodic() {
+        recale_axis_certified(bs, p1, p2, s.u_period()?, true, guide_mid)?;
+    }
+    if s.is_v_periodic() {
+        recale_axis_certified(bs, p1, p2, s.v_period()?, false, guide_mid)?;
+    }
+    Ok(())
+}
+
+fn recale_axis_certified(
+    bs: &BRepAdaptorSurface,
+    p1: &mut Point2,
+    p2: &mut Point2,
+    period: f64,
+    is_u: bool,
+    guide_mid: martensite_tkmath::gp::Point3,
+) -> Result<(), Failure> {
+    let (mut a, mut b) = if is_u {
+        (p1.x(), p2.x())
+    } else {
+        (p1.y(), p2.y())
+    };
+    recale_coord(&mut a, &mut b, period, true);
+    let (um0, vm0) = (0.5 * (p1.x() + p2.x()), 0.5 * (p1.y() + p2.y()));
+    let (um1, vm1) = if is_u {
+        (0.5 * (a + b), vm0)
+    } else {
+        (um0, 0.5 * (a + b))
+    };
+    if bs.value(um1, vm1)?.distance(&guide_mid) >= bs.value(um0, vm0)?.distance(&guide_mid) {
+        return Ok(());
+    }
+    if is_u {
+        (p1.set_x(a), p2.set_x(b))
+    } else {
+        (p1.set_y(a), p2.set_y(b))
+    };
+    Ok(())
+}
+
+fn basis_surface(bs: &BRepAdaptorSurface) -> Result<Handle<dyn GeomSurface>, Failure> {
+    let mut surf = bs.transformed_surface().geom_surface_original();
+    let ts: Handle<GeomRectangularTrimmedSurface> = surf.downcast();
+    if let Some(t) = ts.get() {
+        surf = t.basis_surface();
+    }
+    Ok(surf)
 }
 
 /// `ChFi3dSelectStripe(It, Vtx, thePrepareOnSame)`: the index of the first stripe of the
@@ -432,3 +489,7 @@ pub(super) fn select_stripe(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+#[path = "corner_tools_tests.rs"]
+mod tests;

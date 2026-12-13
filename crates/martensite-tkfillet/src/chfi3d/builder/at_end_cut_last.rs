@@ -123,6 +123,13 @@ impl ChFi3dBuilder {
         nb: usize,
     ) -> Result<bool, Failure> {
         self.init_cut_face(ae, cl, nb, true)?;
+        if crate::chfi3d::couture(&ae.hbs.face())?.is_some() {
+            let mid_fil = ae.hgs.value(
+                0.5 * (cl.pfil1.x() + cl.pfil2.x()),
+                0.5 * (cl.pfil1.y() + cl.pfil2.y()),
+            )?;
+            super::corner_tools::recale_certified(&ae.hbs, &mut cl.pfac1, &mut cl.pfac2, mid_fil)?;
+        }
         let pardeb = [cl.pfil1.x(), cl.pfil1.y(), cl.pfac1.x(), cl.pfac1.y()];
         let parfin = [cl.pfil2.x(), cl.pfil2.y(), cl.pfac2.x(), cl.pfac2.y()];
         bound_fac(&ae.hbs, boite(cl.pfac1, cl.pfac2), true)?;
