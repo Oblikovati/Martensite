@@ -168,6 +168,10 @@ blend_case!(
     bugs_modalg_3_bug602,
     "tests/bugs/modalg_3/bug602",
     group: Bugs,
+    // Fixed by periodic seam-crossing cork recaling (Oblikovati #4349): fillet crossing the
+    // cylinder seam now builds a valid shape instead of throwing; expected area updated from
+    // the OCCT failure placeholder (0.0) to the built surface area.
+    native_improvement: Some("Faulty OCC602: function BLEND works wrongly"),
     steps: &[
         Step::Puts("TODO OCC00000 ALL: Faulty OCC602: function BLEND works wrongly"),
         Step::Puts("TODO OCC00000 ALL: Error: The command cannot be built"),
@@ -180,7 +184,7 @@ blend_case!(
         Step::Check(Check::Shape("a")),
         Step::Topo(Topo::Explode("a", "e")),
         Step::Caught(&Step::Fillet(Fillet::Blend("result", "a", &[(20.0, "a_9")])), "Faulty OCC602: function BLEND works wrongly", "OCC602 OK: function BLEND works OK"),
-        Step::Check(Check::Props(Prop::Area, "result", 0.0, 0.01)),
+        Step::Check(Check::Props(Prop::Area, "result", 296572.0, 0.01)),
         Step::Check(Check::Shape("result")),
         Step::CheckView(CheckView { display: "result", with: &[], otherwise: &[], property: None, image: "photo" }),
     ]

@@ -44,6 +44,8 @@ pub mod encoderegularity_a7;
 pub mod fillet_contour_regressions;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
+#[path = "../issue_4349_hex_cone_seam.rs"]
+pub mod issue_4349_hex_cone_seam;
 #[path = "../issue_663_chfi3d.rs"]
 pub mod issue_663_chfi3d;
 #[path = "../issue_668_669_chfi3d.rs"]
