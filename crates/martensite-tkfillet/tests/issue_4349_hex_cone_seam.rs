@@ -156,7 +156,10 @@ fn assert_chamfered_hex_fillet(seam_dir: [f64; 2], radius_cm: f64) -> f64 {
         .is_valid()
         .unwrap();
     assert!(valid, "filleted hex head must be BRepCheck-valid");
-    assert_eq!(faces, 15, "expected 15 faces (top + bottom + cone + 6 sides + 6 fillets)");
+    assert_eq!(
+        faces, 15,
+        "expected 15 faces (top + bottom + cone + 6 sides + 6 fillets)"
+    );
     assert!(
         mv < 1.5e-4 && me < 1.5e-4 && mf < 1.5e-4,
         "result tolerance exceeded 0.0015 mm: max_v={:.4}mm max_e={:.4}mm max_f={:.4}mm",
@@ -164,7 +167,10 @@ fn assert_chamfered_hex_fillet(seam_dir: [f64; 2], radius_cm: f64) -> f64 {
         me * 10.0,
         mf * 10.0
     );
-    assert!(vol1 < vol0 && vol1 > vol0 - 0.001, "unexpected volume {vol1}");
+    assert!(
+        vol1 < vol0 && vol1 > vol0 - 0.001,
+        "unexpected volume {vol1}"
+    );
     vol1
 }
 
