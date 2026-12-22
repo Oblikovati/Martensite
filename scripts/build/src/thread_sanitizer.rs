@@ -77,7 +77,7 @@ fn toolkit_borrowed_jobs_controls(root: &Path) -> CommandSpec {
         "martensite-tkernel",
         "--lib",
         "--",
-        "osd::parallel::launcher::migration_tests",
+        "osd::parallel::launcher",
         "osd::parallel::thread::tests",
         "--test-threads=1",
         "--show-output",
