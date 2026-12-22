@@ -6,7 +6,8 @@
 #                          long package suites run as several parts (#470)
 #   push of a v* tag    -> release on every target, then publish the GitHub release
 #   workflow_dispatch   -> `pr` or a release rehearsal on every target (never publishes)
-#   schedule, or dispatch in `cache` mode -> refresh the PR build caches on main only
+#   schedule, or dispatch in `cache` mode -> refresh the PR build caches on main only;
+#                          a schedule skips a commit that the previous one had (#682)
 name: Martensite
 
 on:
@@ -323,8 +324,12 @@ jobs:
 
   cache-plan:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'cache')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     outputs:
+      warm-needed: ${{ steps.warm.outputs.warm-needed }}
       warm-matrix: ${{ steps.warm.outputs.warm-matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -332,9 +337,12 @@ jobs:
         run: rustup toolchain install
       - id: warm
         run: cargo xtask ci warm-plan
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   cache-warm:
     needs: cache-plan
+    if: needs.cache-plan.outputs.warm-needed == 'true'
     name: warm cache (${{ matrix.package }})
     strategy:
       fail-fast: false
