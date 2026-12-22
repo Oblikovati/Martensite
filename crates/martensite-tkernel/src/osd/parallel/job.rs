@@ -3,8 +3,9 @@
 //!
 //! Like a launcher that passes a pointer to a job on its own stack, the pool
 //! hands borrowed jobs to long-lived threads. The borrow is erased here, and only here:
-//! `Launcher::perform` waits for every thread it woke before the job goes out of scope,
-//! and every job runs under `catch_unwind`, so that wait cannot be skipped.
+//! `Launcher::perform` waits for every thread it woke before the job goes out of scope.
+//! No panic of a job leaves [`perform_body`], and the launcher's dispatch guard waits even
+//! when its own frame unwinds, so that wait cannot be skipped (#684).
 #![allow(unsafe_code)]
 use crate::standard::Failure;
 use std::{
@@ -39,9 +40,24 @@ impl JobRef {
     pub(super) fn perform(self, thread_index: i32) -> Option<Failure> {
         // SAFETY: see `erase`; the launcher waits for this call to return.
         let body: &JobBody<'_> = unsafe { &*self.body };
-        catch_unwind(AssertUnwindSafe(|| body(thread_index)))
-            .err()
-            .map(|payload| program_error(payload.as_ref()))
+        perform_body(body, thread_index)
+    }
+}
+
+/// Runs `body` for `thread_index` and returns its failure; it never unwinds;
+/// `perform_body(&|_| {}, 0)`.
+pub(super) fn perform_body(body: &JobBody<'_>, thread_index: i32) -> Option<Failure> {
+    let payload = catch_unwind(AssertUnwindSafe(|| body(thread_index))).err()?;
+    let failure: Failure = program_error(payload.as_ref());
+    discard_payload(payload);
+    Some(failure)
+}
+
+/// Drops a panic payload whose destructor may panic too (#684). The panic hook has reported
+/// that second panic; its own payload is leaked, because dropping it could panic again.
+fn discard_payload(payload: Box<dyn Any + Send>) {
+    if let Err(second) = catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+        std::mem::forget(second);
     }
 }
 
