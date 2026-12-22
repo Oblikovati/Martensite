@@ -57,7 +57,7 @@ pub(super) fn perform_body(body: &JobBody<'_>, thread_index: i32) -> Option<Fail
 /// that second panic; its own payload is leaked, because dropping it could panic again.
 fn discard_payload(payload: Box<dyn Any + Send>) {
     if let Err(second) = catch_unwind(AssertUnwindSafe(move || drop(payload))) {
-        std::mem::forget(second);
+        Box::leak(second);
     }
 }
 
