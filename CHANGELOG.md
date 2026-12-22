@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-23
+
 ### Added
 
 - Added `InMemoryFileSystem` to `martensite-tkernel`, a file system that keeps its files in memory. The OBJ, PLY and STEP readers and writers take it, or any other `FileSystem`, through `set_file_system`, so they also work where no disk exists, such as in a browser. OBJ gets its `.mtl` file and textures from it, and STEP gets its external files from it (#687, #688).
