@@ -258,8 +258,24 @@ fn system_time_local_time(fields: [u16; 8]) -> LocalTime {
 #[cfg(all(test, windows))]
 mod local_time_contracts;
 
-// TODO(platform): hosts with neither the Unix nor the Windows clock API.
-#[cfg(not(any(unix, windows)))]
+/// The browser clock in the time zone of the browser, to the millisecond. Without it the STEP
+/// header has no date, and STEP can neither read nor write (#686).
+#[cfg(target_arch = "wasm32")]
+fn local_time() -> Result<LocalTime, i32> {
+    let now = js_sys::Date::new_0();
+    Ok(LocalTime {
+        month: now.get_month() as i32 + 1,
+        day: now.get_date() as i32,
+        year: now.get_full_year() as i32,
+        hour: now.get_hours() as i32,
+        minute: now.get_minutes() as i32,
+        second: now.get_seconds() as i32,
+        millisecond: now.get_milliseconds() as i32,
+    })
+}
+
+// TODO(platform): hosts with neither the Unix, the Windows nor the browser clock API.
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 fn local_time() -> Result<LocalTime, i32> {
     // Hosts without either supported clock API remain explicitly unsupported.
     Err(120)

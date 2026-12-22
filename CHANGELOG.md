@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed STEP import and export on `wasm32-unknown-unknown`, where every read and write failed because `Process::system_date` had no clock. It now gives the local time of the browser. `cargo xtask wasm-test` runs a STEP round trip from memory in wasm32, and CI requires it (#686).
+
 ## [0.18.5] - 2026-12-22
 
 ### Added

@@ -70,7 +70,7 @@ impl<S: ProcessSource> Process<S> {
         term.name()
     }
     /// The local date and time, to the second on Unix and to the
-    /// millisecond on Windows; `process.system_date()?`.
+    /// millisecond on Windows and in a browser; `process.system_date()?`.
     ///
     /// When the clock cannot be read the error is recorded ("GetSystem") and
     /// building the all-zero date fails with `Quantity_DateDefinitionError`.

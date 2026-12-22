@@ -62,6 +62,8 @@ pub enum BuildCommand {
         #[arg(long)]
         clippy: bool,
     },
+    /// Run the import and export tests in `wasm32-unknown-unknown` under Node (#686).
+    WasmTest,
     /// Entry points used by `.github/workflows/martensite.yml`.
     #[command(subcommand)]
     Ci(CiCommand),
@@ -253,6 +255,7 @@ fn dispatch(context: &BuildContext<'_>, command: BuildCommand) -> BuildResult<()
         BuildCommand::Shaders { check } => crate::shaders::compile_shaders(context, check)
             .and_then(|()| crate::wgsl_lighting::generate_wgsl_lighting(context, check)),
         BuildCommand::WasmCheck { clippy } => crate::wasm::run_wasm_check(context, clippy),
+        BuildCommand::WasmTest => crate::wasm::run_wasm_tests(context),
         BuildCommand::Ci(command) => dispatch_ci(context, command),
     }
 }

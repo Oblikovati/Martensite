@@ -37,6 +37,13 @@ Check all WASM-eligible crates from the repository root:
 cargo xtask wasm-check
 ```
 
+Run the import and export tests in `wasm32` under Node. The compile check cannot find a function that only fails at run time. The command needs `wasm-bindgen-test-runner` in the version that `Cargo.lock` has:
+
+```bash
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cargo xtask wasm-test
+```
+
 Run the native `martensite-webgpu` GPU test suite on Linux with Mesa lavapipe:
 
 ```bash
