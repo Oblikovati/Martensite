@@ -18,8 +18,10 @@ impl CargoTasks<'_> {
         let outcomes: Vec<_> = script_budget_profiles::groups(selection, self.runner, self.root)?
             .into_iter()
             .map(|group| {
-                let spec = self.test_spec(&group.selection, target, group.optimization);
-                self.runner.run(&spec.arg("--no-run"))
+                // nextest refuses `--no-run` together with `--no-fail-fast` (#682).
+                let (packages, optimization) = (&group.selection, group.optimization);
+                self.runner
+                    .run(&self.nextest_spec(packages, target, optimization, "--no-run"))
             })
             .collect();
         outcomes.into_iter().collect()
@@ -42,7 +44,7 @@ mod tests {
         assert_eq!(
             runner.commands(),
             [
-                "cargo nextest run --locked --package martensite-tkbo --target x86_64-unknown-linux-gnu --no-fail-fast --no-run"
+                "cargo nextest run --locked --package martensite-tkbo --target x86_64-unknown-linux-gnu --no-run"
             ]
         );
         let script = tasks.test_spec(
@@ -50,6 +52,14 @@ mod tests {
             &target,
             script_budget_profiles::Optimization::ScriptBudget,
         );
-        assert_eq!(specs[0], script.arg("--no-run"));
+        let without = |spec: &CommandSpec, flag: &str| {
+            let shown = format!("{spec:?}");
+            assert_eq!(shown.matches(flag).count(), 1, "{shown}");
+            shown.replace(flag, "")
+        };
+        assert_eq!(
+            without(&specs[0], "--no-run"),
+            without(&script, "--no-fail-fast")
+        );
     }
 }

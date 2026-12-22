@@ -62,13 +62,11 @@ mod tests {
         let context = context_at(&runner, Path::new("/repo"));
         let target = BuildTarget::Triple("x86_64-unknown-linux-gnu".into());
         warm_package(&context, "martensite-vulkan", &target).unwrap();
-        assert!(
-            runner
-                .commands()
-                .last()
-                .unwrap()
-                .ends_with("--no-fail-fast --no-run")
-        );
+        let commands = runner.commands();
+        let command = commands.last().unwrap();
+        // nextest refuses the two flags together (#682).
+        assert!(command.ends_with("--no-run"), "{command}");
+        assert!(!command.contains("--no-fail-fast"), "{command}");
         let error = warm_package(&context, "martensite-tkmath", &target).unwrap_err();
         assert!(
             error.to_string().contains("\"martensite-tkmath\""),
