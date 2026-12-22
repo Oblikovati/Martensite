@@ -1,4 +1,6 @@
 //! Documents, transfers in memory and mesh measures for the suites.
+pub mod memory_stream;
+
 use flate2::read::DeflateDecoder;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::Explorer;

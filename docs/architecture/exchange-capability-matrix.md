@@ -6,6 +6,7 @@
 | STEP AP214 | Import / Export | Supported (checked) | Supported | Supported | Units, colors, assemblies | Linux, macOS, Windows |
 | STEP AP242 | Import / Export | Supported (checked) | Supported | Supported | Units, PMI/GD&T, assemblies | Linux, macOS, Windows |
 | IGES 5.3 | Import / Export | Supported | Supported | Supported | Units, layers | Linux, macOS, Windows |
+| 3MF (core specification) | Import / Export | Triangulation only | Triangulation only | Open meshes as `surface` objects; no wires | Units, names, colors, assemblies (flat on export) | Linux, macOS, Windows |
 | Native B-rep (`PersistentBodyArchive`) | Save / Restore | Exact round-trip | Exact round-trip | Exact round-trip | Persistent entity names | Linux, macOS, Windows |
 
 ## Independent Round-Trip Verification
