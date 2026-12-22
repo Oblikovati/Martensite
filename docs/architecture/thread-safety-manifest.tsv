@@ -902,6 +902,8 @@ martensite-tkde	DeShapeFixParameters	shareable	immutable value or Send + Sync ha
 martensite-tkde	DeShapeFixParametersFixMode	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde	DeValidationUtils	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde	DeWrapper	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkde3mf	Rw3mfCafReader	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkde3mf	Rw3mfCafWriter	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBREntity	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRShell	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRSolid	shareable	immutable value or Send + Sync handle/builder contract

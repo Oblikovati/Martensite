@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added `martensite-tkde3mf`, which writes and reads 3MF packages (core specification). `Rw3mfCafWriter` writes an exchange document to a file or a stream: one object with shared vertices for each body, one build item with a transform for each instance, the length unit, names and colors. The same document gives the same bytes on every run. `Rw3mfCafReader` reads a package from a file or a stream into shapes and documents (#679).
+
 ## [0.18.4] - 2026-12-13
 
 ### Fixed

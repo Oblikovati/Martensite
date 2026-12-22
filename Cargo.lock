@@ -895,6 +895,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "martensite-tkde3mf"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "martensite-tkbo",
+ "martensite-tkbrep",
+ "martensite-tkde",
+ "martensite-tkernel",
+ "martensite-tkg3d",
+ "martensite-tklcaf",
+ "martensite-tkmath",
+ "martensite-tkmesh",
+ "martensite-tkprim",
+ "martensite-tkrwmesh",
+ "martensite-tktopalgo",
+ "martensite-tkxcaf",
+ "quick-xml",
+]
+
+[[package]]
 name = "martensite-tkdeiges"
 version = "0.14.2"
 dependencies = [
@@ -1946,6 +1966,15 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "quote"
