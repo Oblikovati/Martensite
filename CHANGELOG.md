@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed two defects of `Launcher` in `martensite-tkernel`. A job that called `perform`, `perform_iter` or `perform_workers` again on its own launcher deadlocked; a nested or concurrent call now runs every participant's share on its own thread. A job that panicked with a payload whose destructor also panicked could unwind past running workers and crash the process; the call now waits for them and returns `Standard_ProgramError` (#684).
+
 ## [0.18.5] - 2026-12-22
 
 ### Added

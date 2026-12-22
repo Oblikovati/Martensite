@@ -2,7 +2,7 @@
 //! joins as the last thread index, and alone when the pool is busy.
 use super::{
     ThreadPool,
-    job::{JobBody, JobRef, standard_program_error},
+    job::{JobBody, JobRef, perform_body, standard_program_error},
     worker::Worker,
 };
 use crate::standard::Failure;
@@ -10,12 +10,46 @@ use std::{
     marker::PhantomData,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
     },
 };
 
 #[cfg(test)]
+mod completion_tests;
+#[cfg(test)]
 mod migration_tests;
+
+/// The right of one call to use the workers. Dropping it waits for every published job,
+/// also while unwinding, before another call can use them (#106, #684).
+struct DispatchGuard<'a> {
+    threads: &'a [Arc<Worker>],
+    dispatching: &'a AtomicBool,
+    published: usize,
+    joined: usize,
+}
+
+impl DispatchGuard<'_> {
+    fn publish(&mut self, job: JobRef) {
+        for thread in self.threads {
+            // Counted first: a worker may already hold the job if `wake_up` unwinds.
+            self.published += 1;
+            thread.wake_up(Some(job));
+        }
+    }
+    fn drain(&mut self) {
+        while self.joined < self.published {
+            self.threads[self.joined].wait_idle();
+            self.joined += 1;
+        }
+    }
+}
+
+impl Drop for DispatchGuard<'_> {
+    fn drop(&mut self) {
+        self.drain();
+        self.dispatching.store(false, Ordering::Release);
+    }
+}
 
 /// A pool launcher; `Launcher::new(&pool, -1).perform(0, 10, |thread, index| {})?`.
 pub struct Launcher<'a> {
@@ -23,8 +57,8 @@ pub struct Launcher<'a> {
     threads: Vec<Arc<Worker>>,
     self_thread: Arc<Worker>,
     nb_threads: i32,
-    // Serializes concurrent `&self` perform calls so borrowed JobRefs never overlap (#106).
-    perform_lock: Mutex<()>,
+    // Set while one call uses the workers, so borrowed JobRefs never overlap (#106).
+    dispatching: AtomicBool,
     pool: PhantomData<&'a ThreadPool>,
 }
 
@@ -65,7 +99,7 @@ impl<'a> Launcher<'a> {
             threads,
             self_thread,
             nb_threads,
-            perform_lock: Mutex::new(()),
+            dispatching: AtomicBool::new(false),
             pool: PhantomData,
         }
     }
@@ -90,6 +124,8 @@ impl<'a> Launcher<'a> {
     ///
     /// A panicking functor stops its thread's share; one failure is returned as
     /// `Standard_ProgramError("<type>: <message>")`, several as "Multiple exceptions:\n…".
+    /// While another call uses this launcher, a nested or concurrent call runs the share of
+    /// every participant in turn on its own thread, so it always completes (#684).
     /// After `release` nothing runs (kept on purpose).
     pub fn perform(
         &self,
@@ -138,23 +174,38 @@ impl<'a> Launcher<'a> {
     pub fn perform_workers(&self, body: impl Fn(i32) + Sync) -> Result<(), Failure> {
         self.perform_job(&body)
     }
-    /// `perform` = `run` then `wait`; the job must outlive both, which this frame ensures.
+    /// `perform` = publish then drain; the job must outlive both, which the guard ensures.
     fn perform_job(&self, body: &JobBody<'_>) -> Result<(), Failure> {
-        let _guard = self
-            .perform_lock
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let job: JobRef = JobRef::erase(body);
-        self.threads
-            .iter()
-            .for_each(|thread| thread.wake_up(Some(job)));
-        self.wait()
-    }
-    /// Waits for every woken thread, then raises the collected failures.
-    fn wait(&self) -> Result<(), Failure> {
-        self.threads.iter().for_each(|thread| thread.wait_idle());
+        let Some(mut dispatch) = self.claim_dispatch() else {
+            return self.perform_on_caller(body);
+        };
+        dispatch.publish(JobRef::erase(body));
+        dispatch.drain();
+        // Read before the guard lets another call overwrite the recorded failures.
         let failures: Vec<Failure> = self.threads.iter().filter_map(|t| t.failure()).collect();
-        match failures.as_slice() {
+        Self::report_failures(&failures)
+    }
+    /// The workers, or None while another call uses them.
+    fn claim_dispatch(&self) -> Option<DispatchGuard<'_>> {
+        self.dispatching
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()?;
+        Some(DispatchGuard {
+            threads: &self.threads,
+            dispatching: &self.dispatching,
+            published: 0,
+            joined: 0,
+        })
+    }
+    /// Waiting for busy workers would deadlock a nested call, whose caller is one of them.
+    fn perform_on_caller(&self, body: &JobBody<'_>) -> Result<(), Failure> {
+        let failures: Vec<Failure> = (0..self.nb_threads)
+            .filter_map(|thread_index| perform_body(body, thread_index))
+            .collect();
+        Self::report_failures(&failures)
+    }
+    fn report_failures(failures: &[Failure]) -> Result<(), Failure> {
+        match failures {
             [] => Ok(()),
             [single] => Err(single.clone()),
             several => {
@@ -195,7 +246,7 @@ mod concurrent_perform_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
-    fn shared_launcher_serializes_concurrent_borrowed_jobs() {
+    fn shared_launcher_completes_concurrent_borrowed_jobs() {
         let pool = ThreadPool::new(4);
         let launcher = Launcher::new(&pool, 4);
         let first_hits = AtomicUsize::new(0);
