@@ -27,6 +27,7 @@ rustc-ice-*.txt
 Experiments/
 tests/wasm_e2e/pkg/
 tests/wasm_e2e/Cargo.lock
+tests/wasm_exchange/Cargo.lock
 
 __pycache__/
 *.pyc

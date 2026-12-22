@@ -24,7 +24,7 @@ pub const NATIVE_ONLY_CRATES: &[&str] = &[
     "martensite-build",
 ];
 
-/// Relative path to the isolated nightly toolchain pin used by `wasm-check`.
+/// Relative path to the isolated nightly toolchain pin used by `wasm-check` and `wasm-test`.
 pub const WASM_TOOLCHAIN_PATH: &str = "scripts/build/wasm-toolchain.toml";
 
 /// Read the pinned nightly channel from `scripts/build/wasm-toolchain.toml`.
@@ -78,6 +78,46 @@ pub fn run_wasm_check(context: &BuildContext<'_>, clippy: bool) -> BuildResult<(
         .step("Check wasm32 +atomics workspace", || {
             context.runner.run(&spec)
         })
+}
+
+/// Folder of the tests that run in wasm32, a project of its own next to the workspace.
+const WASM_TESTS_PATH: &str = "tests/wasm_exchange";
+
+/// Run the exchange tests in wasm32 under Node; a compile check cannot find a function that only
+/// fails there at run time (#686). Needs `wasm-bindgen-test-runner` of the locked version.
+pub fn run_wasm_tests(context: &BuildContext<'_>) -> BuildResult<()> {
+    let root = context.root();
+    let channel = pinned_wasm_channel(root)?;
+    seed_wasm_tests_lock(root)?;
+    let target_dir = root.join("target").join("wasm-exchange");
+    let spec = CommandSpec::new("cargo", &root.join(WASM_TESTS_PATH))
+        .args([
+            format!("+{channel}"),
+            "test".to_owned(),
+            "--target".to_owned(),
+            WASM_TARGET.to_owned(),
+            "-Z".to_owned(),
+            "build-std=panic_abort,std".to_owned(),
+            "--target-dir".to_owned(),
+            target_dir.to_string_lossy().into_owned(),
+        ])
+        .environment("RUSTFLAGS", Some(WASM_RUSTFLAGS))
+        .environment("CARGO_ENCODED_RUSTFLAGS", None)
+        .environment(
+            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER",
+            Some("wasm-bindgen-test-runner"),
+        );
+    context
+        .reporter
+        .step("Exchange tests in wasm32", || context.runner.run(&spec))
+}
+
+/// The tests resolve the dependency versions that the workspace locks and ships.
+fn seed_wasm_tests_lock(root: &Path) -> BuildResult<()> {
+    let target = root.join(WASM_TESTS_PATH).join("Cargo.lock");
+    fs::copy(root.join("Cargo.lock"), &target)
+        .map(|_| ())
+        .map_err(|err| io_error(&target, err))
 }
 
 /// Reject new direct `std::time::Instant::now` or `std::time::SystemTime::now` calls in changed
@@ -179,6 +219,31 @@ mod tests {
             c.starts_with(
                 "cargo +nightly-2026-09-25 check --locked --target wasm32-unknown-unknown",
             ) && c.contains("--exclude martensite-vulkan")
+        }));
+    }
+
+    #[test]
+    fn wasm_tests_use_the_workspace_lock_the_pinned_toolchain_and_the_wasm_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let toolchain = dir.path().join(WASM_TOOLCHAIN_PATH);
+        fs::create_dir_all(toolchain.parent().unwrap()).unwrap();
+        fs::write(
+            &toolchain,
+            "[toolchain]\nchannel = \"nightly-2026-09-25\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join(WASM_TESTS_PATH)).unwrap();
+        fs::write(dir.path().join("Cargo.lock"), "locked").unwrap();
+        let runner = RecordingRunner::default().with_stdout(
+            "git rev-parse --show-toplevel",
+            dir.path().to_str().unwrap(),
+        );
+        run_wasm_tests(&context_at(&runner, dir.path())).unwrap();
+        let seeded = dir.path().join(WASM_TESTS_PATH).join("Cargo.lock");
+        assert_eq!(fs::read_to_string(seeded).unwrap(), "locked");
+        let commands = runner.commands();
+        assert!(commands.iter().any(|command| {
+            command.starts_with("cargo +nightly-2026-09-25 test --target wasm32-unknown-unknown")
         }));
     }
 

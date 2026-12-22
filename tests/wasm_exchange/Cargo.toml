@@ -1,0 +1,24 @@
+[workspace]
+
+[package]
+name = "martensite-wasm-exchange"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The tests run in wasm32 only, where the native-only test tools of the toolkits do not compile.
+[dev-dependencies]
+martensite-tkbrep = { path = "../../crates/martensite-tkbrep" }
+martensite-tkdestep = { path = "../../crates/martensite-tkdestep" }
+martensite-tkernel = { path = "../../crates/martensite-tkernel" }
+martensite-tkg3d = { path = "../../crates/martensite-tkg3d" }
+martensite-tkprim = { path = "../../crates/martensite-tkprim" }
+martensite-tktopalgo = { path = "../../crates/martensite-tktopalgo" }
+martensite-tkxsbase = { path = "../../crates/martensite-tkxsbase" }
+js-sys = "=0.3.107"
+wasm-bindgen-test = "=0.3.80"
+
+# The kernel is slow and its frames are large without optimization.
+[profile.dev]
+opt-level = 1
+debug = 0
