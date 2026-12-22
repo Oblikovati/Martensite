@@ -274,3 +274,4 @@ crates/martensite-tkdeobj/tests/data/** -text -whitespace
 crates/martensite-tkdeobj/src/de_obj/configuration.template -text -whitespace
 crates/martensite-tkdeply/tests/fixtures/** -text -whitespace
 crates/martensite-tkdeply/src/de_ply/configuration.template -text -whitespace
+crates/martensite-tkde3mf/src/de_3mf/configuration.template -text -whitespace

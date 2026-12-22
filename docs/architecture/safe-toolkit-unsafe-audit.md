@@ -4,7 +4,7 @@ This document records the Wave 3 audit of `unsafe` usage across the Martensite w
 
 ## Workspace Unsafe Inventory
 
-Only seven crates in `crates/` contain `unsafe` blocks. All other modelling, geometry, topology, boolean (`tkbo`), healing, fillet, offset, feature, HLR, meshing (`tkmesh`), and data-exchange toolkits (`tkdestep`, `tkdeiges`, `tkdeobj`, `tkdestl`, `tkdegltf`, `tkdeply`, `tkxcaf`) contain zero `unsafe` blocks and compile under `#![forbid(unsafe_code)]` or zero-unsafe enforcement.
+Only seven crates in `crates/` contain `unsafe` blocks. All other modelling, geometry, topology, boolean (`tkbo`), healing, fillet, offset, feature, HLR, meshing (`tkmesh`), and data-exchange toolkits (`tkdestep`, `tkdeiges`, `tkdeobj`, `tkdestl`, `tkdegltf`, `tkdeply`, `tkde3mf`, `tkxcaf`) contain zero `unsafe` blocks and compile under `#![forbid(unsafe_code)]` or zero-unsafe enforcement.
 
 | Crate | `unsafe` Matches | Primary Reason |
 | --- | ---: | --- |
