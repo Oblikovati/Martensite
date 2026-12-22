@@ -7,7 +7,10 @@ use martensite_tkbrep::toptools::ShapeMapHasher;
 use martensite_tkernel::impl_transient_interface;
 use martensite_tkernel::message::{Message, ProgressRange};
 use martensite_tkernel::ncollection::{DataMap, IndexedDataMap, IndexedMap};
-use martensite_tkernel::osd::{CadPath, MonotonicInstant};
+use martensite_tkernel::osd::{
+    CadPath, FileSystem, FileSystemHandle, MonotonicInstant, default_file_system, has_file,
+    open_file_reader,
+};
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient, Transient};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkg3d::top_abs::ShapeEnum;
@@ -18,8 +21,7 @@ use martensite_tkmath::poly::mesh_purpose;
 use martensite_tkxcaf::xcaf_doc::{
     XCAFDocColorTool, XCAFDocDocumentTool, XCAFDocShapeTool, XCAFDocVisMaterialTool,
 };
-use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{Cursor, Read, Seek};
 
 /// No extended status; `RWMESH_CAF_READER_STATUS_EX_NONE`.
 pub const RWMESH_CAF_READER_STATUS_EX_NONE: i32 = 0;
@@ -94,10 +96,10 @@ fn path_text(file: &AsciiString) -> String {
 }
 
 /// A failed open reads as an empty stream, which the format reader reports as a missing file.
-fn open_stream(file: &AsciiString) -> Box<dyn RwMeshInputStream> {
-    match File::open(path_text(file)) {
-        Ok(opened) => Box::new(BufReader::new(opened)),
-        Err(_) => Box::new(Cursor::new(Vec::new())),
+fn open_stream(files: &dyn FileSystem, file: &AsciiString) -> Box<dyn RwMeshInputStream> {
+    match open_file_reader(files, file) {
+        Some(opened) => Box::new(opened),
+        None => Box::new(Cursor::new(Vec::new())),
     }
 }
 
@@ -136,6 +138,20 @@ pub trait RwMeshCafReader: Transient {
         to_probe: bool,
     ) -> Result<bool, Failure>;
 
+    /// The file system of the named file and its companions; `reader.file_system()`.
+    fn file_system(&self) -> FileSystemHandle {
+        default_file_system()
+    }
+    /// The files of [`Self::external_files`] that the file system does not have, for a caller to
+    /// supply before it reads again; `reader.missing_external_files()`.
+    fn missing_external_files(&self) -> Vec<AsciiString> {
+        let files = self.file_system();
+        self.external_files()
+            .iter()
+            .filter(|file| !has_file(&*files, file))
+            .cloned()
+            .collect()
+    }
     /// Reads the mesh from a named file; `reader.perform_mesh_file(&file, &progress, false)?`.
     fn perform_mesh_file(
         &mut self,
@@ -143,7 +159,8 @@ pub trait RwMeshCafReader: Transient {
         progress: &ProgressRange<'_>,
         to_probe: bool,
     ) -> Result<bool, Failure> {
-        self.perform_mesh(&mut open_stream(file), file, progress, to_probe)
+        let mut stream = open_stream(&*self.file_system(), file);
+        self.perform_mesh(&mut stream, file, progress, to_probe)
     }
     /// The target document; `reader.document()`.
     fn document(&self) -> &Handle<TDocStdDocument> {
@@ -329,7 +346,8 @@ pub trait RwMeshCafReader: Transient {
         progress: &ProgressRange<'_>,
         to_probe: bool,
     ) -> Result<bool, Failure> {
-        self.perform_stream_with(&mut open_stream(file), file, progress, to_probe)
+        let mut stream = open_stream(&*self.file_system(), file);
+        self.perform_stream_with(&mut stream, file, progress, to_probe)
     }
     /// Reads and fills the document; a partial read of under 100 elements fails;
     /// `reader.perform_stream_with(&mut stream, &file, &progress, false)?`.

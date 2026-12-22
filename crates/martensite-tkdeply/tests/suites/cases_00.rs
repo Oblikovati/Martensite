@@ -3,6 +3,8 @@
 pub mod caf_writer;
 #[path = "../configuration.rs"]
 pub mod configuration;
+#[path = "../memory_exchange.rs"]
+pub mod memory_exchange;
 #[path = "../provider.rs"]
 pub mod provider;
 #[path = "../provider_conversion.rs"]

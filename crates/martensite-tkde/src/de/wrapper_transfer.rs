@@ -319,7 +319,7 @@ impl DeWrapper {
         &self,
         streams: &mut DeProviderReadStreamList<'_>,
     ) -> Result<Option<Handle<dyn DeProvider>>, Failure> {
-        if !DeValidationUtils::validate_read_stream_list(
+        if !DeValidationUtils::validate_main_read_stream(
             streams,
             &AsciiString::new(READ_CONTEXT),
             true,
@@ -343,7 +343,7 @@ impl DeWrapper {
         &self,
         streams: &DeProviderWriteStreamList<'_>,
     ) -> Result<Option<Handle<dyn DeProvider>>, Failure> {
-        if !DeValidationUtils::validate_write_stream_list(
+        if !DeValidationUtils::validate_main_write_stream(
             streams,
             &AsciiString::new(WRITE_CONTEXT),
             true,

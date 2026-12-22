@@ -1,10 +1,12 @@
 //! `RwObjObjWriterContext`: the low-level writing of an OBJ file.
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::{IndexedDataMap, Vec2, Vec3, Vec4};
+use martensite_tkernel::osd::{
+    FileSystem, FileSystemStream, create_file_writer, default_file_system,
+};
 use martensite_tkernel::storage::write_general;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkrwmesh::rw_mesh::split_text_lines;
-use std::fs::File;
 use std::io::{self, BufWriter, Write};
 
 /// The first line of a written file.
@@ -25,7 +27,7 @@ pub(super) const EXPORT_HEADER: &str = "# Exported by Martensite";
 pub struct RwObjObjWriterContext {
     /// The number of faces so far.
     pub nb_faces: i32,
-    file: Option<BufWriter<File>>,
+    file: Option<BufWriter<FileSystemStream>>,
     name: AsciiString,
     active_material: AsciiString,
     elem_pos_first: i32,
@@ -67,9 +69,14 @@ pub(super) fn c_fixed(value: f64) -> String {
 impl RwObjObjWriterContext {
     /// Creates the file, reporting a failure; `RwObjObjWriterContext::new(&file)`.
     pub fn new(name: &AsciiString) -> Self {
-        let path = String::from_utf8_lossy(name.as_bytes()).into_owned();
-        let file = File::create(&path).map(BufWriter::new).ok();
+        Self::with_file_system(name, &*default_file_system())
+    }
+    /// Creates the file in a file system, reporting a failure;
+    /// `RwObjObjWriterContext::with_file_system(&file, &files)`.
+    pub fn with_file_system(name: &AsciiString, files: &dyn FileSystem) -> Self {
+        let file = create_file_writer(files, name);
         if file.is_none() {
+            let path = String::from_utf8_lossy(name.as_bytes());
             Message::send_fail_text(&AsciiString::new(&format!(
                 "File cannot be created\n{path}"
             )));

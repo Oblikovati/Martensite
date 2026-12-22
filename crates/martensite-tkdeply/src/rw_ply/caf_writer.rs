@@ -3,6 +3,7 @@ use super::RwPlyPlyWriterContext;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::message::{LazyProgressScope, Message, ProgressRange};
 use martensite_tkernel::ncollection::{IndexedDataMap, Map, Vec2, Vec3, Vec4};
+use martensite_tkernel::osd::{FileSystemHandle, default_file_system};
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tklcaf::tdf::TdfLabel;
@@ -88,6 +89,7 @@ impl Export<'_> {
 /// ```
 pub struct RwPlyCafWriter {
     file: AsciiString,
+    files: FileSystemHandle,
     cs_trsf: RwMeshCoordinateSystemConverter,
     default_style: XCAFPrsStyle,
     is_double_prec: bool,
@@ -104,6 +106,7 @@ impl RwPlyCafWriter {
     pub fn new(file: &AsciiString) -> Self {
         Self {
             file: file.clone(),
+            files: default_file_system(),
             cs_trsf: RwMeshCoordinateSystemConverter::new(),
             default_style: XCAFPrsStyle::default(),
             is_double_prec: false,
@@ -113,6 +116,11 @@ impl RwPlyCafWriter {
             has_part_id: true,
             has_face_id: false,
         }
+    }
+    /// Sets the file system of the files written, in place of the default one;
+    /// `writer.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.files = files.clone();
     }
     /// The conversion to the file's system; `writer.coordinate_system_converter()`.
     pub fn coordinate_system_converter(&self) -> &RwMeshCoordinateSystemConverter {
@@ -278,7 +286,7 @@ impl RwPlyCafWriter {
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
         let mut context = self.new_context();
-        if !context.open(&self.file, None)
+        if !context.open_file(&*self.files, &self.file)
             || !context.write_header(summary.nb_nodes, summary.nb_elems, file_info)
         {
             return Ok(false);

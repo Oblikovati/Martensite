@@ -3,7 +3,7 @@ use super::{RwObjObjMaterialMap, RwObjObjWriterContext};
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::message::{LazyProgressScope, Message, ProgressRange};
 use martensite_tkernel::ncollection::{IndexedDataMap, Map, Vec2, Vec3};
-use martensite_tkernel::osd::CadPath;
+use martensite_tkernel::osd::{CadPath, FileSystemHandle, default_file_system};
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tklcaf::tdf::TdfLabel;
@@ -54,6 +54,7 @@ struct FaceSummary {
 /// ```
 pub struct RwObjCafWriter {
     file: AsciiString,
+    files: FileSystemHandle,
     cs_trsf: RwMeshCoordinateSystemConverter,
     default_style: XCAFPrsStyle,
 }
@@ -65,9 +66,15 @@ impl RwObjCafWriter {
     pub fn new(file: &AsciiString) -> Self {
         Self {
             file: file.clone(),
+            files: default_file_system(),
             cs_trsf: RwMeshCoordinateSystemConverter::new(),
             default_style: XCAFPrsStyle::default(),
         }
+    }
+    /// Sets the file system of the files written, in place of the default one;
+    /// `writer.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.files = files.clone();
     }
     /// The conversion to the file's system; `writer.coordinate_system_converter()`.
     pub fn coordinate_system_converter(&self) -> &RwMeshCoordinateSystemConverter {
@@ -212,8 +219,8 @@ impl RwObjCafWriter {
         } else {
             AsciiString::default()
         };
-        let mut writer = RwObjObjWriterContext::new(&self.file);
-        let mut materials = RwObjObjMaterialMap::new(&material_full);
+        let mut writer = RwObjObjWriterContext::with_file_system(&self.file, &*self.files);
+        let mut materials = RwObjObjMaterialMap::with_file_system(&material_full, &self.files);
         materials.set_default_style(&self.default_style);
         if !writer.is_opened()
             || !writer.write_header(summary.nb_nodes, summary.nb_elems, &library, file_info)

@@ -6,9 +6,16 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added `InMemoryFileSystem` to `martensite-tkernel`, a file system that keeps its files in memory. The OBJ, PLY and STEP readers and writers take it, or any other `FileSystem`, through `set_file_system`, so they also work where no disk exists, such as in a browser. OBJ gets its `.mtl` file and textures from it, and STEP gets its external files from it (#687, #688).
+- Added stream support to the OBJ and PLY providers of `DeWrapper`. The first stream of a list is the model. The other streams are its companion files, with paths relative to the folder of the model. An export that makes a file with no stream in the list returns false and names the file (#687).
+- Added `missing_external_files` to the OBJ reader and `unread_extern_files` to the STEP document reader. They name the files that the caller must still supply (#687, #688).
+
 ### Fixed
 
-- Fixed STEP import and export on `wasm32-unknown-unknown`, where every read and write failed because `Process::system_date` had no clock. It now gives the local time of the browser. `cargo xtask wasm-test` runs a STEP round trip from memory in wasm32, and CI requires it (#686).
+- Fixed STEP document import, which gave no message when an external file could not be read. It still imports the other parts, and now sends one fail message per file. `DeWrapper` ignored every stream after the first for STEP; it now reads them as the external files of the document (#688).
+- Fixed STEP import and export on `wasm32-unknown-unknown`, where every read and write failed because `Process::system_date` had no clock. It now gives the local time of the browser. `cargo xtask wasm-test` runs the exchange of every format from memory in wasm32, and CI requires it (#686, #689).
 - Fixed two defects of `Launcher` in `martensite-tkernel`. A job that called `perform`, `perform_iter` or `perform_workers` again on its own launcher deadlocked; a nested or concurrent call now runs every participant's share on its own thread. A job that panicked with a payload whose destructor also panicked could unwind past running workers and crash the process; the call now waits for them and returns `Standard_ProgramError` (#684).
 
 ## [0.18.5] - 2026-12-22

@@ -1,10 +1,11 @@
 //! The shape transfers of `DeObjProvider`.
-use super::{DeObjConfigurationNode, DeObjProvider};
+use super::{DeObjConfigurationNode, DeObjProvider, provider_documents};
 use crate::rw_obj::{RwObjReader as _, RwObjTriangulationReader};
 use martensite_tkbrep::topods::Shape;
-use martensite_tkde::de::{DeProvider, DeValidationUtils};
+use martensite_tkde::de::{DeProvider as _, DeValidationUtils};
 use martensite_tkernel::{
     message::{Message, ProgressRange},
+    osd::FileSystemHandle,
     standard::{Failure, Handle, RuntimeTyped},
     tcollection::{AsciiString, ExtendedString},
 };
@@ -57,10 +58,11 @@ fn memory_limit_bytes(limit_mib: i32) -> usize {
     }
 }
 
-/// Reads a file into a shape: one face, or the shapes of the file with `read.create.shapes`.
+/// Reads a file, of the default file system without `files`, into a shape: one face, or the shapes of the file with `read.create.shapes`.
 pub(super) fn read_file(
     provider: &DeObjProvider,
     path: &AsciiString,
+    files: Option<&FileSystemHandle>,
     shape: &mut Shape,
     progress: &ProgressRange<'_>,
 ) -> Result<bool, Failure> {
@@ -74,6 +76,9 @@ pub(super) fn read_file(
     };
     let parameters = node.internal_parameters.snapshot();
     let mut reader = RwObjTriangulationReader::new();
+    if let Some(files) = files {
+        reader.set_file_system(files);
+    }
     reader.set_transformation(&reading_converter(node));
     reader.set_single_precision(parameters.read_single_precision);
     reader.set_create_shapes(parameters.read_create_shapes);
@@ -92,6 +97,7 @@ pub(super) fn read_file(
 pub(super) fn write_file(
     provider: &DeObjProvider,
     path: &AsciiString,
+    files: Option<&FileSystemHandle>,
     shape: &Shape,
     progress: &ProgressRange<'_>,
 ) -> Result<bool, Failure> {
@@ -107,5 +113,5 @@ pub(super) fn write_file(
     if let Some(tool) = tool.get() {
         tool.add_shape(shape, true, true)?;
     }
-    provider.write_document(path, &document, progress)
+    provider_documents::write_file(provider, path, files, &document, progress)
 }

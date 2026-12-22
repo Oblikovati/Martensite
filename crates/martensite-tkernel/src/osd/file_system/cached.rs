@@ -95,6 +95,14 @@ impl FileSystem for CachedFileSystem {
     ) -> Result<Option<SharedOStream>, Failure> {
         self.linked_file_system().open_ostream(url, mode)
     }
+    /// Delegates to the linked file system.
+    fn has_folder(&self, url: &AsciiString) -> bool {
+        self.linked_file_system().has_folder(url)
+    }
+    /// Delegates to the linked file system.
+    fn create_folder(&self, url: &AsciiString) -> bool {
+        self.linked_file_system().create_folder(url)
+    }
     /// Output buffers pass through; input buffers are cached per URL.
     fn open_stream_buffer(
         &self,

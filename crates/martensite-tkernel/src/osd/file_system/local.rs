@@ -52,6 +52,12 @@ impl FileSystem for LocalFileSystem {
         any.downcast_ref::<OStreamBuffer>()
             .is_some_and(|buffer| file_buffer_open(buffer))
     }
+    fn has_folder(&self, url: &AsciiString) -> bool {
+        extended_path(&ExtendedString::from_ascii(url)).exists()
+    }
+    fn create_folder(&self, url: &AsciiString) -> bool {
+        std::fs::create_dir(extended_path(&ExtendedString::from_ascii(url))).is_ok()
+    }
     /// Opens a `FileBuffer`; with `size` and `in`, reports the file size and refuses an
     /// unreachable offset (the size is then 0). A negative offset raises
     /// `Standard_ProgramError`.

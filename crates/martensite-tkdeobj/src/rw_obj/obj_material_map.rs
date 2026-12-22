@@ -3,6 +3,9 @@ use super::writer_context::{EXPORT_HEADER, c_fixed};
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::DataMap;
+use martensite_tkernel::osd::{
+    FileSystemHandle, FileSystemStream, create_file_writer, default_file_system,
+};
 use martensite_tkernel::quantity::{Color, ColorSpace};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::AsciiString;
@@ -10,14 +13,14 @@ use martensite_tkrwmesh::rw_mesh::{RwMeshMaterialMap, RwMeshMaterialMapBase, add
 use martensite_tkservice::image::{ImageTextureHashPolicy, ImageTextureSource};
 use martensite_tkxcaf::xcaf_doc::{XCAFDocVisMaterial, XCAFDocVisMaterialCommon};
 use martensite_tkxcaf::xcaf_prs::XCAFPrsStyle;
-use std::fs::File;
 use std::io::{BufWriter, Write};
 
 /// Writes materials to an MTL file, created when the first one arrives;
 /// `RwObjObjMaterialMap::new(&AsciiString::new("model.mtl"))`.
 pub struct RwObjObjMaterialMap {
     base: RwMeshMaterialMapBase,
-    file: Option<BufWriter<File>>,
+    files: FileSystemHandle,
+    file: Option<BufWriter<FileSystemStream>>,
     image_map: DataMap<Handle<dyn ImageTextureSource>, AsciiString, ImageTextureHashPolicy>,
 }
 
@@ -102,8 +105,14 @@ fn statements_of(values: &MaterialValues) -> String {
 impl RwObjObjMaterialMap {
     /// A map writing the named file; `RwObjObjMaterialMap::new(&file)`.
     pub fn new(file: &AsciiString) -> Self {
+        Self::with_file_system(file, &default_file_system())
+    }
+    /// A map writing the named file and its textures to a file system;
+    /// `RwObjObjMaterialMap::with_file_system(&file, &files)`.
+    pub fn with_file_system(file: &AsciiString, files: &FileSystemHandle) -> Self {
         Self {
             base: RwMeshMaterialMapBase::new(file),
+            files: files.clone(),
             file: None,
             image_map: DataMap::default(),
         }
@@ -120,8 +129,7 @@ impl RwObjObjMaterialMap {
         if self.file.is_some() || self.base.is_failed {
             return;
         }
-        let path = String::from_utf8_lossy(self.base.file_name.as_bytes()).into_owned();
-        self.file = File::create(path).map(BufWriter::new).ok();
+        self.file = create_file_writer(&*self.files, &self.base.file_name);
         self.base.is_failed = self.file.is_none();
         self.write_bytes(format!("{EXPORT_HEADER}\n").as_bytes());
     }
@@ -150,6 +158,9 @@ impl RwMeshMaterialMap for RwObjObjMaterialMap {
     }
     fn material_base_mut(&mut self) -> &mut RwMeshMaterialMapBase {
         &mut self.base
+    }
+    fn file_system(&self) -> FileSystemHandle {
+        self.files.clone()
     }
     fn add_material(&mut self, style: &XCAFPrsStyle) -> Result<AsciiString, Failure> {
         self.open_file();

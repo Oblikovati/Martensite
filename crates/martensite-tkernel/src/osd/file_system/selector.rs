@@ -128,6 +128,18 @@ impl FileSystem for FileSystemSelector {
         }
         Ok(None)
     }
+    /// The answer of the first supporting protocol, which is also the first to create a file.
+    fn has_folder(&self, url: &AsciiString) -> bool {
+        supporting(self.protocols(), url)
+            .next()
+            .is_some_and(|file_system| file_system.has_folder(url))
+    }
+    /// Created by the first supporting protocol, which is also the first to create a file.
+    fn create_folder(&self, url: &AsciiString) -> bool {
+        supporting(self.protocols(), url)
+            .next()
+            .is_some_and(|file_system| file_system.create_folder(url))
+    }
     /// The first buffer a supporting protocol opens; `size` is passed to each attempt.
     fn open_stream_buffer(
         &self,

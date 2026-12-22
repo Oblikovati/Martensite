@@ -3,6 +3,7 @@ use super::{RwObjMaterial, RwObjReader, RwObjReaderBase, RwObjSubMesh, RwObjSubM
 use martensite_tkbrep::brep::BRepBuilder;
 use martensite_tkbrep::topods::{self, Compound, Face, Shape, ShapeIterator};
 use martensite_tkernel::ncollection::{Vec2, Vec3};
+use martensite_tkernel::osd::{FileSystemHandle, default_file_system};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkg3d::top_abs::ShapeEnum;
@@ -26,6 +27,7 @@ pub trait RwObjShapeReceiver {
 /// or into one triangulation; `RwObjTriangulationReader::new()`.
 pub struct RwObjTriangulationReader<'r> {
     base: RwObjReaderBase,
+    files: FileSystemHandle,
     nodes: Vec<Point3>,
     normals: Vec<Vec3<f32>>,
     nodes_uv: Vec<Vec2<f32>>,
@@ -80,6 +82,7 @@ impl<'r> RwObjTriangulationReader<'r> {
     pub fn new() -> Self {
         Self {
             base: RwObjReaderBase::default(),
+            files: default_file_system(),
             nodes: Vec::new(),
             normals: Vec::new(),
             nodes_uv: Vec::new(),
@@ -92,6 +95,11 @@ impl<'r> RwObjTriangulationReader<'r> {
             last_face_material: AsciiString::default(),
             to_create_shapes: true,
         }
+    }
+    /// Sets the file system of the file and its material files, in place of the default one;
+    /// `reader.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.files = files.clone();
     }
     /// Sets whether shapes are created rather than one triangulation;
     /// `reader.set_create_shapes(false)`.
@@ -239,6 +247,9 @@ impl RwObjReader for RwObjTriangulationReader<'_> {
     }
     fn obj_base_mut(&mut self) -> &mut RwObjReaderBase {
         &mut self.base
+    }
+    fn file_system(&self) -> FileSystemHandle {
+        self.files.clone()
     }
     fn add_mesh(
         &mut self,

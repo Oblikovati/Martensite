@@ -89,12 +89,13 @@ pub(super) fn read_material_lib<R: RwObjReader + ?Sized>(reader: &mut R, text: &
         send_warning(&format!("Warning: invalid OBJ syntax at line {lines}"));
         return;
     }
+    let files = reader.file_system();
     let base = reader.obj_base_mut();
     let folder = base.folder.clone();
-    if RwObjMtlReader::new(&mut base.materials).read(&folder, &path) {
-        let full = AsciiString::from_raw(&[folder.as_bytes(), path.as_bytes()].concat());
-        base.external_files.add(full);
-    }
+    RwObjMtlReader::with_file_system(&mut base.materials, &files).read(&folder, &path);
+    // Also a file that is missing: the caller can then supply it (#687).
+    let full = AsciiString::from_raw(&[folder.as_bytes(), path.as_bytes()].concat());
+    base.external_files.add(full);
 }
 
 /// False once the memory limit is reached, which stops the import.

@@ -1,7 +1,10 @@
-//! `DeObjProvider`: the file transfers of the provider interface.
+//! `DeObjProvider`: the file and stream transfers of the provider interface.
 use super::{provider_documents, provider_shapes};
 use martensite_tkbrep::topods::Shape;
-use martensite_tkde::de::{DeConfigurationNode, DeProvider, DeProviderBase, DeWorkSession};
+use martensite_tkde::de::{
+    DeConfigurationNode, DeProvider, DeProviderBase, DeProviderReadStreamList,
+    DeProviderWriteStreamList, DeWorkSession, read_streams_as_files, write_files_to_streams,
+};
 use martensite_tkernel::{
     impl_transient,
     message::ProgressRange,
@@ -11,6 +14,8 @@ use martensite_tkernel::{
 use martensite_tklcaf::tdoc_std::TDocStdDocument;
 
 /// Transfers OBJ files with the settings of its node; a work session is accepted and ignored.
+/// The streams after the main one are the companion files, by path: the material file and the
+/// textures.
 ///
 /// ```
 /// use martensite_tkde::de::{DeConfigurationNode, DeProvider, new_configuration_node};
@@ -71,7 +76,7 @@ impl DeProvider for DeObjProvider {
         document: &Handle<TDocStdDocument>,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        provider_documents::read_file(self, path, document, progress)
+        provider_documents::read_file(self, path, None, document, progress)
     }
     fn write_document(
         &self,
@@ -79,7 +84,7 @@ impl DeProvider for DeObjProvider {
         document: &Handle<TDocStdDocument>,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        provider_documents::write_file(self, path, document, progress)
+        provider_documents::write_file(self, path, None, document, progress)
     }
     fn read_shape_with_session(
         &self,
@@ -105,7 +110,7 @@ impl DeProvider for DeObjProvider {
         shape: &mut Shape,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        provider_shapes::read_file(self, path, shape, progress)
+        provider_shapes::read_file(self, path, None, shape, progress)
     }
     fn write_shape(
         &self,
@@ -113,6 +118,82 @@ impl DeProvider for DeObjProvider {
         shape: &Shape,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        provider_shapes::write_file(self, path, shape, progress)
+        provider_shapes::write_file(self, path, None, shape, progress)
+    }
+    fn read_document_streams_with_session(
+        &self,
+        streams: &mut DeProviderReadStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.read_document_streams(streams, document, progress)
+    }
+    fn read_document_streams(
+        &self,
+        streams: &mut DeProviderReadStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        read_streams_as_files(streams, |path, files| {
+            provider_documents::read_file(self, path, Some(&files), document, progress)
+        })
+    }
+    fn read_shape_streams_with_session(
+        &self,
+        streams: &mut DeProviderReadStreamList<'_>,
+        shape: &mut Shape,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.read_shape_streams(streams, shape, progress)
+    }
+    fn read_shape_streams(
+        &self,
+        streams: &mut DeProviderReadStreamList<'_>,
+        shape: &mut Shape,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        read_streams_as_files(streams, |path, files| {
+            provider_shapes::read_file(self, path, Some(&files), shape, progress)
+        })
+    }
+    fn write_document_streams_with_session(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.write_document_streams(streams, document, progress)
+    }
+    fn write_document_streams(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        write_files_to_streams(streams, |path, files| {
+            provider_documents::write_file(self, path, Some(&files), document, progress)
+        })
+    }
+    fn write_shape_streams_with_session(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        shape: &Shape,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.write_shape_streams(streams, shape, progress)
+    }
+    fn write_shape_streams(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        shape: &Shape,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        write_files_to_streams(streams, |path, files| {
+            provider_shapes::write_file(self, path, Some(&files), shape, progress)
+        })
     }
 }
