@@ -1288,6 +1288,7 @@ martensite-tkernel	FileNode	shareable	immutable value or Send + Sync handle/buil
 martensite-tkernel	FileOpenMode	thread-confined	uses Rc/RefCell interior state pending Wave 1-3 removal (#62/#65)
 martensite-tkernel	FileStream	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	FileSystemSelector	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkernel	FileSystemStream	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	FlatDataCursorMut	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	FlatDataItems	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	FlatDataMap	shareable	immutable value or Send + Sync handle/builder contract
@@ -1322,6 +1323,7 @@ martensite-tkernel	HashBucketChain	shareable	immutable value or Send + Sync hand
 martensite-tkernel	HashBucketTable	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	HeaderData	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	Host	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkernel	InMemoryFileSystem	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	IncAllocatorBlock	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	IncAllocatorExtension	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkernel	IncAllocatorObservation	shareable	immutable value or Send + Sync handle/builder contract

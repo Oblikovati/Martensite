@@ -16,6 +16,7 @@ use crate::step_repr::{
     StepReprPropertyDefinitionRepresentation,
 };
 use crate::step_shape::StepShapeShapeRepresentation;
+use martensite_tkernel::osd::FileSystemHandle;
 use martensite_tkernel::standard::Transient;
 use martensite_tkernel::standard::{Failure, Handle, RuntimeTyped, exceptions};
 use martensite_tkernel::tcollection::HAsciiString;
@@ -138,6 +139,8 @@ pub struct StepConstructExternRefs {
     pub(super) my_shared_pdc: Handle<dyn crate::StepEntityBase<StepBasicProductDefinitionContext>>,
     pub(super) my_shared_pc: Handle<dyn crate::StepEntityBase<StepBasicProductContext>>,
     pub(super) my_apd: Handle<StepBasicApplicationProtocolDefinition>,
+    /// Where the external files are; None for the files of the host.
+    pub(super) file_system: Option<FileSystemHandle>,
 }
 
 impl Deref for StepConstructExternRefs {
@@ -218,6 +221,10 @@ impl StepConstructExternRefs {
             tool: StepConstructTool::with_ws(ws)?,
             ..Self::default()
         })
+    }
+    /// Sets where the external files are, None for the files of the host (#688).
+    pub(crate) fn set_file_system(&mut self, files: Option<FileSystemHandle>) {
+        self.file_system = files;
     }
     /// `init`: true on success.
     pub fn init(&mut self, ws: &Handle<XSControlWorkSession>) -> Result<bool, Failure> {

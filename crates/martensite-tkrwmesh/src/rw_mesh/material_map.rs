@@ -1,7 +1,7 @@
 //! `RwMeshMaterialMap`: unique material names for the styles a writer meets.
 use martensite_tkernel::impl_transient_interface;
 use martensite_tkernel::ncollection::{DefaultHashPolicy, DoubleMap, HashPolicy, Map};
-use martensite_tkernel::osd::CadPath;
+use martensite_tkernel::osd::{CadPath, FileSystemHandle, default_file_system};
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient, Transient};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tklcaf::tdf::TdfAttribute;
@@ -140,6 +140,10 @@ pub trait RwMeshMaterialMap: Transient {
         name: &AsciiString,
     ) -> Result<(), Failure>;
 
+    /// The file system of the files written; `map.file_system()`.
+    fn file_system(&self) -> FileSystemHandle {
+        default_file_system()
+    }
     /// The material of nodes with only a color; `map.default_style()`.
     fn default_style(&self) -> &XCAFPrsStyle {
         &self.material_base().default_style
@@ -163,7 +167,8 @@ pub trait RwMeshMaterialMap: Transient {
     /// Creates the texture folder `<model>_textures` beside the model, which is not cleared;
     /// `map.create_texture_folder()`.
     fn create_texture_folder(&mut self) -> bool {
-        super::material_map_files::create_texture_folder(self.material_base_mut())
+        let files = self.file_system();
+        super::material_map_files::create_texture_folder(self.material_base_mut(), &*files)
     }
     /// Copies a texture, returning its path relative to the model through `result`;
     /// `map.copy_texture(&mut path, &texture, &key)`.
@@ -174,7 +179,8 @@ pub trait RwMeshMaterialMap: Transient {
         key: &AsciiString,
     ) -> bool {
         self.create_texture_folder();
-        super::material_map_files::copy_texture(self.material_base(), result, texture, key)
+        let files = self.file_system();
+        super::material_map_files::copy_texture(self.material_base(), &*files, result, texture, key)
     }
     /// True once something failed; `map.is_failed()`.
     fn is_failed(&self) -> bool {

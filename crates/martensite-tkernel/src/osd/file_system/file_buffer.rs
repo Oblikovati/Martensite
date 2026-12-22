@@ -15,12 +15,12 @@ use std::{
 
 /// The access a libstdc++ `fopen_mode` string grants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FopenAccess {
-    read: bool,
-    write: bool,
-    append: bool,
-    create: bool,
-    truncate: bool,
+pub(super) struct FopenAccess {
+    pub(super) read: bool,
+    pub(super) write: bool,
+    pub(super) append: bool,
+    pub(super) create: bool,
+    pub(super) truncate: bool,
 }
 
 /// libstdc++ `fopen_mode`: the only openmode combinations `std::filebuf::open` accepts
@@ -54,7 +54,7 @@ pub(crate) fn glibc_append_start(file: &mut File, append_only: bool) -> std::io:
     Ok(())
 }
 
-fn access_of(fopen: &str) -> FopenAccess {
+pub(super) fn access_of(fopen: &str) -> FopenAccess {
     let update: bool = fopen.ends_with('+');
     let kind: u8 = fopen.as_bytes()[0];
     FopenAccess {

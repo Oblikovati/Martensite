@@ -24,6 +24,16 @@ The first line of an OBJ and an MTL file is `# Exported by Martensite`. The conf
 - A `g` with no name is ignored when reading, and an index out of range ends its face with an error while
   the read still answers true.
 
+## Companion files
+
+An OBJ file names its `.mtl` file, and that file names the textures. The reader and the writer open all
+of them through one file system, which `set_file_system` replaces, for example with an
+`InMemoryFileSystem`. Textures from such a file system are copied into the document, so the document does not
+need the files later. `missing_external_files` names the files that the reader did not find.
+
+The provider also takes streams: the first is the OBJ file, and the others are the companion files with paths
+relative to its folder. An export returns false when a file it makes has no stream.
+
 ## Ownership and thread safety
 
 A reader or writer owns its file and is used from one thread, as is a provider and its node.

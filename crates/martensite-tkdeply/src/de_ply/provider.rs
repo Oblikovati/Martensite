@@ -1,14 +1,17 @@
-//! `DePlyProvider`: the file transfers of the provider interface; PLY is written, never read.
+//! `DePlyProvider`: the file and stream transfers of the provider interface; PLY is
+//! written, never read.
 use super::DePlyConfigurationNode;
 use crate::rw_ply::RwPlyCafWriter;
 use martensite_tkbrep::topods::Shape;
 use martensite_tkde::de::{
-    DeConfigurationNode, DeProvider, DeProviderBase, DeValidationUtils, DeWorkSession,
+    DeConfigurationNode, DeProvider, DeProviderBase, DeProviderWriteStreamList, DeValidationUtils,
+    DeWorkSession, write_files_to_streams,
 };
 use martensite_tkernel::{
     impl_transient,
     message::{Message, ProgressRange},
     ncollection::IndexedDataMap,
+    osd::FileSystemHandle,
     standard::{Failure, Handle, RuntimeTyped},
     tcollection::{AsciiString, ExtendedString},
 };
@@ -131,7 +134,56 @@ impl DePlyProvider {
         );
         is_valid.then(|| node.cast::<DePlyConfigurationNode>())
     }
+    /// Writes a document to a file, of the default file system without `files`.
+    fn write_document_file(
+        &self,
+        path: &AsciiString,
+        files: Option<&FileSystemHandle>,
+        document: &Handle<TDocStdDocument>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        let Some(node) = self.validated_node(path) else {
+            return Ok(false);
+        };
+        let Some(node) = node.get() else {
+            return Ok(false);
+        };
+        if free_shape_count(document)? == 0 {
+            return Ok(true);
+        }
+        let converter = writing_converter(node, document, path)?;
+        let mut writer = configured_writer(node, path, &converter);
+        if let Some(files) = files {
+            writer.set_file_system(files);
+        }
+        if !writer.perform(document, &file_information(node), progress)? {
+            Message::send_fail_text(&AsciiString::new(&format!(
+                "Error in the DePlyProvider during writing the file {}\t: Cannot perform the document",
+                path_text(path)
+            )));
+            return Ok(false);
+        }
+        Ok(true)
+    }
 }
+
+/// A new document with the shape in it.
+fn document_of(shape: &Shape) -> Result<Handle<TDocStdDocument>, Failure> {
+    let document = TDocStdDocument::new(&ExtendedString::new("BinXCAF"))?;
+    let live = document.get().ok_or_else(|| {
+        Failure::with_type(
+            "Standard_NullObject",
+            "DePlyProvider: expected a new document",
+            "",
+        )
+    })?;
+    let tool = XCAFDocDocumentTool::shape_tool(&live.main()?)?;
+    if let Some(tool) = tool.get() {
+        tool.add_shape(shape, true, true)?;
+    }
+    Ok(document)
+}
+
 impl DeProvider for DePlyProvider {
     fn provider_base(&self) -> &DeProviderBase {
         &self.base
@@ -157,28 +209,7 @@ impl DeProvider for DePlyProvider {
         document: &Handle<TDocStdDocument>,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        let Some(node) = self.validated_node(path) else {
-            return Ok(false);
-        };
-        let Some(node) = node.get() else {
-            return Ok(false);
-        };
-        if free_shape_count(document)? == 0 {
-            return Ok(true);
-        }
-        let converter = writing_converter(node, document, path)?;
-        if !configured_writer(node, path, &converter).perform(
-            document,
-            &file_information(node),
-            progress,
-        )? {
-            Message::send_fail_text(&AsciiString::new(&format!(
-                "Error in the DePlyProvider during writing the file {}\t: Cannot perform the document",
-                path_text(path)
-            )));
-            return Ok(false);
-        }
-        Ok(true)
+        self.write_document_file(path, None, document, progress)
     }
     fn write_shape_with_session(
         &self,
@@ -195,18 +226,45 @@ impl DeProvider for DePlyProvider {
         shape: &Shape,
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        let document = TDocStdDocument::new(&ExtendedString::new("BinXCAF"))?;
-        let live = document.get().ok_or_else(|| {
-            Failure::with_type(
-                "Standard_NullObject",
-                "DePlyProvider: expected a new document",
-                "",
-            )
-        })?;
-        let tool = XCAFDocDocumentTool::shape_tool(&live.main()?)?;
-        if let Some(tool) = tool.get() {
-            tool.add_shape(shape, true, true)?;
-        }
-        self.write_document(path, &document, progress)
+        self.write_document(path, &document_of(shape)?, progress)
+    }
+    fn write_document_streams_with_session(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.write_document_streams(streams, document, progress)
+    }
+    fn write_document_streams(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        document: &Handle<TDocStdDocument>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        write_files_to_streams(streams, |path, files| {
+            self.write_document_file(path, Some(&files), document, progress)
+        })
+    }
+    fn write_shape_streams_with_session(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        shape: &Shape,
+        _work_session: &mut DeWorkSession,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        self.write_shape_streams(streams, shape, progress)
+    }
+    fn write_shape_streams(
+        &self,
+        streams: &mut DeProviderWriteStreamList<'_>,
+        shape: &Shape,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        write_files_to_streams(streams, |path, files| {
+            let document = document_of(shape)?;
+            self.write_document_file(path, Some(&files), &document, progress)
+        })
     }
 }

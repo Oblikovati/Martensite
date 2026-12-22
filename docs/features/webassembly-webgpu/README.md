@@ -17,6 +17,25 @@ GPU rendering is separated from Vulkan through two crates:
 
 Typography on `wasm32` runs in pure Rust inside `martensite-tkservice` through `swash`, `skrifa`, `read-fonts`, and a pure-Rust WOFF1 decoder (`flate2`). Applications load font bytes directly into memory via `FontFontMgr::register_font_bytes`.
 
+## Import and export without a disk
+
+A browser has no disk, so `read_file` and `write` with the default file system fail there. Every format has two other ways:
+
+- **Streams.** `DeWrapper::read_document_streams` and `write_document_streams` (and the `_shape_` forms) take a list of streams. STEP, IGES, STL and 3MF read and write one stream. PLY only writes. For OBJ, and for a STEP document that is read, the streams after the first one are the companion files. Give each one its path relative to the folder of the main file, for example `a.mtl` or `maps/wood.png`.
+- **Files in memory.** The OBJ, PLY and STEP readers and writers take a `FileSystem` through `set_file_system`. Put the uploaded files in an `InMemoryFileSystem`, or read the exported files from it:
+
+```rust
+let files = InMemoryFileSystem::new();
+files.insert(&"a.obj".into(), model_bytes);
+files.insert(&"a.mtl".into(), material_bytes);
+let mut reader = RwObjCafReader::new();
+reader.set_file_system(&(Arc::new(files.clone()) as FileSystemHandle));
+reader.set_document(&document)?;
+reader.perform(&"a.obj".into(), &ProgressRange::default())?;
+```
+
+The names of the companion files are inside the model, so an application may not know them when the user selects the first file. For OBJ, call `probe_header` and then `missing_external_files`; do this again after you add the `.mtl` file, because that file names the textures. For STEP, call `unread_extern_files` after `transfer`. A STEP import with a missing external file still returns true and keeps the other parts.
+
 ## Required HTTP headers
 
 Every document, worker script, and `.wasm` asset must be served with cross-origin isolation headers so browsers enable `SharedArrayBuffer`:
@@ -37,7 +56,7 @@ Check all WASM-eligible crates from the repository root:
 cargo xtask wasm-check
 ```
 
-Run the import and export tests in `wasm32` under Node. The compile check cannot find a function that only fails at run time. The command needs `wasm-bindgen-test-runner` in the version that `Cargo.lock` has:
+Run the import and export tests in `wasm32` under Node. They are the `memory_exchange.rs` tests of the toolkits, which `cargo test` also runs natively. The compile check cannot find a function that only fails at run time. The command needs `wasm-bindgen-test-runner` in the version that `Cargo.lock` has:
 
 ```bash
 cargo install wasm-bindgen-cli --version 0.2.130 --locked

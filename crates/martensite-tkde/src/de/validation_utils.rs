@@ -107,11 +107,21 @@ impl DeValidationUtils {
         context: &AsciiString,
         is_verbose: bool,
     ) -> bool {
+        warn_extra_streams(streams.len(), context, is_verbose);
+        Self::validate_main_read_stream(streams, context, is_verbose)
+    }
+
+    /// At least one stream and a first stream that has not failed, for a format that also uses the
+    /// other streams; `DeValidationUtils::validate_main_read_stream(&streams, &context, true)`.
+    pub fn validate_main_read_stream(
+        streams: &DeProviderReadStreamList<'_>,
+        context: &AsciiString,
+        is_verbose: bool,
+    ) -> bool {
         let Some(first) = streams.first() else {
             fail(is_verbose, context, "Stream list is empty");
             return false;
         };
-        warn_extra_streams(streams.len(), context, is_verbose);
         valid_stream(
             first.stream.fail(),
             &first.path,
@@ -128,11 +138,21 @@ impl DeValidationUtils {
         context: &AsciiString,
         is_verbose: bool,
     ) -> bool {
+        warn_extra_streams(streams.len(), context, is_verbose);
+        Self::validate_main_write_stream(streams, context, is_verbose)
+    }
+
+    /// At least one stream and a first stream that has not failed, for a format that also uses the
+    /// other streams; `DeValidationUtils::validate_main_write_stream(&streams, &context, true)`.
+    pub fn validate_main_write_stream(
+        streams: &DeProviderWriteStreamList<'_>,
+        context: &AsciiString,
+        is_verbose: bool,
+    ) -> bool {
         let Some(first) = streams.first() else {
             fail(is_verbose, context, "Stream list is empty");
             return false;
         };
-        warn_extra_streams(streams.len(), context, is_verbose);
         valid_stream(
             first.stream.fail(),
             &first.path,

@@ -51,4 +51,7 @@ impl DeConfigurationNode for DeObjConfigurationNode {
     fn is_export_supported(&self) -> bool {
         Self::is_export_supported(self)
     }
+    fn is_stream_supported(&self) -> bool {
+        true
+    }
 }

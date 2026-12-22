@@ -6,6 +6,7 @@ use martensite_tkde::de::DeValidationUtils;
 use martensite_tkernel::{
     message::ProgressRange,
     ncollection::IndexedDataMap,
+    osd::FileSystemHandle,
     standard::{Failure, Handle},
     tcollection::AsciiString,
     units_methods::LengthUnit,
@@ -39,10 +40,11 @@ fn configured_reader(
     Ok(reader)
 }
 
-/// Reads a file into a document and gives the document the configured length unit.
+/// Reads a file, of the default file system without `files`, into a document and gives the document the configured length unit.
 pub(super) fn read_file(
     provider: &DeObjProvider,
     path: &AsciiString,
+    files: Option<&FileSystemHandle>,
     document: &Handle<TDocStdDocument>,
     progress: &ProgressRange<'_>,
 ) -> Result<bool, Failure> {
@@ -57,6 +59,9 @@ pub(super) fn read_file(
         return Ok(false);
     };
     let mut reader = configured_reader(node, document)?;
+    if let Some(files) = files {
+        reader.set_file_system(files);
+    }
     if !reader.perform(path, progress)? {
         send_fail(&format!(
             "Error in the DeObjConfigurationNode during reading the file {}",
@@ -108,10 +113,11 @@ fn writing_converter(
     Ok(converter)
 }
 
-/// Writes a document to a file.
+/// Writes a document to a file, of the default file system without `files`.
 pub(super) fn write_file(
     provider: &DeObjProvider,
     path: &AsciiString,
+    files: Option<&FileSystemHandle>,
     document: &Handle<TDocStdDocument>,
     progress: &ProgressRange<'_>,
 ) -> Result<bool, Failure> {
@@ -124,6 +130,9 @@ pub(super) fn write_file(
     };
     let converter = writing_converter(node, document, path)?;
     let mut writer = RwObjCafWriter::new(path);
+    if let Some(files) = files {
+        writer.set_file_system(files);
+    }
     writer.set_coordinate_system_converter(&converter);
     if !writer.perform(document, &file_information(node), progress)? {
         send_fail(&format!(

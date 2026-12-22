@@ -1,9 +1,11 @@
 //! `STEPCAFControlWriter`: writes an XDE document to a STEP file: the shapes through
 //! `StepControlWriter`, then the names, colours, layers, SHUOs, GD&T, materials, validation
 //! properties and metadata that each mode asks for, and the external files of a multi-file write.
+use super::companion_files::write_file_to;
 use super::writer_colors::MdgprMap;
 use super::{STEPCAFControlController, STEPCAFControlExternFile};
 use crate::de_step::{DeStepParameters, StepControlStepModelType};
+use crate::step_construct::companion_path;
 use crate::step_control::StepControlWriter;
 use crate::step_data::StepDataStepModel;
 use crate::step_entity::step_live;
@@ -12,7 +14,7 @@ use crate::step_visual::{StepVisualDraughtingModel, StepVisualPresentationStyleA
 use martensite_tkbrep::topods::Shape;
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::ncollection::{DataMap, HArray1, IndexedDataMap};
-use martensite_tkernel::osd::CadPath;
+use martensite_tkernel::osd::{CadPath, FileSystemHandle};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tklcaf::tdf::TdfLabel;
@@ -56,6 +58,8 @@ pub(super) struct WriterState {
     pub(super) gdt_prs_curve_style:
         Handle<HArray1<Handle<dyn crate::StepEntityBase<StepVisualPresentationStyleAssignment>>>>,
     pub(super) gdt_common_pds: Handle<StepReprProductDefinitionShape>,
+    /// None for the files of the host.
+    file_system: Option<FileSystemHandle>,
 }
 
 impl Default for WriterState {
@@ -81,6 +85,7 @@ impl Default for WriterState {
             gdt_presentation_dm: Handle::default(),
             gdt_prs_curve_style: Handle::default(),
             gdt_common_pds: Handle::default(),
+            file_system: None,
         }
     }
 }
@@ -163,13 +168,39 @@ impl STEPCAFControlWriter {
         >(1, 1)?;
         Ok(())
     }
+    /// Sets the file system that [`Self::write`] creates the main file and the external files in;
+    /// `writer.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.state.file_system = Some(files.clone());
+    }
+    fn write_main(&self, file_name: &str) -> Result<IFSelectReturnStatus, Failure> {
+        let Some(files) = &self.state.file_system else {
+            return self.my_writer.write(file_name);
+        };
+        write_file_to(&**files, &AsciiString::new(file_name), |stream| {
+            self.my_writer.write_stream(stream)
+        })
+    }
+    fn write_session(
+        &self,
+        ws: &XSControlWorkSession,
+        path: &AsciiString,
+    ) -> Result<IFSelectReturnStatus, Failure> {
+        let name = String::from_utf8_lossy(path.as_bytes());
+        let Some(files) = &self.state.file_system else {
+            return ws.send_all(&name, false);
+        };
+        write_file_to(&**files, path, |stream| {
+            ws.send_all_stream(stream, &name, false)
+        })
+    }
     /// `Write(theFileName)`: the file, then the external files not written yet.
     pub fn write(&self, file_name: &str) -> Result<IFSelectReturnStatus, Failure> {
         if self.state.is_clean_duplicates {
             // remove duplicates
             self.my_writer.clean_duplicate_entities()?;
         }
-        let mut status = self.my_writer.write(file_name)?;
+        let mut status = self.write_main(file_name)?;
         if status != IFSelectReturnStatus::RetDone {
             return Ok(status);
         }
@@ -185,13 +216,10 @@ impl STEPCAFControlWriter {
             }
             // construct extern file name
             let name = live.get_name();
-            let name = step_live(&name, WHERE)?.string().as_bytes().to_vec();
-            let mut full_name = CadPath::absolute_path(dir_path.as_bytes(), &name)?;
-            if full_name.is_empty() {
-                full_name = AsciiString::from_bytes(&name);
-            }
-            let path = String::from_utf8_lossy(full_name.as_bytes()).into_owned();
-            let written = step_live(&live.get_ws(), WHERE)?.send_all(&path, false)?;
+            let name =
+                String::from_utf8_lossy(step_live(&name, WHERE)?.string().as_bytes()).into_owned();
+            let path = companion_path(dir_path.as_bytes(), &name)?;
+            let written = self.write_session(step_live(&live.get_ws(), WHERE)?, &path)?;
             live.set_write_status(written);
             if written != IFSelectReturnStatus::RetDone {
                 status = written;
@@ -199,7 +227,9 @@ impl STEPCAFControlWriter {
         }
         Ok(status)
     }
-    /// `write_stream`: `RetError` with external files, which a stream cannot hold.
+    /// `write_stream`: `RetError` with external files, which one stream cannot hold; write those to
+    /// a [`InMemoryFileSystem`](martensite_tkernel::osd::InMemoryFileSystem) with
+    /// [`Self::set_file_system`] and [`Self::write`].
     pub fn write_stream(&self, stream: &mut dyn Write) -> Result<IFSelectReturnStatus, Failure> {
         if !self.state.files.is_empty() {
             // writing external files is unsupported via stream interface

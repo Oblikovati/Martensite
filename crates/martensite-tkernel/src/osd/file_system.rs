@@ -13,18 +13,24 @@ use std::{
 };
 
 mod cached;
+mod file_access;
 mod file_buffer;
 mod ios;
 mod local;
+mod memory;
 mod open_file;
 mod selector;
 mod stream_buffer;
 mod stream_io;
 pub use cached::CachedFileSystem;
+pub use file_access::{
+    FileSystemStream, create_file_writer, has_file, open_file_reader, read_file_bytes,
+};
 pub use file_buffer::FileBuffer;
 pub(crate) use ios::lock_shared;
 pub use ios::{IosOpenMode, SeekDir, SharedStreamBuf, StreamBuf, share_stream_buf};
 pub use local::LocalFileSystem;
+pub use memory::InMemoryFileSystem;
 pub use open_file::{
     FileStream, file_stat_ctime, open_file, open_file_descriptor, open_file_stream,
     open_file_stream_utf8, open_file_utf8, open_stream,
@@ -83,6 +89,16 @@ pub trait FileSystem: Send + Sync + Any {
         offset: i64,
         size: Option<&mut i64>,
     ) -> Result<Option<SharedStreamBuf>, Failure>;
+    /// Tells whether files can be created in the folder. The default is true, for a file system
+    /// where a folder is only a part of a file name; `fs.has_folder(&"out".into())`.
+    fn has_folder(&self, _url: &AsciiString) -> bool {
+        true
+    }
+    /// Creates a folder in an existing one and tells whether files can be created in it;
+    /// `fs.create_folder(&"out/model_textures".into())`.
+    fn create_folder(&self, url: &AsciiString) -> bool {
+        self.has_folder(url)
+    }
 }
 
 /// The base input-stream opener, callable from overriding implementations

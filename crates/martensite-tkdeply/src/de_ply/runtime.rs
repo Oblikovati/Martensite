@@ -51,6 +51,9 @@ impl DeConfigurationNode for DePlyConfigurationNode {
     fn is_export_supported(&self) -> bool {
         Self::is_export_supported(self)
     }
+    fn is_stream_supported(&self) -> bool {
+        true
+    }
     fn check_content(&self, buffer: &Handle<Buffer>) -> bool {
         Self::check_content(self, buffer.get().map(Buffer::as_slice))
     }

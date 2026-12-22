@@ -1,13 +1,13 @@
 //! `RwPlyPlyWriterContext`: the low-level writing of an ASCII PLY file.
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::{IndexedDataMap, Vec2, Vec3, Vec4};
+use martensite_tkernel::osd::{FileSystem, create_file_writer, default_file_system};
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::storage::write_general;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkmath::gp::Point3;
 use martensite_tkrwmesh::rw_mesh::split_text_lines;
-use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 
 /// The comment naming the writer, the first after the format line.
 const EXPORT_COMMENT: &str = "comment Exported by Martensite\n";
@@ -84,6 +84,11 @@ pub struct RwPlyPlyWriterContext {
     has_surf_id: bool,
 }
 
+/// A new file as an output, `None` when the file system refuses it.
+fn created_file(files: &dyn FileSystem, name: &AsciiString) -> Option<RwPlyOutput> {
+    create_file_writer(files, name).map(|file| Box::new(file) as RwPlyOutput)
+}
+
 impl RwPlyPlyWriterContext {
     /// A context with no file and no vertex or element attribute; `RwPlyPlyWriterContext::new()`.
     pub fn new() -> Self {
@@ -136,6 +141,15 @@ impl RwPlyPlyWriterContext {
     /// Opens the output and forgets earlier counts: the given stream, else a new file of that name;
     /// false with a message when the file cannot be created; `writer.open(&name, None)`.
     pub fn open(&mut self, name: &AsciiString, stream: Option<RwPlyOutput>) -> bool {
+        let output = stream.or_else(|| created_file(&*default_file_system(), name));
+        self.start(name, output)
+    }
+    /// Opens a new file of a file system and forgets earlier counts; false with a message when it
+    /// cannot be created; `writer.open_file(&files, &name)`.
+    pub fn open_file(&mut self, files: &dyn FileSystem, name: &AsciiString) -> bool {
+        self.start(name, created_file(files, name))
+    }
+    fn start(&mut self, name: &AsciiString, output: Option<RwPlyOutput>) -> bool {
         self.name = name.clone();
         (
             self.nb_header_verts,
@@ -143,7 +157,7 @@ impl RwPlyPlyWriterContext {
             self.nb_verts,
             self.nb_elems,
         ) = (0, 0, 0, 0);
-        self.output = stream.or_else(|| Self::created_file(name));
+        self.output = output;
         self.is_good = self.output.is_some();
         if !self.is_good {
             send_fail(&format!(
@@ -152,10 +166,6 @@ impl RwPlyPlyWriterContext {
             ));
         }
         self.is_good
-    }
-    fn created_file(name: &AsciiString) -> Option<RwPlyOutput> {
-        let file = File::create(path_text(name)).ok()?;
-        Some(Box::new(BufWriter::new(file)))
     }
     /// Writes bytes unless the stream already failed, and keeps its state, as a stream's fail bit does.
     fn write_text(&mut self, text: &[u8]) -> bool {

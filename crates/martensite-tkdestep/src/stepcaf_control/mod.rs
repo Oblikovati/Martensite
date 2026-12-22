@@ -1,6 +1,7 @@
 //! STEPCAFControl: the XDE reader and writer of STEP: names, colours, layers, materials, GD&T,
 //! assemblies and external references, on top of the translators of shapes.
 mod actor_write;
+mod companion_files;
 mod controller;
 mod extern_file;
 mod gdt_property;

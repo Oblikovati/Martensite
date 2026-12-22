@@ -8,6 +8,7 @@ mod configuration_render;
 mod live;
 mod plugin_holder;
 mod provider;
+mod provider_files;
 mod provider_streams;
 mod shape_fix_configuration_node;
 mod shape_fix_keys;
@@ -32,6 +33,7 @@ pub use plugin_holder::{
     DeMultiPluginHolder, DePluginHolder, DePluginList, DePluginNode, DePluginResult,
 };
 pub use provider::{DeProvider, DeProviderBase, DeWorkSession};
+pub use provider_files::{companion_files, read_streams_as_files, write_files_to_streams};
 pub use provider_streams::{
     DeProviderReadStreamList, DeProviderReadStreamNode, DeProviderWriteStreamList,
     DeProviderWriteStreamNode,

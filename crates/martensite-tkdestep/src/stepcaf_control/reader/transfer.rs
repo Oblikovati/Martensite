@@ -1,5 +1,6 @@
 //! The transfer of `STEPCAFControlReader`.
 use super::*;
+use crate::step_construct::companion_path;
 
 impl ReaderState {
     /// The shapes resulting from each product definition and shape representation of the model, to
@@ -73,6 +74,7 @@ impl ReaderState {
         let dpath = mainfile.system_name();
         // Load external references (only for relevant SDRs)
         let mut ext_refs = StepConstructExternRefs::with_ws(&ws)?;
+        ext_refs.set_file_system(self.file_system.clone());
         ext_refs.load_extern_refs()?;
         let count = ext_refs.nb_extern_refs();
         let scope = ProgressScope::unnamed(scope_range, f64::from(count), false);
@@ -87,12 +89,9 @@ impl ReaderState {
                 continue; // not a valid extern ref
             }
             // compute true path to the extern file
-            let mut fullname = CadPath::absolute_path(dpath.as_bytes(), filename.as_bytes())?;
-            if fullname.is_empty() {
-                fullname = AsciiString::new(&filename);
-            }
+            let fullname = companion_path(dpath.as_bytes(), &filename)?;
             // check for not the same file
-            let main_full_name = CadPath::absolute_path(dpath.as_bytes(), main_name.as_bytes())?;
+            let main_full_name = companion_path(dpath.as_bytes(), &main_name)?;
             if main_full_name
                 .as_bytes()
                 .eq_ignore_ascii_case(fullname.as_bytes())
@@ -346,7 +345,12 @@ impl ReaderState {
         live.set_ws(&new_ws);
         live.set_name(&Handle::new(HAsciiString::new(file)));
         // read file
-        live.set_load_status(reader.read_file(&String::from_utf8_lossy(fullname))?);
+        let path = String::from_utf8_lossy(fullname);
+        let status = read_file_from(self.file_system.as_ref(), &mut reader, &path)?;
+        live.set_load_status(status);
+        if status != IFSelectReturnStatus::RetDone {
+            report_unread(file);
+        }
         // transfer in single-result mode
         if live.get_load_status() == IFSelectReturnStatus::RetDone {
             let mut labels = Vec::new();

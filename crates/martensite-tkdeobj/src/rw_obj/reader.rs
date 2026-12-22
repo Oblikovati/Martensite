@@ -2,13 +2,15 @@
 use super::{RwObjMaterial, RwObjSubMesh, RwObjSubMeshReason};
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::ncollection::{DataMap, IndexedMap, Vec2, Vec3};
+use martensite_tkernel::osd::{
+    FileSystem, FileSystemHandle, default_file_system, open_file_reader,
+};
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkmath::gp::Point3;
 use martensite_tkrwmesh::rw_mesh::{RwMeshCoordinateSystemConverter, RwMeshInputStream};
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Cursor};
+use std::io::Cursor;
 
 /// Vertex positions with single or double floating point precision;
 /// `RwObjVectorOfVertices::default()`.
@@ -135,10 +137,10 @@ impl Default for RwObjReaderBase {
 }
 
 /// A missing file reads as an empty stream, which [`RwObjReader::read_stream`] reports as empty.
-fn open_stream(file: &AsciiString) -> Box<dyn RwMeshInputStream> {
-    match File::open(String::from_utf8_lossy(file.as_bytes()).into_owned()) {
-        Ok(opened) => Box::new(BufReader::new(opened)),
-        Err(_) => Box::new(Cursor::new(Vec::new())),
+fn open_stream(files: &dyn FileSystem, file: &AsciiString) -> Box<dyn RwMeshInputStream> {
+    match open_file_reader(files, file) {
+        Some(opened) => Box::new(opened),
+        None => Box::new(Cursor::new(Vec::new())),
     }
 }
 
@@ -177,9 +179,14 @@ pub trait RwObjReader {
     /// Creates a triangle, or a quad when the last node is not -1; `reader.add_element(1, 2, 3, -1)`.
     fn add_element(&mut self, n1: i32, n2: i32, n3: i32, n4: i32);
 
+    /// The file system of the named file and its material files; `reader.file_system()`.
+    fn file_system(&self) -> FileSystemHandle {
+        default_file_system()
+    }
     /// Reads a named file; false on an error or a user break; `reader.read(&file, &progress)?`.
     fn read(&mut self, file: &AsciiString, progress: &ProgressRange<'_>) -> Result<bool, Failure> {
-        self.read_stream(&mut open_stream(file), file, progress)
+        let mut stream = open_stream(&*self.file_system(), file);
+        self.read_stream(&mut stream, file, progress)
     }
     /// Reads a stream, with the file's name for its companions;
     /// `reader.read_stream(&mut stream, &file, &progress)?`.
@@ -193,7 +200,8 @@ pub trait RwObjReader {
     }
     /// Collects comments, references and counts of a named file; `reader.probe(&file, &progress)?`.
     fn probe(&mut self, file: &AsciiString, progress: &ProgressRange<'_>) -> Result<bool, Failure> {
-        self.probe_stream(&mut open_stream(file), file, progress)
+        let mut stream = open_stream(&*self.file_system(), file);
+        self.probe_stream(&mut stream, file, progress)
     }
     /// Collects comments, references and counts of a stream;
     /// `reader.probe_stream(&mut stream, &file, &progress)?`.

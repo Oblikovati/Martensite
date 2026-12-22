@@ -2,8 +2,9 @@
 use super::{RwObjMaterial, RwObjReader as _, RwObjShapeReceiver, RwObjTriangulationReader};
 use martensite_tkbrep::topods::Shape;
 use martensite_tkernel::impl_transient;
-use martensite_tkernel::message::ProgressRange;
-use martensite_tkernel::ncollection::DataMap;
+use martensite_tkernel::message::{Message, ProgressRange};
+use martensite_tkernel::ncollection::{BaseAllocator, Buffer, DataMap};
+use martensite_tkernel::osd::{FileSystemHandle, default_file_system, read_file_bytes};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::{AsciiString, HAsciiString};
 use martensite_tkrwmesh::rw_mesh::{
@@ -29,6 +30,8 @@ pub struct RwObjCafReader {
     base: RwMeshCafReaderBase,
     obj_material_map: DataMap<AsciiString, Handle<XCAFDocVisMaterial>>,
     is_single_precision: bool,
+    /// None for the default file system.
+    files: Option<FileSystemHandle>,
 }
 
 impl_transient!(RwObjCafReader, "RwObjCafReader", dyn RwMeshCafReader, interfaces: [dyn RwMeshCafReader]);
@@ -49,6 +52,7 @@ impl RwObjCafReader {
             base,
             obj_material_map: DataMap::default(),
             is_single_precision: false,
+            files: None,
         }
     }
     /// True with single precision vertices, false by default; `reader.is_single_precision()`.
@@ -59,9 +63,33 @@ impl RwObjCafReader {
     pub fn set_single_precision(&mut self, is_single_precision: bool) {
         self.is_single_precision = is_single_precision;
     }
+    /// Sets the file system of the file and its companions: the material files and the textures.
+    /// The document then holds the bytes of the textures, because their paths have a meaning only
+    /// in this file system; `reader.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.files = Some(files.clone());
+    }
+    /// The texture of a path, with its bytes when they come from a file system of the caller.
+    fn texture_of(&self, path: &AsciiString) -> Result<ImageTexture, Failure> {
+        let Some(files) = &self.files else {
+            return Ok(ImageTexture::new(path));
+        };
+        let Some(bytes) = read_file_bytes(&**files, path) else {
+            let name = String::from_utf8_lossy(path.as_bytes()).into_owned();
+            Message::send_warning_text(&AsciiString::new(&format!(
+                "OBJ texture file '{name}' is not found!"
+            )));
+            return Ok(ImageTexture::new(path));
+        };
+        let mut buffer = Buffer::new(Some(BaseAllocator::common()), bytes.len())?;
+        buffer.as_mut_slice().copy_from_slice(&bytes);
+        Ok(ImageTexture::with_buffer(Handle::new(buffer), path))
+    }
     /// A reader for the file, ready but for the receiver; `reader.create_reader_context()`.
     pub fn create_reader_context<'r>(&self) -> RwObjTriangulationReader<'r> {
-        RwObjTriangulationReader::new()
+        let mut context = RwObjTriangulationReader::new();
+        context.set_file_system(&self.file_system());
+        context
     }
     /// The document material of an OBJ material, made once per name, the unique key in OBJ.
     fn document_material(
@@ -82,7 +110,7 @@ impl RwObjCafReader {
         };
         if !material.diffuse_texture.is_empty() {
             common.diffuse_texture =
-                Handle::new(ImageTexture::new(&material.diffuse_texture)).cast();
+                Handle::new(self.texture_of(&material.diffuse_texture)?).cast();
         }
         let document_material = XCAFDocVisMaterial::new();
         document_material.set_common_material(&common)?;
@@ -129,6 +157,9 @@ impl RwMeshCafReader for RwObjCafReader {
     }
     fn caf_base_mut(&mut self) -> &mut RwMeshCafReaderBase {
         &mut self.base
+    }
+    fn file_system(&self) -> FileSystemHandle {
+        self.files.clone().unwrap_or_else(default_file_system)
     }
     fn perform_mesh(
         &mut self,

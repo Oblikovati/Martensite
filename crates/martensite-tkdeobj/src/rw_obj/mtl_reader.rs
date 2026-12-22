@@ -2,11 +2,12 @@
 use super::{RwObjMaterial, RwObjTools};
 use martensite_tkernel::message::Message;
 use martensite_tkernel::ncollection::{DataMap, Vec3};
-use martensite_tkernel::osd::CadPath;
+use martensite_tkernel::osd::{
+    CadPath, FileSystem, FileSystemHandle, default_file_system, has_file, read_file_bytes,
+};
 use martensite_tkernel::quantity::{Color, ColorSpace};
 use martensite_tkernel::standard::{character::is_space, strtod_bytes};
 use martensite_tkernel::tcollection::AsciiString;
-use std::path::Path;
 
 /// Lines longer than this arrive in pieces, each read as a line of its own.
 const LINE_LIMIT: usize = 254;
@@ -20,7 +21,11 @@ fn joined(first: &AsciiString, second: &AsciiString) -> AsciiString {
 }
 
 /// A location of the same file relative to a folder, from the tail of an absolute path.
-fn find_relative_path(absolute: &AsciiString, folder: &AsciiString) -> Option<AsciiString> {
+fn find_relative_path(
+    files: &dyn FileSystem,
+    absolute: &AsciiString,
+    folder: &AsciiString,
+) -> Option<AsciiString> {
     let base = if folder.ends_with("\\") || folder.ends_with("/") {
         folder.clone()
     } else {
@@ -38,7 +43,7 @@ fn find_relative_path(absolute: &AsciiString, folder: &AsciiString) -> Option<As
         } else {
             AsciiString::from_raw(&[file.as_bytes(), b"/", relative.as_bytes()].concat())
         };
-        if Path::new(&text_of(&joined(&base, &relative))).exists() {
+        if has_file(files, &joined(&base, &relative)) {
             return Some(relative);
         }
         path = without_trailing_separators(&parent);
@@ -57,6 +62,7 @@ fn without_trailing_separators(path: &AsciiString) -> AsciiString {
 pub struct RwObjMtlReader<'m> {
     path: AsciiString,
     materials: &'m mut DataMap<AsciiString, RwObjMaterial>,
+    files: FileSystemHandle,
     nb_lines: i32,
 }
 
@@ -70,9 +76,18 @@ struct PendingMaterial {
 impl<'m> RwObjMtlReader<'m> {
     /// A reader into a map; `RwObjMtlReader::new(&mut materials)`.
     pub fn new(materials: &'m mut DataMap<AsciiString, RwObjMaterial>) -> Self {
+        Self::with_file_system(materials, &default_file_system())
+    }
+    /// A reader into a map, from the files of a file system;
+    /// `RwObjMtlReader::with_file_system(&mut materials, &files)`.
+    pub fn with_file_system(
+        materials: &'m mut DataMap<AsciiString, RwObjMaterial>,
+        files: &FileSystemHandle,
+    ) -> Self {
         Self {
             path: AsciiString::default(),
             materials,
+            files: files.clone(),
             nb_lines: 0,
         }
     }
@@ -80,7 +95,7 @@ impl<'m> RwObjMtlReader<'m> {
     /// `reader.read(&folder, &file)`.
     pub fn read(&mut self, folder: &AsciiString, file: &AsciiString) -> bool {
         self.path = joined(folder, file);
-        let Ok(content) = std::fs::read(text_of(&self.path)) else {
+        let Some(content) = read_file_bytes(&*self.files, &self.path) else {
             let text = format!("OBJ material file '{}' is not found!", text_of(&self.path));
             Message::send_warning_text(&AsciiString::new(&text));
             return false;
@@ -135,7 +150,7 @@ impl<'m> RwObjMtlReader<'m> {
             return;
         }
         if !self.read_color_or_scalar(text, pending) {
-            read_texture(text, folder, pending);
+            read_texture(&*self.files, text, folder, pending);
         }
     }
     fn read_color_or_scalar(&mut self, text: &[u8], pending: &mut PendingMaterial) -> bool {
@@ -218,7 +233,12 @@ impl<'m> RwObjMtlReader<'m> {
     }
 }
 
-fn read_texture(text: &[u8], folder: &AsciiString, pending: &mut PendingMaterial) {
+fn read_texture(
+    files: &dyn FileSystem,
+    text: &[u8],
+    folder: &AsciiString,
+    pending: &mut PendingMaterial,
+) {
     let (key_length, slot) = if has_key(text, b"map_Kd") {
         (7, &mut pending.material.diffuse_texture)
     } else if has_key(text, b"map_Ks") {
@@ -229,14 +249,14 @@ fn read_texture(text: &[u8], folder: &AsciiString, pending: &mut PendingMaterial
         return;
     };
     if RwObjTools::read_name(tail(text, key_length), slot) {
-        process_texture_path(slot, folder);
+        process_texture_path(files, slot, folder);
         pending.has_aspect = true;
     }
 }
 
 /// Makes a texture path usable from the folder; an absolute path that is missing is looked for
 /// beside the file.
-fn process_texture_path(path: &mut AsciiString, folder: &AsciiString) {
+fn process_texture_path(files: &dyn FileSystem, path: &mut AsciiString, folder: &AsciiString) {
     if !CadPath::is_absolute_path(path.as_bytes()) {
         *path = joined(folder, path);
         return;
@@ -246,10 +266,10 @@ fn process_texture_path(path: &mut AsciiString, folder: &AsciiString) {
         text_of(path)
     );
     Message::send_warning_text(&AsciiString::new(&warning));
-    if Path::new(&text_of(path)).exists() {
+    if has_file(files, path) {
         return;
     }
-    if let Some(relative) = find_relative_path(path, folder) {
+    if let Some(relative) = find_relative_path(files, path, folder) {
         *path = joined(folder, &relative);
     }
 }

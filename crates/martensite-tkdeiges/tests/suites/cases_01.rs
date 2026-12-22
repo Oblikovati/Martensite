@@ -12,6 +12,8 @@ pub mod iges_torus_faces;
 pub mod iges_two_threads;
 #[path = "../iges_write_settings.rs"]
 pub mod iges_write_settings;
+#[path = "../memory_exchange.rs"]
+pub mod memory_exchange;
 #[path = "../static_initialization.rs"]
 pub mod static_initialization;
 #[path = "../wrapper_configuration_cases.rs"]

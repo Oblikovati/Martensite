@@ -61,6 +61,8 @@ pub mod osd_foundation_api_behavior;
 pub mod osd_iterator_interface;
 #[path = "../osd_mem_info_has_value.rs"]
 pub mod osd_mem_info_has_value;
+#[path = "../osd_memory_file_system.rs"]
+pub mod osd_memory_file_system;
 #[path = "../osd_owned_thread_behavior.rs"]
 pub mod osd_owned_thread_behavior;
 #[path = "../osd_parallel.rs"]

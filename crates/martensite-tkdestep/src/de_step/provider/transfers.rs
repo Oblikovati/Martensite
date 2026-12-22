@@ -1,5 +1,8 @@
 //! The transfers of `DeStepProvider` with a session: the methods of the framework call these.
 use super::*;
+use martensite_tkde::de::companion_files;
+use martensite_tkernel::osd::FileSystemHandle;
+use std::sync::Arc;
 
 impl DeStepProvider {
     pub(super) fn perform_read_document_with_session(
@@ -94,9 +97,14 @@ impl DeStepProvider {
         progress: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
         let context = AsciiString::new("reading stream");
-        if !DeValidationUtils::validate_read_stream_list(streams, &context, true) {
+        if !DeValidationUtils::validate_main_read_stream(streams, &context, true) {
             return Ok(false);
         }
+        // The streams after the main one are its external files (#688).
+        let companions: Option<FileSystemHandle> = match streams.len() {
+            0 | 1 => None,
+            _ => Some(Arc::new(companion_files(streams))),
+        };
         let first = first_stream(streams.first_mut())?;
         let key = path_text(&first.path);
         let full = format!("reading stream {key}");
@@ -107,6 +115,9 @@ impl DeStepProvider {
         let ws = personized_session(work_session)?;
         let mut reader = STEPCAFControlReader::with_session(&ws, false)?;
         configure_reader(&mut reader, node, &ws, document)?;
+        if let Some(files) = &companions {
+            reader.set_file_system(files);
+        }
         let parameters = node.internal_parameters.snapshot();
         if reader.read_stream_with(&key, &parameters, &mut StreamRead(&mut *first.stream))?
             != IFSelectReturnStatus::RetDone

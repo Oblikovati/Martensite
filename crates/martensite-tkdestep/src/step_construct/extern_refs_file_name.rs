@@ -6,10 +6,10 @@ use crate::step_ap214::{
 use crate::step_basic::{StepBasicDocumentFile, StepBasicProductDefinitionWithAssociatedDocuments};
 use crate::step_data::{StepDataSelectMember, StepDataSelectNamed, StepDataSelectType};
 use crate::step_entity::step_live;
-use martensite_tkernel::osd::{CadPath, File};
+use martensite_tkernel::osd::{CadPath, File, has_file};
 use martensite_tkernel::standard::Transient;
 use martensite_tkernel::standard::{Failure, Handle, exceptions};
-use martensite_tkernel::tcollection::HAsciiString;
+use martensite_tkernel::tcollection::{AsciiString, HAsciiString};
 use martensite_tkxsbase::interface::InterfaceGraph;
 
 /// The text of a non-empty string, `None` for a null or an empty one.
@@ -87,16 +87,33 @@ fn name_of_document_file(doc_file: &StepBasicDocumentFile) -> Option<String> {
     non_empty_text(&doc_file.id()).or_else(|| non_empty_text(&doc_file.name()))
 }
 
-/// `file path::absolute_path(dpath, name)` or the name itself: does that file exist?
-fn file_exists(dpath: &str, name: &str) -> Result<bool, Failure> {
-    let mut fullname = CadPath::absolute_path(dpath, name)?;
-    if fullname.is_empty() {
-        fullname = name.into();
+/// The path of an external file next to the main file, whose `folder` ends with a separator or is
+/// empty for the current folder; `companion_path(b"models/", "box.stp")? == "models/box.stp"`.
+///
+/// `CadPath::absolute_path` gives nothing for a relative folder, so that one is joined here (#691).
+pub(crate) fn companion_path(folder: &[u8], name: &str) -> Result<AsciiString, Failure> {
+    let full = CadPath::absolute_path(folder, name)?;
+    if !full.is_empty() {
+        return Ok(full);
     }
-    Ok(File::new(fullname.as_bytes()).exists())
+    if folder.is_empty() || CadPath::is_absolute_path(name) {
+        return Ok(AsciiString::new(name));
+    }
+    // As `absolute_path` does: a file from Windows names its parts with backslashes.
+    let portable = name.replace('\\', "/");
+    let joined = [folder, portable.as_bytes()].concat();
+    Ok(AsciiString::from_raw(&joined))
 }
 
 impl StepConstructExternRefs {
+    /// Is there a file with this name next to the main file?
+    fn file_exists(&self, dpath: &str, name: &str) -> Result<bool, Failure> {
+        let path = companion_path(dpath.as_bytes(), name)?;
+        Ok(match &self.file_system {
+            Some(files) => has_file(&**files, &path),
+            None => File::new(path.as_bytes()).exists(),
+        })
+    }
     /// The document file of an AP214 reference, by the long chain ADR->D<-DPE->PDF<-PDWAD->DF
     /// (PTV 28.01.2003 CAX-IF TRJ11, file ext_ref_master.stp): the last one found.
     fn document_file_by_chain(
@@ -158,7 +175,7 @@ impl StepConstructExternRefs {
         let dpath = self.loaded_directory()?;
         let mut old_file_name = None;
         if let Some(current) = name.as_deref().filter(|text| !text.is_empty())
-            && !file_exists(&dpath, current)?
+            && !self.file_exists(&dpath, current)?
         {
             old_file_name = name.take();
         }
@@ -181,7 +198,7 @@ impl StepConstructExternRefs {
             let ws = step_live(self.ws(), WHERE)?;
             Ok(ws.transfer_reader())
         };
-        if !file_exists(&dpath, &name)? {
+        if !self.file_exists(&dpath, &name)? {
             if let Some(old) = &old_file_name {
                 name.clone_from(old);
             }
@@ -204,5 +221,32 @@ impl StepConstructExternRefs {
             );
         }
         Ok(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::companion_path;
+
+    #[test]
+    fn an_external_file_is_next_to_its_main_file() {
+        let cases = [
+            ("/models/", "box.stp", "/models/box.stp"),
+            ("/models/", "../box.stp", "/box.stp"),
+            ("/models/", "sub\\box.stp", "/models/sub/box.stp"),
+            ("models/", "box.stp", "models/box.stp"),
+            ("models/", "../box.stp", "models/../box.stp"),
+            ("models/", "sub\\box.stp", "models/sub/box.stp"),
+            ("../models/", "box.stp", "../models/box.stp"),
+            ("", "box.stp", "box.stp"),
+            ("", "sub/box.stp", "sub/box.stp"),
+            ("models/", "/parts/box.stp", "/parts/box.stp"),
+            ("models/", "C:/parts/box.stp", "C:/parts/box.stp"),
+            ("models/", "\\\\server\\box.stp", "\\\\server\\box.stp"),
+        ];
+        for (folder, name, expected) in cases {
+            let path = companion_path(folder.as_bytes(), name).unwrap();
+            assert_eq!(path.as_bytes(), expected.as_bytes(), "{folder:?} {name:?}");
+        }
     }
 }

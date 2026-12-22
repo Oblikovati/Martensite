@@ -27,6 +27,9 @@ positions keep 17. Colors and indices are integers.
 `close` answers false for a file with fewer records than its header states, unless the export was aborted.
 A record past the header's count is a failure, after it is written.
 
+The writer makes its file through a file system, which `set_file_system` replaces, and the provider also
+writes to a stream.
+
 ## Ownership and thread safety
 
 A writer owns its file and is used from one thread, as is a provider and its node.
