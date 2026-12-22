@@ -219,11 +219,23 @@ impl<'a> CargoTasks<'a> {
         target: &BuildTarget,
         optimization: script_budget_profiles::Optimization,
     ) -> CommandSpec {
+        self.nextest_spec(selection, target, optimization, "--no-fail-fast")
+    }
+
+    /// The nextest command of a PR test job with one flag for how it runs: the cache job must
+    /// compile with the same arguments and environment (#472).
+    fn nextest_spec(
+        &self,
+        selection: &PackageSelection,
+        target: &BuildTarget,
+        optimization: script_budget_profiles::Optimization,
+        run_flag: &str,
+    ) -> CommandSpec {
         let mut spec = self
             .cargo(&["nextest", "run", "--locked"])
             .args(selection.cargo_args())
             .args(target.cargo_args())
-            .arg("--no-fail-fast");
+            .arg(run_flag);
         if tests_case_runner(selection) {
             spec = spec.args(["--features", "martensite-process-policy/case-runner"]);
         }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 
+use crate::cache_warm::WarmTrigger;
 use crate::cargo::{BuildTarget, CargoTasks};
 use crate::context::BuildContext;
 use crate::error::{BuildError, BuildResult};
@@ -295,11 +296,10 @@ fn dispatch_ci(context: &BuildContext<'_>, command: CiCommand) -> BuildResult<()
         Publish { dist } => publish_planned(context, &dist),
         Plan => emit_plan(context),
         WarmPlan => {
+            let trigger = WarmTrigger::from_lookup(|key| std::env::var(key).ok());
+            let outputs = crate::cache_warm::warm_plan_outputs(context, &trigger)?;
             let github_output = std::env::var_os("GITHUB_OUTPUT").map(PathBuf::from);
-            write_outputs(
-                &crate::cache_warm::warm_plan_outputs(),
-                github_output.as_deref(),
-            )
+            write_outputs(&outputs, github_output.as_deref())
         }
         Warm { package, target } => {
             crate::cache_warm::warm_package(context, &package, &BuildTarget::Triple(target))

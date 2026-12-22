@@ -97,8 +97,9 @@ fn assert_evidence_permissions(workflow: &str) {
     let workflow = normalized_fixture_workflow(workflow);
     let global = workflow.split("jobs:").next().unwrap();
     assert!(!global.contains("actions: read"));
-    assert_eq!(workflow.matches("actions: read").count(), 2);
-    for name in ["plan", "verify"] {
+    assert_eq!(workflow.matches("actions: read").count(), 3);
+    // `cache-plan` reads the commit of the previous scheduled run (#682).
+    for name in ["plan", "verify", "cache-plan"] {
         let section = workflow.split(&format!("\n  {name}:\n")).nth(1).unwrap();
         let permission = section.split("    steps:").next().unwrap();
         assert!(permission.contains("permissions:\n      contents: read\n      actions: read"));

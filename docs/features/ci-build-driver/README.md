@@ -105,7 +105,11 @@ slow cases (#250).
 | `workflow_dispatch`, mode `release` | release rehearsal of the `version` input | all | no |
 | `schedule` (daily), or `workflow_dispatch` mode `cache` on `main` | PR build-cache refresh | primary | no |
 
-The cache refresh skips `ci plan` and every validation job. Any other trigger
+The cache refresh skips `ci plan` and every validation job. A scheduled refresh
+compiles nothing when `main` is still on the commit of the previous scheduled
+run, even if that run failed (#682). To retry a failed refresh, or to rebuild
+caches that GitHub evicted after a week without use, dispatch mode `cache` on
+`main`; a dispatch always compiles. Any other trigger
 fails in `ci plan` and names the trigger. Use the dispatch
 release mode to run the full matrix on a release candidate before you push the
 tag.
