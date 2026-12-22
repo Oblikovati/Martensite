@@ -6,7 +6,7 @@ use crate::step_ap214::{
 use crate::step_basic::{StepBasicDocumentFile, StepBasicProductDefinitionWithAssociatedDocuments};
 use crate::step_data::{StepDataSelectMember, StepDataSelectNamed, StepDataSelectType};
 use crate::step_entity::step_live;
-use martensite_tkernel::osd::{CadPath, File};
+use martensite_tkernel::osd::{CadPath, File, has_file};
 use martensite_tkernel::standard::Transient;
 use martensite_tkernel::standard::{Failure, Handle, exceptions};
 use martensite_tkernel::tcollection::{AsciiString, HAsciiString};
@@ -105,13 +105,15 @@ pub(crate) fn companion_path(folder: &[u8], name: &str) -> Result<AsciiString, F
     Ok(AsciiString::from_raw(&joined))
 }
 
-/// Is there a file with this name next to the main file?
-fn file_exists(dpath: &str, name: &str) -> Result<bool, Failure> {
-    let path = companion_path(dpath.as_bytes(), name)?;
-    Ok(File::new(path.as_bytes()).exists())
-}
-
 impl StepConstructExternRefs {
+    /// Is there a file with this name next to the main file?
+    fn file_exists(&self, dpath: &str, name: &str) -> Result<bool, Failure> {
+        let path = companion_path(dpath.as_bytes(), name)?;
+        Ok(match &self.file_system {
+            Some(files) => has_file(&**files, &path),
+            None => File::new(path.as_bytes()).exists(),
+        })
+    }
     /// The document file of an AP214 reference, by the long chain ADR->D<-DPE->PDF<-PDWAD->DF
     /// (PTV 28.01.2003 CAX-IF TRJ11, file ext_ref_master.stp): the last one found.
     fn document_file_by_chain(
@@ -173,7 +175,7 @@ impl StepConstructExternRefs {
         let dpath = self.loaded_directory()?;
         let mut old_file_name = None;
         if let Some(current) = name.as_deref().filter(|text| !text.is_empty())
-            && !file_exists(&dpath, current)?
+            && !self.file_exists(&dpath, current)?
         {
             old_file_name = name.take();
         }
@@ -196,7 +198,7 @@ impl StepConstructExternRefs {
             let ws = step_live(self.ws(), WHERE)?;
             Ok(ws.transfer_reader())
         };
-        if !file_exists(&dpath, &name)? {
+        if !self.file_exists(&dpath, &name)? {
             if let Some(old) = &old_file_name {
                 name.clone_from(old);
             }

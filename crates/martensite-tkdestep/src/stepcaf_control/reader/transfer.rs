@@ -74,6 +74,7 @@ impl ReaderState {
         let dpath = mainfile.system_name();
         // Load external references (only for relevant SDRs)
         let mut ext_refs = StepConstructExternRefs::with_ws(&ws)?;
+        ext_refs.set_file_system(self.file_system.clone());
         ext_refs.load_extern_refs()?;
         let count = ext_refs.nb_extern_refs();
         let scope = ProgressScope::unnamed(scope_range, f64::from(count), false);

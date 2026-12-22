@@ -184,8 +184,9 @@ impl STEPCAFControlReader {
     pub fn set_file_system(&mut self, files: &FileSystemHandle) {
         self.state.file_system = Some(files.clone());
     }
-    /// The external files that were not read, whose parts are therefore missing in the document;
-    /// check it after a transfer that gave true; `reader.unread_extern_files()?`.
+    /// The external references that were not read, so parts can be missing in the document; check it
+    /// after a transfer that gave true. A reference of AP203 can also name a document that is not a
+    /// file, such as `Main:bracket:::0`; `reader.unread_extern_files()?`.
     pub fn unread_extern_files(&self) -> Result<Vec<AsciiString>, Failure> {
         unread_names(self.state.files.items())
     }

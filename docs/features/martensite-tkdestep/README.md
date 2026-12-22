@@ -40,8 +40,9 @@ A document can be in several files: the main file has the assembly and names the
 document reader and writer open all of them through one file system, which `set_file_system` replaces, for
 example with an `InMemoryFileSystem`. The provider reads the streams after the first one as these files.
 
-When an external file cannot be read, the import keeps the other parts and returns true. It sends one fail
-message for each such file, and `unread_extern_files` gives their names.
+When an external file cannot be read, the import keeps the other parts and returns true. It sends one
+warning for each such file, and `unread_extern_files` gives their names. A reference of AP203 can also name
+a document that is not a file, such as `Main:bracket:::0`; it is in this list too.
 
 ## Ownership and thread safety
 

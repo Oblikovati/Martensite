@@ -45,10 +45,12 @@ pub(super) fn write_file_to(
     Ok(status)
 }
 
-/// Reports an external file that was not read: its parts are missing in the document.
+/// Reports an external reference that was not read. A warning, because the import goes on, and
+/// because a reference of AP203 can name a document that is not a file.
 pub(super) fn report_unread(file: &str) {
-    Message::send_fail_text(&AsciiString::new(&format!(
-        "Error: the external STEP file '{file}' was not read; its parts are missing in the document"
+    Message::send_warning_text(&AsciiString::new(&format!(
+        "Warning: the external STEP reference '{file}' was not read; parts that only it has are \
+         missing in the document"
     )));
 }
 

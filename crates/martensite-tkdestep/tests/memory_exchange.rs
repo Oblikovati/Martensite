@@ -122,6 +122,11 @@ pub(crate) fn assert_whole(reader: &mut STEPCAFControlReader) {
     assert!(reader.unread_extern_files().unwrap().is_empty());
     let found = document_volume(&document);
     assert!((found - 6.0).abs() < 1.0e-9, "{found}");
+    let session = reader.reader().xs_reader().ws();
+    let transfer = session.get().unwrap().transfer_reader();
+    let process = transfer.get().unwrap().transient_process();
+    let fails = process.get().unwrap().check_list(true);
+    assert!(fails.is_empty(true), "a file that was read has a failure");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

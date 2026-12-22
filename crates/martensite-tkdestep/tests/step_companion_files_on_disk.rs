@@ -6,7 +6,6 @@ use martensite_tkdestep::stepcaf_control::{STEPCAFControlReader, STEPCAFControlW
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::osd::CadPath;
 use martensite_tkxsbase::if_select::IFSelectReturnStatus;
-use martensite_tkxsbase::xs_control::XSControlReaderOps as _;
 use std::path::{Path, PathBuf};
 
 /// A folder of one test, removed at the end of the test, also when it fails.
@@ -64,11 +63,6 @@ fn assert_reads_whole(main: &str) {
     let status = reader.read_file(main).unwrap();
     assert_eq!(status, IFSelectReturnStatus::RetDone, "{main}");
     assert_whole(&mut reader);
-    let session = reader.reader().xs_reader().ws();
-    let transfer = session.get().unwrap().transfer_reader();
-    let process = transfer.get().unwrap().transient_process();
-    let fails = process.get().unwrap().check_list(true);
-    assert!(fails.is_empty(true), "{main}: a failure in the transfer");
 }
 
 #[test]
