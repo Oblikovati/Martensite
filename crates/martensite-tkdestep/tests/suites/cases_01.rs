@@ -2,6 +2,8 @@
 pub mod de_step_provider;
 #[path = "../gdt_step_storage.rs"]
 pub mod gdt_step_storage;
+#[path = "../memory_exchange.rs"]
+pub mod memory_exchange;
 #[path = "../static_initialization.rs"]
 pub mod static_initialization;
 #[path = "../step_construct_rendering_properties.rs"]

@@ -1,6 +1,7 @@
 //! `STEPCAFControlReader`: reads a STEP file into an XDE document, translating shapes and then
 //! the names, colours, layers, validation properties, SHUOs, GD&T, materials, views and metadata
 //! each mode asks for.
+use super::companion_files::{companion_path, read_file_from, report_unread, unread_names};
 use super::{STEPCAFControlController, STEPCAFControlExternFile};
 use crate::de_step::DeStepParameters;
 use crate::step_basic::StepBasicProductDefinition;
@@ -14,7 +15,7 @@ use martensite_tkbrep::topods::{Shape, ShapeIterator};
 use martensite_tkbrep::toptools::{MapOfShape, ShapeMapHasher};
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
 use martensite_tkernel::ncollection::{DataMap, HSequence};
-use martensite_tkernel::osd::CadPath;
+use martensite_tkernel::osd::{CadPath, FileSystemHandle, open_file_reader};
 use martensite_tkernel::resource::FormatType;
 use martensite_tkernel::standard::Transient;
 use martensite_tkernel::standard::{Failure, Handle};
@@ -88,6 +89,8 @@ pub(super) struct ReaderState {
     names_are_multi_byte: bool,
     /// The session of the main reader: `expand_sub_shapes` reads it, even for an external file.
     pub(super) main_ws: Handle<XSControlWorkSession>,
+    /// None for the files of the host.
+    pub(super) file_system: Option<FileSystemHandle>,
 }
 
 /// ```no_run
@@ -119,6 +122,7 @@ impl Default for ReaderState {
             gdt_map: DataMap::default(),
             names_are_multi_byte: false,
             main_ws: Handle::default(),
+            file_system: None,
         }
     }
 }
@@ -174,9 +178,24 @@ impl STEPCAFControlReader {
         self.state.map.clear(true);
         Ok(())
     }
+    /// Sets the file system that has the external files, and the main file when it is read by
+    /// name. A main file read with [`Self::read_stream`] gives the folder of the external files by
+    /// its name; `reader.set_file_system(&files)`.
+    pub fn set_file_system(&mut self, files: &FileSystemHandle) {
+        self.state.file_system = Some(files.clone());
+    }
+    /// The external files that were not read, whose parts are therefore missing in the document;
+    /// check it after a transfer that gave true; `reader.unread_extern_files()?`.
+    pub fn unread_extern_files(&self) -> Result<Vec<AsciiString>, Failure> {
+        unread_names(self.state.files.items())
+    }
     /// `read_file(file_name)`.
     pub fn read_file(&mut self, file_name: &str) -> Result<IFSelectReturnStatus, Failure> {
-        self.my_reader.read_file(file_name)
+        read_file_from(
+            self.state.file_system.as_ref(),
+            &mut self.my_reader,
+            file_name,
+        )
     }
     /// `read_file(file_name, params)`.
     pub fn read_file_with(
@@ -184,7 +203,15 @@ impl STEPCAFControlReader {
         file_name: &str,
         parameters: &DeStepParameters,
     ) -> Result<IFSelectReturnStatus, Failure> {
-        self.my_reader.read_file_with(file_name, parameters)
+        let Some(files) = &self.state.file_system else {
+            return self.my_reader.read_file_with(file_name, parameters);
+        };
+        match open_file_reader(&**files, &AsciiString::new(file_name)) {
+            Some(mut stream) => self
+                .my_reader
+                .read_stream_with(file_name, parameters, &mut stream),
+            None => Ok(IFSelectReturnStatus::RetError),
+        }
     }
     /// `read_stream(name, i_stream)`.
     pub fn read_stream(
