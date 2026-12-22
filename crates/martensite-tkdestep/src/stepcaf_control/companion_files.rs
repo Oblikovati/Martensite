@@ -4,9 +4,7 @@ use super::STEPCAFControlExternFile;
 use crate::step_control::StepControlReader;
 use crate::step_entity::step_live;
 use martensite_tkernel::message::Message;
-use martensite_tkernel::osd::{
-    CadPath, FileSystem, FileSystemHandle, create_file_writer, open_file_reader,
-};
+use martensite_tkernel::osd::{FileSystem, FileSystemHandle, create_file_writer, open_file_reader};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkxsbase::if_select::IFSelectReturnStatus;
@@ -14,24 +12,6 @@ use martensite_tkxsbase::xs_control::XSControlReaderOps as _;
 use std::io::Write;
 
 const WHERE: &str = "STEPCAFControl external files";
-
-/// The path of an external file next to the main file of `folder`. In a file system of the caller
-/// a relative folder counts too; the files of the host are then sought in the current folder.
-pub(super) fn companion_path(
-    files: Option<&FileSystemHandle>,
-    folder: &AsciiString,
-    name: &str,
-) -> Result<AsciiString, Failure> {
-    let full = CadPath::absolute_path(folder.as_bytes(), name.as_bytes())?;
-    if !full.is_empty() {
-        return Ok(full);
-    }
-    if files.is_none() || CadPath::is_absolute_path(name.as_bytes()) {
-        return Ok(AsciiString::new(name));
-    }
-    let joined = [folder.as_bytes(), name.as_bytes()].concat();
-    Ok(AsciiString::from_raw(&joined))
-}
 
 /// Reads a file of the file system, or of the host without one; a missing file gives the status
 /// of a file that does not open, `RetError`.

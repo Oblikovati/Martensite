@@ -1,5 +1,6 @@
 //! The transfer of `STEPCAFControlReader`.
 use super::*;
+use crate::step_construct::companion_path;
 
 impl ReaderState {
     /// The shapes resulting from each product definition and shape representation of the model, to
@@ -87,9 +88,9 @@ impl ReaderState {
                 continue; // not a valid extern ref
             }
             // compute true path to the extern file
-            let fullname = companion_path(self.file_system.as_ref(), &dpath, &filename)?;
+            let fullname = companion_path(dpath.as_bytes(), &filename)?;
             // check for not the same file
-            let main_full_name = companion_path(self.file_system.as_ref(), &dpath, &main_name)?;
+            let main_full_name = companion_path(dpath.as_bytes(), &main_name)?;
             if main_full_name
                 .as_bytes()
                 .eq_ignore_ascii_case(fullname.as_bytes())

@@ -1,10 +1,11 @@
 //! `STEPCAFControlWriter`: writes an XDE document to a STEP file: the shapes through
 //! `StepControlWriter`, then the names, colours, layers, SHUOs, GD&T, materials, validation
 //! properties and metadata that each mode asks for, and the external files of a multi-file write.
-use super::companion_files::{companion_path, write_file_to};
+use super::companion_files::write_file_to;
 use super::writer_colors::MdgprMap;
 use super::{STEPCAFControlController, STEPCAFControlExternFile};
 use crate::de_step::{DeStepParameters, StepControlStepModelType};
+use crate::step_construct::companion_path;
 use crate::step_control::StepControlWriter;
 use crate::step_data::StepDataStepModel;
 use crate::step_entity::step_live;
@@ -217,7 +218,7 @@ impl STEPCAFControlWriter {
             let name = live.get_name();
             let name =
                 String::from_utf8_lossy(step_live(&name, WHERE)?.string().as_bytes()).into_owned();
-            let path = companion_path(self.state.file_system.as_ref(), &dir_path, &name)?;
+            let path = companion_path(dir_path.as_bytes(), &name)?;
             let written = self.write_session(step_live(&live.get_ws(), WHERE)?, &path)?;
             live.set_write_status(written);
             if written != IFSelectReturnStatus::RetDone {

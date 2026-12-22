@@ -14,6 +14,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed STEP documents in several files whose main file had a relative path with a folder, such as `models/main.stp`. The reader looked for the external files in the current folder, so their parts were missing, and the writer put them there. Both now use the folder of the main file, as they did for an absolute path (#691).
 - Fixed STEP document import, which gave no message when an external file could not be read. It still imports the other parts, and now sends one fail message per file. `DeWrapper` ignored every stream after the first for STEP; it now reads them as the external files of the document (#688).
 - Fixed STEP import and export on `wasm32-unknown-unknown`, where every read and write failed because `Process::system_date` had no clock. It now gives the local time of the browser. `cargo xtask wasm-test` runs the exchange of every format from memory in wasm32, and CI requires it (#686, #689).
 - Fixed two defects of `Launcher` in `martensite-tkernel`. A job that called `perform`, `perform_iter` or `perform_workers` again on its own launcher deadlocked; a nested or concurrent call now runs every participant's share on its own thread. A job that panicked with a payload whose destructor also panicked could unwind past running workers and crash the process; the call now waits for them and returns `Standard_ProgramError` (#684).

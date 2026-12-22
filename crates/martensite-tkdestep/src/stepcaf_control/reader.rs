@@ -1,7 +1,7 @@
 //! `STEPCAFControlReader`: reads a STEP file into an XDE document, translating shapes and then
 //! the names, colours, layers, validation properties, SHUOs, GD&T, materials, views and metadata
 //! each mode asks for.
-use super::companion_files::{companion_path, read_file_from, report_unread, unread_names};
+use super::companion_files::{read_file_from, report_unread, unread_names};
 use super::{STEPCAFControlController, STEPCAFControlExternFile};
 use crate::de_step::DeStepParameters;
 use crate::step_basic::StepBasicProductDefinition;

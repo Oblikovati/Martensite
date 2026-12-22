@@ -6,6 +6,8 @@ pub mod gdt_step_storage;
 pub mod memory_exchange;
 #[path = "../static_initialization.rs"]
 pub mod static_initialization;
+#[path = "../step_companion_files_on_disk.rs"]
+pub mod step_companion_files_on_disk;
 #[path = "../step_construct_rendering_properties.rs"]
 pub mod step_construct_rendering_properties;
 #[path = "../step_host_identity.rs"]

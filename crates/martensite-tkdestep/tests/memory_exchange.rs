@@ -62,7 +62,7 @@ fn new_document() -> Document {
 }
 
 /// An assembly of one box, which a multi-file export puts in a file of its own.
-fn assembly_document() -> Document {
+pub(crate) fn assembly_document() -> Document {
     let builder = BRepBuilder::default();
     let mut compound = Compound::default();
     builder.make_compound(&mut compound);
@@ -115,7 +115,7 @@ fn reader_on(files: &InMemoryFileSystem) -> STEPCAFControlReader {
     reader
 }
 
-fn assert_whole(reader: &mut STEPCAFControlReader) {
+pub(crate) fn assert_whole(reader: &mut STEPCAFControlReader) {
     let document = new_document();
     let is_done = reader.transfer(&document, &ProgressRange::default());
     assert!(is_done.unwrap());

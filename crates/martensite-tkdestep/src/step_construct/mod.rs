@@ -21,6 +21,7 @@ pub use ap203_context::StepConstructAP203Context;
 pub use assembly::StepConstructAssembly;
 pub use context_tool::StepConstructContextTool;
 pub use extern_refs::StepConstructExternRefs;
+pub(crate) use extern_refs_file_name::companion_path;
 pub use package::StepConstruct;
 pub use part::StepConstructPart;
 pub use rendering_properties::StepConstructRenderingProperties;
