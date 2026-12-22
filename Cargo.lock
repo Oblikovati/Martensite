@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkde"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "martensite-tkbrep",
  "martensite-tkernel",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeobj"
-version = "0.14.3"
+version = "0.14.4"
 dependencies = [
  "martensite-cmath",
  "martensite-process-policy",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeply"
-version = "0.14.2"
+version = "0.14.3"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -994,7 +994,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdestep"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "martensite-cmath",
  "martensite-geometry-raster",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkernel"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "allocator-api2 0.4.0",
  "bytemuck",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkrwmesh"
-version = "0.14.2"
+version = "0.14.3"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
