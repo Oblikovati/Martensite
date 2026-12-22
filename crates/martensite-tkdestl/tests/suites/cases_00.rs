@@ -5,6 +5,8 @@ pub mod ascii_triangulation;
 pub mod binary_triangulation;
 #[path = "../configuration_slices.rs"]
 pub mod configuration_slices;
+#[path = "../memory_exchange.rs"]
+pub mod memory_exchange;
 #[path = "../provider_cases.rs"]
 pub mod provider_cases;
 #[path = "../rw_stl_reader.rs"]

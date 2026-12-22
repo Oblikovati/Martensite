@@ -221,3 +221,5 @@ pub mod stream_file_compatibility;
 
 #[path = "../borrowed_shape_input.rs"]
 pub mod borrowed_shape_input;
+#[path = "../brep_memory_exchange.rs"]
+pub mod brep_memory_exchange;

@@ -7,6 +7,8 @@ pub mod configuration;
 pub mod malformed_files;
 #[path = "../material_cases.rs"]
 pub mod material_cases;
+#[path = "../memory_exchange.rs"]
+pub mod memory_exchange;
 #[path = "../provider_cases.rs"]
 pub mod provider_cases;
 #[path = "../solid_round_trip.rs"]

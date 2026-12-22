@@ -9,11 +9,22 @@ publish = false
 # The tests run in wasm32 only, where the native-only test tools of the toolkits do not compile.
 [dev-dependencies]
 martensite-tkbrep = { path = "../../crates/martensite-tkbrep" }
+martensite-tkde = { path = "../../crates/martensite-tkde" }
+martensite-tkde3mf = { path = "../../crates/martensite-tkde3mf" }
+martensite-tkdeiges = { path = "../../crates/martensite-tkdeiges" }
+martensite-tkdeobj = { path = "../../crates/martensite-tkdeobj" }
+martensite-tkdeply = { path = "../../crates/martensite-tkdeply" }
 martensite-tkdestep = { path = "../../crates/martensite-tkdestep" }
+martensite-tkdestl = { path = "../../crates/martensite-tkdestl" }
 martensite-tkernel = { path = "../../crates/martensite-tkernel" }
 martensite-tkg3d = { path = "../../crates/martensite-tkg3d" }
+martensite-tklcaf = { path = "../../crates/martensite-tklcaf" }
+martensite-tkmath = { path = "../../crates/martensite-tkmath" }
+martensite-tkmesh = { path = "../../crates/martensite-tkmesh" }
 martensite-tkprim = { path = "../../crates/martensite-tkprim" }
+martensite-tkrwmesh = { path = "../../crates/martensite-tkrwmesh" }
 martensite-tktopalgo = { path = "../../crates/martensite-tktopalgo" }
+martensite-tkxcaf = { path = "../../crates/martensite-tkxcaf" }
 martensite-tkxsbase = { path = "../../crates/martensite-tkxsbase" }
 js-sys = "=0.3.107"
 wasm-bindgen-test = "=0.3.80"
