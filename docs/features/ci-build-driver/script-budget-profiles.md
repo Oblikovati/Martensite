@@ -1,10 +1,11 @@
 # Script-budget test profiles
 
 `cargo xtask pr` and per-package CI now choose script test optimization in
-`scripts/build/src/cargo/script_budget_profiles.rs` (#447). The policy retains
+`scripts/build/src/cargo/script_budget_profiles.rs` (#447, #694). The policy covers
 the eleven packages previously listed in the workflow: TKBO, Boolean cases,
 TKBool, TKFillet, TKFeat, TKOffset, TKDESTL, TKMeshVS, TKDESTEP, TKDEIGES and
-TKDEOBJ. Their test commands set both `CARGO_PROFILE_DEV_OPT_LEVEL=1` and
+TKDEOBJ. It also covers Vulkan, WebGPU, TKVCAF and TKXCAF, which CI optimizes in
+its renderer setup step. Their test commands set both `CARGO_PROFILE_DEV_OPT_LEVEL=1` and
 `CARGO_PROFILE_TEST_OPT_LEVEL=1`. The second setting prevents an inherited test
 profile from silently cancelling the intended optimization.
 
@@ -67,7 +68,20 @@ why its user CPU time increased in the full parallel corpus.
 The fix addresses the measured local/CI configuration mismatch. It introduces
 no case-specific serialization. The existing `alone` gate remains unchanged.
 
-## Verification
+## Bug #694 investigation
+
+The Vulkan case bug28119_1 passed in CI and exceeded its 200-second CPU budget
+in four of four full local gate runs. CI sets level 1 for the renderer packages
+in `.github/actions/setup-renderer-tests`, not in the package list that #447
+moved to the driver, so #447 missed Vulkan, WebGPU, TKVCAF and TKXCAF. The local
+gate built them unoptimized.
+
+Alone on a shared 32-thread Linux x86_64 host at main `ab69613d7`, the case used
+92.9 s of user CPU unoptimized and 23.5 s at level 1. The budget did not change.
+A driver test now reads the workflow's renderer package list and requires each
+entry in the driver's list.
+
+## Verification of #447
 
 The regression failed because the old Boolean test command had no optimization
 environment. Driver controls now check all eleven package policies, unchanged
