@@ -1,6 +1,6 @@
-//! Match local script-budget tests to the existing package CI policy (#447).
+//! Match local script-budget tests to the existing package CI policy (#447, #694).
 use super::*;
-const SCRIPT_PACKAGES: [&str; 11] = [
+const SCRIPT_PACKAGES: [&str; 15] = [
     "martensite-tkbo",
     "martensite-boolean-cases",
     "martensite-tkbool",
@@ -12,6 +12,10 @@ const SCRIPT_PACKAGES: [&str; 11] = [
     "martensite-tkdestep",
     "martensite-tkdeiges",
     "martensite-tkdeobj",
+    "martensite-vulkan",
+    "martensite-webgpu",
+    "martensite-tkvcaf",
+    "martensite-tkxcaf",
 ];
 #[derive(Clone, Copy)]
 pub(super) enum Optimization {

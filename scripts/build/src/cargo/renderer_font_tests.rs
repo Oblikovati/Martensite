@@ -8,11 +8,15 @@ fn test_spec(root: &Path, selection: &PackageSelection, target: &BuildTarget) ->
     CargoTasks::new(&runner, root)
         .test(selection, target)
         .unwrap();
-    runner
+    let tests: Vec<_> = runner
         .command_specs()
         .into_iter()
-        .find(|spec| spec.display().starts_with("cargo nextest run "))
-        .unwrap()
+        .filter(|spec| spec.display().starts_with("cargo nextest run "))
+        .collect();
+    let renderer = tests
+        .iter()
+        .position(|spec| spec.display().contains("martensite-vulkan"));
+    tests[renderer.unwrap_or(0)].clone()
 }
 fn unbound_test_spec(
     root: &Path,
@@ -21,10 +25,12 @@ fn unbound_test_spec(
 ) -> CommandSpec {
     let runner =
         script_budget_profile_tests::workspace_runner(&["martensite-vulkan", "martensite-tkmath"]);
-    // This helper checks the first profile group, like test_spec above.
-    let group = script_budget_profiles::groups(selection, &runner, root)
-        .unwrap()
-        .remove(0);
+    // This helper checks the renderer's profile group, else the first, like test_spec above.
+    let mut groups = script_budget_profiles::groups(selection, &runner, root).unwrap();
+    let renderer = groups
+        .iter()
+        .position(|group| group.selection.includes_package("martensite-vulkan"));
+    let group = groups.remove(renderer.unwrap_or(0));
     let selection = &group.selection;
     let mut spec = CargoTasks::new(&runner, root)
         .cargo(&["nextest", "run", "--locked"])

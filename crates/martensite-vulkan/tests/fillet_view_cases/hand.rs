@@ -10,8 +10,9 @@ const RESULT_VIEW: Step = Step::CheckView(CheckView {
     image: "bug28119_1-2d",
 });
 
-// Its script's CPU budget is about a machine it has to itself: unoptimized it takes 163 s of its
-// 200 s alone, and runs out beside the other cases. The budget is unchanged.
+// Its script's CPU budget assumes light optimization: alone it takes 93 s of its 200 s unoptimized,
+// and runs out beside the other tests, but 24 s at level 1, which the build driver sets for this
+// package (#694). The budget is unchanged.
 blend_case!(
     alone bugs_modalg_7_bug28119_1,
     "tests/bugs/modalg_7/bug28119_1",
