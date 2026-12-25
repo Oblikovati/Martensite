@@ -78,11 +78,8 @@ fn oriented_choice(
         m[i] = d.d1u.crossed(d.d1v) * signs[i];
     }
     let odd = choice_of(signs);
-    Ok(if m[0].crossed(m[1]).dot(dg) < 0. {
-        odd
-    } else {
-        odd + 1
-    })
+    let dot = m[0].crossed(m[1]).dot(dg);
+    Ok(if dot < 0. { odd } else { odd + 1 })
 }
 
 /// The surface of `face` offset by `offset` along its surface normal.
@@ -130,6 +127,15 @@ fn vertex_range(curve: &Handle<dyn GeomCurve>, faces: [&Face; 2]) -> Result<(f64
             }
             ex.next()?;
         }
+    }
+    // Faces that close around a closed guide (all their vertices on one seam) cover it
+    // whole; the seam is one point, whatever its parameters.
+    let c = curve
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null guide"))?;
+    let seam = lo <= hi && c.value(lo)?.distance(&c.value(hi)?) <= INTERSECTION_TOLERANCE;
+    if seam && c.is_closed()? {
+        return Ok((c.first_parameter(), c.last_parameter()));
     }
     if lo < hi {
         return Ok((lo, hi));

@@ -217,11 +217,15 @@ fn setback_inputs_are_declined_by_name() {
 /// A quarter of a cylinder of radius 10 and height 10, the corner at (10, 0, 10) where
 /// the rim arc, the vertical edge and the radial edge of the top meet.
 fn quarter_cylinder_corner() -> (Shape, Vertex, Vec<Edge>) {
-    let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::with_angle(10., 10., std::f64::consts::FRAC_PI_2)
-        .unwrap()
-        .shape()
-        .unwrap()
-        .clone();
+    let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::with_angle(
+        10.,
+        10.,
+        std::f64::consts::FRAC_PI_2,
+    )
+    .unwrap()
+    .shape()
+    .unwrap()
+    .clone();
     let target = martensite_tkmath::gp::Point3::new(10., 0., 10.);
     let corner = all_of(&s, ShapeEnum::Vertex)
         .into_iter()
@@ -252,7 +256,11 @@ fn setback_on_the_rim_arc_is_measured_by_arc_length() {
         api.set_setback(ic, &corner, setback).unwrap();
     }
     api.build(&ProgressRange::default()).unwrap();
-    assert!(api.is_done(), "{} faulty vertices", api.nb_faulty_vertices());
+    assert!(
+        api.is_done(),
+        "{} faulty vertices",
+        api.nb_faulty_vertices()
+    );
     let out = api.shape().unwrap().clone();
     assert!(valid(&out));
     // The rim blend is a torus about Z: its end section nearest to the corner lies in the
@@ -266,5 +274,9 @@ fn setback_on_the_rim_arc_is_measured_by_arc_length() {
             p.y().atan2(p.x())
         })
         .fold(f64::INFINITY, f64::min);
-    assert!((start - setback / 10.).abs() < 1e-6, "{start} vs {}", setback / 10.);
+    assert!(
+        (start - setback / 10.).abs() < 1e-6,
+        "{start} vs {}",
+        setback / 10.
+    );
 }

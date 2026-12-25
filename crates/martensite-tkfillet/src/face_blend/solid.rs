@@ -1,6 +1,7 @@
 //! The face-face blend put into a solid (#698): the region between the blend section
 //! and the corner of the two faces, swept along the straight guide of two planar faces,
 //! is added to the solid (ball outside the material) or removed from it (ball inside).
+use super::revolution;
 use super::{FaceBlend, FaceBlendOptions, face_blend_decline};
 use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
@@ -9,8 +10,9 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::geom::{GeomCurve, GeomSurface};
 use martensite_tkmath::geom_abs::SurfaceType;
+use martensite_tkmath::gp::Axis1;
 use martensite_tkmath::gp::{Point3, Vector3};
-use martensite_tkprim::brep_prim_api::BRepPrimAPIMakePrism;
+use martensite_tkprim::brep_prim_api::{BRepPrimAPIMakePrism, BRepPrimAPIMakeRevol};
 use martensite_tktopalgo::brep_builder_api::{
     BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeFace, BRepBuilderAPIMakeShape,
     BRepBuilderAPIMakeVertex, BRepBuilderAPIMakeWire,
@@ -109,8 +111,81 @@ fn combined(shape: &Shape, region: &Shape, side: BallSide) -> Result<Shape, Fail
     ))
 }
 
+/// The corner region of the blend: extruded along the straight guide of two planes, or
+/// revolved about the common axis of two surfaces of revolution; a decline for any other
+/// pair, whose sections change along the guide.
+fn corner_region(blend: &FaceBlend, faces: [&Face; 2], tol: f64) -> Result<Shape, Failure> {
+    let Some(axis) = revolution::common_axis(faces)? else {
+        plane_normal(faces[0])?;
+        let n2 = plane_normal(faces[1])?;
+        let (section, along) = corner_section(blend, n2)?;
+        return Ok(
+            BRepPrimAPIMakePrism::new(&section.into_shape(), along, false, true)?
+                .shape()?
+                .clone(),
+        );
+    };
+    revolved_region(blend, faces, &axis, tol)
+}
+
+/// The section face bounded by the first blend section and the meridians of both faces
+/// to their corner, revolved about `axis` over the span of the blend.
+fn revolved_region(
+    blend: &FaceBlend,
+    faces: [&Face; 2],
+    axis: &Axis1,
+    tol: f64,
+) -> Result<Shape, Failure> {
+    let (curve, [u0, u1, _, v1]) = first_section(blend)?;
+    let c = curve
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null section"))?;
+    let (p1, p2) = (c.value(u0)?, c.value(u1)?);
+    let m1 = revolution::meridian(faces[0], axis, p1)?;
+    let m2 = revolution::meridian(faces[1], axis, p2)?;
+    let k = revolution::meridian_corner(&m1, &m2, tol)?;
+    let vertex = |p: Point3| BRepBuilderAPIMakeVertex::new(p)?.vertex();
+    let (a, b, kv) = (vertex(p1)?, vertex(p2)?, vertex(k)?);
+    let arc = BRepBuilderAPIMakeEdge::from_curve_vertices_params(&curve, &a, &b, u0, u1)?.edge()?;
+    let side2 = BRepBuilderAPIMakeEdge::from_curve_vertices(&m2, &b, &kv)?.edge()?;
+    let side1 = BRepBuilderAPIMakeEdge::from_curve_vertices(&m1, &kv, &a)?.edge()?;
+    let wire = BRepBuilderAPIMakeWire::from_three_edges(&arc, &side2, &side1)?.wire()?;
+    let face = BRepBuilderAPIMakeFace::from_wire(&wire, true)?
+        .face()?
+        .into_shape();
+    let s = blend
+        .surface
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
+    let end = s.value(u0, v1)?;
+    if end.distance(&p1) <= tol {
+        return Ok(BRepPrimAPIMakeRevol::full(&face, axis.clone(), false)?
+            .shape()?
+            .clone());
+    }
+    let angle = angle_about(axis, p1, end)?;
+    Ok(
+        BRepPrimAPIMakeRevol::new(&face, axis.clone(), angle, false)?
+            .shape()?
+            .clone(),
+    )
+}
+
+/// The signed angle about `axis` that takes `from` to `to`, in `]-2 pi, 2 pi[`.
+fn angle_about(axis: &Axis1, from: Point3, to: Point3) -> Result<f64, Failure> {
+    let d = Vector3::from(axis.direction());
+    let radial = |p: Point3| {
+        let v = Vector3::between(axis.location(), p);
+        v - d * v.dot(d)
+    };
+    let (a, b) = (radial(from), radial(to));
+    Ok(d.dot(a.crossed(b)).atan2(a.dot(b)))
+}
+
 /// `BRepFilletAPIMakeFaceBlend`: the solid `shape` with a face-face blend of radius
-/// `radius` between its planar faces `face1` and `face2`, which share no edge.
+/// `radius` between its faces `face1` and `face2`, which share no edge: two planes, or two
+/// coaxial surfaces of revolution (plane normal to the axis, cylinder, cone, sphere,
+/// torus).
 ///
 /// ```ignore
 /// let made = BRepFilletAPIMakeFaceBlend::new(&solid, &floor, &wall, 2.0, FaceBlendOptions::default())?;
@@ -131,13 +206,8 @@ impl BRepFilletAPIMakeFaceBlend {
         radius: f64,
         options: FaceBlendOptions,
     ) -> Result<Self, Failure> {
-        plane_normal(face1)?;
-        let n2 = plane_normal(face2)?;
         let blend = FaceBlend::compute(face1, face2, radius, options)?;
-        let (section, along) = corner_section(&blend, n2)?;
-        let region = BRepPrimAPIMakePrism::new(&section.into_shape(), along, false, true)?
-            .shape()?
-            .clone();
+        let region = corner_region(&blend, [face1, face2], options.tol3d)?;
         let result = combined(shape, &region, options.side)?;
         if !BRepCheckAnalyzer::new(&result, true, false, false)?.is_valid()? {
             return Err(Failure::with_message(

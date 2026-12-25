@@ -260,44 +260,95 @@ mod in_a_solid {
     }
 
     #[test]
-    fn a_curved_face_is_declined_by_name_in_a_solid() {
-        let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::new(3., 10.)
-            .shape()
-            .unwrap()
-            .clone();
-        let mut faces = Vec::new();
-        let mut ex = Explorer::new(&s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
-        while ex.more() {
-            faces.push(topods::face(ex.current()).unwrap());
-            ex.next().unwrap();
-        }
-        let curved = faces
-            .iter()
-            .find(|f| {
-                BRepAdaptorSurface::with_face(f, true)
-                    .unwrap()
-                    .get_type()
-                    .unwrap()
-                    != SurfaceType::Plane
-            })
-            .unwrap();
-        let flat = faces
-            .iter()
-            .find(|f| {
-                BRepAdaptorSurface::with_face(f, true)
-                    .unwrap()
-                    .get_type()
-                    .unwrap()
-                    == SurfaceType::Plane
-            })
-            .unwrap();
+    fn a_face_not_of_revolution_about_the_other_axis_is_declined_by_name() {
+        // The boss of radius 5 and a plane tilted from the normal of its axis: the blend
+        // sections change around the guide, so the region is not a revolution.
+        let s = plate_groove_boss();
+        let boss = largest_of(&s, SurfaceType::Cylinder);
+        let (sn, cs) = martensite_cmath::sincos(0.2);
+        let tilted = plane_face(
+            Point3::new(0., 0., 0.),
+            Direction3::new(sn, 0., cs).unwrap(),
+            Direction3::Y,
+            (-20., 20., -20., 20.),
+        );
         let error =
-            BRepFilletAPIMakeFaceBlend::new(&s, curved, flat, 1., FaceBlendOptions::default())
+            BRepFilletAPIMakeFaceBlend::new(&s, &tilted, &boss, R, FaceBlendOptions::default())
                 .err()
                 .unwrap();
         assert!(
             format!("{error:?}").contains(FACE_BLEND_DECLINE),
             "{error:?}"
         );
+    }
+
+    /// A cylinder of radius `r` about Z from `z0` to `z1`.
+    fn z_cylinder(r: f64, z0: f64, z1: f64) -> Shape {
+        let frame =
+            martensite_tkmath::gp::Axis2::new(Point3::new(0., 0., z0), Direction3::Z).unwrap();
+        martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::with_axes(frame, r, z1 - z0)
+            .shape()
+            .unwrap()
+            .clone()
+    }
+
+    /// A round plate (radius 20, top z = 0) and a coaxial boss (radius 5) with a ring
+    /// groove between them (r in [5, 5.5], depth 1), so the plate top and the boss side
+    /// share no edge.
+    fn plate_groove_boss() -> Shape {
+        let plate = z_cylinder(20., -5., 0.);
+        let boss = z_cylinder(5., -5., 10.);
+        let joined = BRepAlgoAPIFuse::from_shapes(&plate, &boss)
+            .unwrap()
+            .shape()
+            .to_shape();
+        let ring = BRepAlgoAPICut::from_shapes(&z_cylinder(5.5, -1., 0.), &z_cylinder(5., -2., 1.))
+            .unwrap()
+            .shape()
+            .to_shape();
+        BRepAlgoAPICut::from_shapes(&joined, &ring)
+            .unwrap()
+            .shape()
+            .to_shape()
+    }
+
+    /// The largest face of `s` of type `kind`: a plane at z = 0 or a cylinder of radius 5.
+    fn largest_of(s: &Shape, kind: SurfaceType) -> Face {
+        let mut best: Option<(f64, Face)> = None;
+        let mut ex = Explorer::new(s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
+        while ex.more() {
+            let f = topods::face(ex.current()).unwrap();
+            let a = BRepAdaptorSurface::with_face(&f, true).unwrap();
+            let same = a.get_type().unwrap() == kind;
+            let up = !same
+                || match kind {
+                    SurfaceType::Plane => a.plane().unwrap().location().z().abs() < 1e-9,
+                    _ => (a.cylinder().unwrap().radius() - 5.).abs() < 1e-9,
+                };
+            let ar = area(&f);
+            if same && up && best.as_ref().is_none_or(|b| ar > b.0) {
+                best = Some((ar, f));
+            }
+            ex.next().unwrap();
+        }
+        best.unwrap().1
+    }
+
+    #[test]
+    fn plate_and_coaxial_boss_gain_the_torus_spandrel_by_pappus() {
+        let s = plate_groove_boss();
+        let plate = largest_of(&s, SurfaceType::Plane);
+        let boss = largest_of(&s, SurfaceType::Cylinder);
+        let made =
+            BRepFilletAPIMakeFaceBlend::new(&s, &plate, &boss, R, FaceBlendOptions::default())
+                .unwrap();
+        assert!(valid(made.shape()));
+        // The spandrel between the arc and the corner: area R^2 (1 - pi/4), centroid at
+        // R (10 - 3 pi) / (12 - 3 pi) from the corner, revolved about Z from r = 5.
+        let pi = std::f64::consts::PI;
+        let centroid = 5. + R * (10. - 3. * pi) / (12. - 3. * pi);
+        let added = R * R * (1. - pi / 4.) * 2. * pi * centroid;
+        let got = volume(made.shape()) - volume(&s);
+        assert!((got - added).abs() < 1e-3, "{got} vs {added}");
     }
 }

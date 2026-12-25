@@ -2,16 +2,16 @@
 //! setback measured by arc length along the contour edge from the vertex.
 use super::statics::{SurfType, calcul_p2d_on_surf, calcul_param, surf_index};
 use super::{Corner, indices};
+use crate::chfi_ds::lock;
 use crate::chfi3d::builder::{ChFi3dBuilder, spine_of};
 use crate::chfi3d::setback::{setback_decline, setback_of};
-use crate::chfi_ds::lock;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
 use martensite_tkbrep::topods::{Edge, Vertex};
 use martensite_tkernel::standard::Failure;
+use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
 use martensite_tkgeomalgo::geom_api::ProjectPointOnCurve;
 use martensite_tkgeombase::cpnts::AbscissaPoint;
-use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
 use martensite_tkmath::gp::Point3;
 
 /// The bisection steps of the end-section search; each halves the guide interval, so 60
@@ -78,15 +78,25 @@ impl ChFi3dBuilder {
         let sd = c.i[ic][icmoins];
         let near = calcul_param(c.cd(ic)?, c.jf[ic], sd, first)?;
         let far = calcul_param(c.cd(ic)?, c.jf[ic], sd, !first)?;
-        let (dn, df) = (self.section_abscissa(c, ic, &edge, near)?, self.section_abscissa(c, ic, &edge, far)?);
+        let (dn, df) = (
+            self.section_abscissa(c, ic, &edge, near)?,
+            self.section_abscissa(c, ic, &edge, far)?,
+        );
         if setback < dn || setback > df {
             return Err(setback_decline(&format!(
                 "setback = {setback} along contour {ic}, expected between {dn} (where the blend meets its neighbours) and {df} (the end of its first surface)"
             )));
         }
         let (icplus, _) = indices(c.nedge, ic);
-        for (met, t) in [(c.oksea[ic], c.p[ic][icplus]), (c.oksea[icmoins], c.p[ic][icmoins])] {
-            let dm = if met { self.section_abscissa(c, ic, &edge, t)? } else { 0. };
+        for (met, t) in [
+            (c.oksea[ic], c.p[ic][icplus]),
+            (c.oksea[icmoins], c.p[ic][icmoins]),
+        ] {
+            let dm = if met {
+                self.section_abscissa(c, ic, &edge, t)?
+            } else {
+                0.
+            };
             if setback < dm {
                 return Err(setback_decline(&format!(
                     "setback = {setback} along contour {ic} is nearer to the vertex than its meeting with a neighbour at {dm}, expected at least {dm}"

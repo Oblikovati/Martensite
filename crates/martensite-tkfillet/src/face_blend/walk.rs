@@ -64,14 +64,25 @@ fn start_solution(guide: &FaceBlendGuide, t: f64) -> Result<Vector<'static>, Fai
     Ok(x)
 }
 
-/// The walking settings: 20 steps over the guide at most.
-fn tolerances(guide: &FaceBlendGuide, options: &FaceBlendOptions) -> WalkingTolerances {
-    WalkingTolerances {
+/// The length of the guide over the range of the faces.
+fn guide_length(guide: &FaceBlendGuide) -> Result<f64, Failure> {
+    let c = martensite_tkg3d::geom_adaptor::GeomAdaptorCurve::with_curve(&guide.curve)?;
+    let a: &dyn Adaptor3dCurve = &c;
+    martensite_tkgeombase::cpnts::AbscissaPoint::length_between(a, guide.range.0, guide.range.1)
+}
+
+/// The walking settings: 20 steps over the guide at most, and the deflection of the
+/// sections relative to the guide length, as the edge blend scales it.
+fn tolerances(
+    guide: &FaceBlendGuide,
+    options: &FaceBlendOptions,
+) -> Result<WalkingTolerances, Failure> {
+    Ok(WalkingTolerances {
         max_step: (guide.range.1 - guide.range.0) / 20.,
         tol3d: options.tol3d,
         tol_guide: options.tol3d,
-        fleche: options.fleche,
-    }
+        fleche: guide_length(guide)? * options.fleche,
+    })
 }
 
 /// The walking from the middle of the guide to both ends of the faces, and its function.
@@ -91,7 +102,7 @@ fn walk(
     let mut walking = BRepBlendWalking::new(s1, s2, &ws.domains[0], &ws.domains[1], &ws.spine);
     let t0 = 0.5 * (guide.range.0 + guide.range.1);
     let start = start_solution(guide, t0)?;
-    let settings = tolerances(guide, options);
+    let settings = tolerances(guide, options)?;
     walking.perform(
         &mut func,
         &mut finv,
@@ -154,5 +165,6 @@ pub(super) fn walk_and_approximate(
         surface: approx_surface(&approx)?,
         contacts: [face_pcurve(&approx, 1)?, face_pcurve(&approx, 2)?],
         tolerance: approx.tol_reached()?.0,
+        guide: guide.curve.clone(),
     })
 }

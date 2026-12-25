@@ -65,12 +65,19 @@ one curve where the two offsets meet, bounded by the projections of the vertices
 faces. Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
 blend make the surface and the contact curves on both faces, so every section law
 applies. The function returns the surface, its contact pcurves and the reached
-tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid. With two planar faces the
-guide is straight and the section is constant. The region between the first section
+tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid. The section of the corner is
+the same all along the guide in two cases. With two planar faces the guide is straight,
+and the region is extruded. With two surfaces of revolution about one axis (a plane
+normal to it, or a coaxial cylinder, cone, sphere or torus) the guide is a circle about
+that axis. The region is then the revolution of one section face, bounded by the
+section curve and the meridians of both faces to their corner, over the span of the
+blend, or the full turn when the blend closes. The region between the first section
 and the two tangent legs to the apex is swept along the guide exactly. It is then fused
 into the solid (`BallSide::Outside`, which adds material) or cut from it
 (`BallSide::Inside`, which removes material), and the result must pass `BRepCheck`.
-A face that is not planar is declined by name. The parity of the fillet-function
+Any other pair of faces is declined by name, since their sections change along the
+guide. The walking deflection is scaled by the length of the guide, as the edge blend
+scales it. Without this scaling a curved guide stopped after its first section. The parity of the fillet-function
 choice comes from the orientation of the guide: odd when `(m1 x m2) . guide' < 0`,
 where `m_i` point from the contacts to the center.
 
@@ -124,7 +131,9 @@ that are parallel and too far apart, and a negative radius, are declined by name
 
 In `tests/face_blend_698.rs`, a floor and a wall across a groove gain
 `(1 - pi/4) R^2 L` within 1e-3. A block with a 1 mm chamfer and a 3 mm ball inside
-loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A curved face is declined.
+loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A plate and a coaxial boss of radius 5 across a ring groove gain the revolved
+spandrel by Pappus, `R^2 (1 - pi/4) 2 pi (5 + R (10 - 3 pi)/(12 - 3 pi))`, within
+1e-3. A plane tilted from the boss axis is declined.
 
 `tests/corner_setback_698.rs` uses a 20 mm box with three 5 mm blends and 8 mm setbacks:
 
@@ -144,8 +153,10 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 ## Not done
 
-- A face-face blend in a solid on faces that are not planar (declined by name). A
-  curved guide needs the region to be swept along it, not extruded.
+- A face-face blend in a solid where the section changes along the guide (faces that
+  are not two planes or coaxial surfaces of revolution). This is declined by name. It
+  needs the region to be swept with a changing section, or the faces to be trimmed
+  along the contacts and the blend sewn in.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined

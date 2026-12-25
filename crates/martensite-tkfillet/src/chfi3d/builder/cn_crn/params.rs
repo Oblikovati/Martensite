@@ -56,7 +56,6 @@ impl ChFi3dBuilder {
         Ok(())
     }
 
-
     /// `p(a, b)` and `i(a, b)` of the end of the edge `a` toward `b`: the vertex on a
     /// sharp edge (unless already on a continuing edge), else the end of the contour or,
     /// when it meets its other neighbour `other`, the parameter of that meeting.

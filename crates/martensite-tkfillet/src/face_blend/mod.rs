@@ -3,6 +3,7 @@
 //! sections, the walking and the approximation are the ones of the edge blend, so every
 //! section law applies.
 mod guide;
+mod revolution;
 mod solid;
 mod walk;
 
@@ -14,7 +15,7 @@ use crate::blend_func::SectionLaw;
 use martensite_tkbrep::topods::Face;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::Geom2dCurve;
-use martensite_tkg3d::geom::{GeomBSplineSurface, GeomSurface};
+use martensite_tkg3d::geom::{GeomBSplineSurface, GeomCurve, GeomSurface};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeFace;
 
 /// The kind name of every face-blend decline, so a host can refuse the case by name.
@@ -71,6 +72,8 @@ pub struct FaceBlend {
     pub contacts: [Handle<dyn Geom2dCurve>; 2],
     /// The reached 3d tolerance of the approximation.
     pub tolerance: f64,
+    /// The guide: the curve of the ball centers.
+    pub guide: Handle<dyn GeomCurve>,
 }
 
 impl FaceBlend {
