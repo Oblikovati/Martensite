@@ -34,6 +34,18 @@ writer and a reader that implement `RwMeshCafReader`.
 - Materials: `baseColorFactor`, `metallicFactor` and `roughnessFactor` become a PBR document
   material, with the common material derived from it.
 
+## Provider
+
+`DeGltfConfigurationNode` and `DeGltfProvider` register the format with the data exchange
+framework, as the 3MF, OBJ and STL crates do. The format is `GLTF`, the vendor `Martensite`, and
+the suffixes `gltf` and `glb`. `DeWrapper` finds the format by suffix, or by content: the
+`glTF` magic of a container, or a JSON text with an `asset` member. The provider transfers
+shapes and documents through files and streams. A path or stream name that ends in `.gltf`
+gives the text form, and any other name gives a `.glb` container. The settings are
+`system.cs`, `read.root.prefix`, `read.memory.limit.mib`, `write.comment` and
+`write.author`. The two write settings become the `Comments` and `Author` extras of the
+asset. The wasm32 exchange suite also runs the glTF memory round trip.
+
 ## Named declines
 
 The reader refuses these, with a failure that gives the reason:
@@ -47,7 +59,6 @@ Points and lines are left out with a warning.
 
 ## Not done in this change
 
-- No `DeGltfProvider` is registered with `DeWrapper`. The host still refuses the format.
 - Normals, UVs, textures and the material of a style with a PBR definition are not written
   (only its name and color).
 - External `.bin` buffers through the reader file system.
