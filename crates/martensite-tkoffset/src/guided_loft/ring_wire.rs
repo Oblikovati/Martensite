@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! The sampling of the common parameter and the ring wires built from it (#697).
+//! The sampling of the common parameter shared by every ring (#697).
 //!
 //! Every ring is cut at the same breakpoints (the section vertices and the rails), and
-//! each piece is a cubic B-spline through the same number of samples at the same
-//! uniform parameters. All rings thus share one knot vector per piece, which keeps the
-//! skinning compatible, and a piece that is straight on every section stays straight.
-use super::loft_inputs::{owned_points, owned_values};
-use martensite_tkbrep::topods::Wire;
-use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg3d::geom::GeomCurve;
-use martensite_tkgeomalgo::geom_api::Interpolate;
+//! each piece has the same number of samples at the same parameters. The skin
+//! interpolates each piece over all rings, so neighbouring pieces share their boundary
+//! data exactly.
 use martensite_tkmath::gp::Point3;
-use martensite_tktopalgo::brep_builder_api::{BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeWire};
 
 /// The fewest samples of a piece; a cubic needs four, one more keeps a margin.
 const MIN_PIECE_SAMPLES: usize = 5;
@@ -29,11 +23,7 @@ impl RingSampling {
     pub(super) fn new(breakpoints: &[f64], period: f64) -> Self {
         let mut s_values = Vec::new();
         let mut piece_starts = Vec::with_capacity(breakpoints.len());
-        for (index, start) in breakpoints.iter().enumerate() {
-            let end = breakpoints
-                .get(index + 1)
-                .copied()
-                .unwrap_or(period + breakpoints[0]);
+        for (start, end) in split_pieces(breakpoints, period) {
             let count = piece_sample_count(end - start, period);
             piece_starts.push(s_values.len());
             s_values.extend(
@@ -46,9 +36,10 @@ impl RingSampling {
         }
     }
 
-    /// The closed wire through the ring `points` sampled at `s_values`, one edge per piece.
-    pub(super) fn wire(&self, points: &[Point3]) -> Result<Wire, Failure> {
-        let mut maker = BRepBuilderAPIMakeWire::new();
+    /// The ring `points` sampled at `s_values` split into pieces, each closed by the
+    /// first point of the next piece (the first point of the ring for the last piece).
+    pub(super) fn pieces(&self, points: &[Point3]) -> Vec<Vec<Point3>> {
+        let mut pieces = Vec::with_capacity(self.piece_starts.len());
         for (index, start) in self.piece_starts.iter().enumerate() {
             let end = self
                 .piece_starts
@@ -57,29 +48,33 @@ impl RingSampling {
                 .unwrap_or(points.len());
             let mut piece: Vec<Point3> = points[*start..end].to_vec();
             piece.push(points[end % points.len()]);
-            maker.add_edge(&BRepBuilderAPIMakeEdge::from_curve(&piece_curve(&piece)?)?.edge()?)?;
+            pieces.push(piece);
         }
-        maker.wire()
+        pieces
     }
+}
+
+/// The pieces between consecutive `breakpoints`, the last one closing the period;
+/// a piece wider than half the period is cut into equal parts, so that no face of the
+/// skin closes on itself (a single-edge circle section has one breakpoint only).
+fn split_pieces(breakpoints: &[f64], period: f64) -> Vec<(f64, f64)> {
+    let mut pieces = Vec::new();
+    for (index, start) in breakpoints.iter().enumerate() {
+        let end = breakpoints
+            .get(index + 1)
+            .copied()
+            .unwrap_or(period + breakpoints[0]);
+        let parts = (2.0 * (end - start) / period).ceil().max(1.0) as usize;
+        let width = (end - start) / parts as f64;
+        pieces
+            .extend((0..parts).map(|k| (start + width * k as f64, start + width * (k + 1) as f64)));
+    }
+    pieces
 }
 
 /// The samples of a piece that spans `width` of a ring of `period`, both ends included.
 fn piece_sample_count(width: f64, period: f64) -> usize {
     MIN_PIECE_SAMPLES + (SAMPLES_PER_RING * width / period).ceil() as usize
-}
-
-/// The cubic B-spline through `points` at uniform parameters on `[0, 1]`.
-fn piece_curve(points: &[Point3]) -> Result<Handle<dyn GeomCurve>, Failure> {
-    let last = (points.len() - 1) as f64;
-    let parameters: Vec<f64> = (0..points.len()).map(|q| q as f64 / last).collect();
-    let mut interpolate = Interpolate::with_parameters(
-        &owned_points(points)?,
-        &owned_values(&parameters)?,
-        false,
-        f64::EPSILON,
-    )?;
-    interpolate.perform()?;
-    Ok(interpolate.curve()?.cast())
 }
 
 #[cfg(test)]
@@ -96,25 +91,22 @@ mod ring_wire_tests {
     }
 
     #[test]
-    fn a_square_ring_becomes_four_straight_edges() {
-        let sampling = RingSampling::new(&[0.0, 1.0, 2.0, 3.0], 4.0);
-        let corners = [
-            (1.0, 1.0),
-            (-1.0, 1.0),
-            (-1.0, -1.0),
-            (1.0, -1.0),
-            (1.0, 1.0),
-        ];
+    fn a_whole_ring_piece_is_cut_in_two() {
+        assert_eq!(split_pieces(&[0.0], 1.0), vec![(0.0, 0.5), (0.5, 1.0)]);
+        assert_eq!(split_pieces(&[0.0, 0.5], 1.0), vec![(0.0, 0.5), (0.5, 1.0)]);
+    }
+
+    #[test]
+    fn pieces_close_on_the_next_piece_and_the_ring_start() {
+        let sampling = RingSampling::new(&[0.0, 0.5], 1.0);
         let points: Vec<Point3> = sampling
             .s_values
             .iter()
-            .map(|s| {
-                let (k, w) = (s.floor() as usize, s - s.floor());
-                let (a, b) = (corners[k], corners[k + 1]);
-                Point3::new(a.0 + w * (b.0 - a.0), a.1 + w * (b.1 - a.1), 0.0)
-            })
+            .map(|s| Point3::new(*s, 0.0, 0.0))
             .collect();
-        let wire = sampling.wire(&points).unwrap();
-        assert!(wire.closed().unwrap());
+        let pieces = sampling.pieces(&points);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0].last().unwrap().x(), pieces[1][0].x());
+        assert_eq!(pieces[1].last().unwrap().x(), 0.0);
     }
 }

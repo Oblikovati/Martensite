@@ -2,12 +2,11 @@
 //! Skins the morphed rings into a solid and checks it (#697).
 use super::loft_layout::LoftLayout;
 use super::loft_outcome::GuidedLoftDecline;
+use super::ring_skin::interpolating_skin;
 use super::ring_wire::RingSampling;
-use crate::brep_offset_api::BRepOffsetAPIThruSections;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Shape, Solid};
-use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkgeombase::gprop::GProps;
@@ -22,27 +21,24 @@ pub(super) struct CheckedSolid {
     pub(super) volume: f64,
 }
 
-/// The smooth skin through `rings_per_span` rings per span, checked valid.
+/// The interpolating skin through `rings_per_span` rings per span, checked valid.
 pub(super) fn skin_rings(
     layout: &LoftLayout,
     rings_per_span: usize,
     tolerance: f64,
 ) -> Result<Result<CheckedSolid, GuidedLoftDecline>, Failure> {
     let sampling = RingSampling::new(&layout.breakpoints(), layout.rail_count() as f64);
-    let mut thru = BRepOffsetAPIThruSections::new(true, false, tolerance);
-    // The rings already share their start point, direction and edge count.
-    thru.check_compatibility(false);
+    let mut rings = Vec::new();
     for (span, tau) in ring_stations(layout.span_count(), rings_per_span) {
         match layout.ring(span, tau, &sampling.s_values)? {
-            Ok(points) => thru.add_wire(&sampling.wire(&points)?),
+            Ok(points) => rings.push(sampling.pieces(&points)),
             Err(decline) => return Ok(Err(decline)),
         }
     }
-    thru.build(&ProgressRange::default())?;
-    if !thru.is_done() {
-        return Ok(Err(GuidedLoftDecline::InvalidSolid));
+    match interpolating_skin(&rings, tolerance)? {
+        Some(solid) => check_solid(&solid.into_shape()),
+        None => Ok(Err(GuidedLoftDecline::InvalidSolid)),
     }
-    check_solid(thru.shape()?)
 }
 
 /// The (span, tau) of every ring: `rings_per_span` per span, then the last section.

@@ -18,6 +18,7 @@ mod rail_deviation;
 mod rail_order;
 mod rail_track;
 mod ring_morph;
+mod ring_skin;
 mod ring_wire;
 mod section_path;
 mod section_plane;
@@ -33,9 +34,8 @@ use martensite_tkernel::standard::Failure;
 use rail_deviation::rail_distances;
 
 /// The ring densities per span tried in order until every rail is within tolerance.
-/// The skin approximation (`GeomFill_AppSurf` behind ThruSections) does not converge
-/// monotonically at low densities (a single high-degree span through 9 rings
-/// oscillates), so the measured distance, not the density, decides acceptance.
+/// The interpolating skin converges with the ring spacing, so a denser level is only
+/// needed for strongly curved rails.
 const RINGS_PER_SPAN: [usize; 4] = [4, 8, 16, 32];
 
 /// The value of an `Ok(Ok(value))`, or returns the `Ok(Err(decline))` from the caller.
@@ -139,5 +139,60 @@ fn loft_result(
         is_valid: true,
         rail_distances,
         rings_per_span,
+    }
+}
+
+#[cfg(test)]
+mod convergence_tests {
+    use super::*;
+    use martensite_tkmath::gp::{Axis2, Circle3, Direction3, Point3};
+    use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeEdge;
+
+    /// The circular-arc rail in the diagonal plane x = y from (1, 1, 0) to (1, 1, 4) that
+    /// bulges 1 along the diagonal at z = 2 (radius 2.5): a rail no cubic reproduces.
+    fn arc_rail(name: &str) -> LoftGuideRail {
+        let diagonal = Direction3::new(1.0, 1.0, 0.0).unwrap();
+        let normal = Direction3::new(1.0, -1.0, 0.0).unwrap();
+        let shift = -1.5 / 2.0_f64.sqrt();
+        let centre = Point3::new(1.0 + shift, 1.0 + shift, 2.0);
+        let axis = Axis2::with_x_direction(centre, normal, diagonal).unwrap();
+        let circle = Circle3::new(axis, 2.5).unwrap();
+        let (low, high) = (
+            martensite_cmath::atan2(-2.0, 1.5),
+            martensite_cmath::atan2(2.0, 1.5),
+        );
+        let edge = BRepBuilderAPIMakeEdge::from_circ_params(circle, low, high)
+            .unwrap()
+            .edge()
+            .unwrap();
+        LoftGuideRail::new(name, edge)
+    }
+
+    fn square(name: &str, z: f64) -> LoftSectionStation {
+        let corners =
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| Point3::new(x, y, z));
+        LoftSectionStation::polygon(name, &corners).unwrap()
+    }
+
+    /// The skin interpolates the rings, so doubling them never moves the surface away from
+    /// the rail; the ThruSections skin it replaces went from 1.9e-2 to 4.7e-2 at 4 -> 8.
+    #[test]
+    fn the_rail_distance_does_not_grow_when_the_ring_count_doubles() {
+        let sections = [square("bottom", 0.0), square("top", 4.0)];
+        let layout = LoftLayout::prepare(&sections, &[arc_rail("arc")], 1e-6)
+            .unwrap()
+            .unwrap();
+        let mut previous = f64::INFINITY;
+        for rings_per_span in [2, 4, 8, 16, 32] {
+            let checked = skin_rings(&layout, rings_per_span, 1e-6).unwrap().unwrap();
+            let distance =
+                rail_distances(&checked.shape, &layout, rings_per_span).unwrap()[0].distance;
+            assert!(
+                distance <= previous,
+                "{rings_per_span} rings: {distance} > {previous}"
+            );
+            previous = distance;
+        }
+        assert!(previous < 1e-6, "32 rings: {previous}");
     }
 }
