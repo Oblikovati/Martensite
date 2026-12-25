@@ -142,9 +142,9 @@ impl ExtCC<'_> {
     // The smallest of the four trimmed square distances and its index.
     fn minimal_trimmed_distance(&self) -> (f64, usize) {
         let (mut dmin, mut imin) = (self.dist[0], 0);
-        for i in 1..4 {
-            if dmin > self.dist[i] {
-                dmin = self.dist[i];
+        for (i, &dist) in self.dist.iter().enumerate().take(4).skip(1) {
+            if dmin > dist {
+                dmin = dist;
                 imin = i;
             }
         }

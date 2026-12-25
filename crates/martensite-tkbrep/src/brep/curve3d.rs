@@ -57,7 +57,7 @@ impl BRepCurve3D {
         when_null: f64,
     ) -> Result<f64, Failure> {
         let curve = self.curve.read().clone();
-        curve.get().map_or_else(|| Ok(when_null), query)
+        curve.get().map_or(Ok(when_null), query)
     }
 
     fn from_components(

@@ -431,8 +431,8 @@ fn sampled_curve_maximum(
 fn nearest_endpoint(edges: &NonadjacentEdges, point: Point3, radius: f64) -> usize {
     let mut selected = 0;
     let mut minimum = f64::MAX;
-    for index in 0..4 {
-        let required = 1.0001 * (point.distance(&edges.points[index]) + radius);
+    for (index, edge_point) in edges.points.iter().enumerate().take(4) {
+        let required = 1.0001 * (point.distance(edge_point) + radius);
         if required < minimum {
             minimum = required;
             selected = index;

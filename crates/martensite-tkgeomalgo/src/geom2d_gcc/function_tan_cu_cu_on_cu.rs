@@ -114,53 +114,89 @@ impl<'a> FunctionTanCuCuOnCu<'a> {
 
     curve_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, C2, gp_Circ2d OnCi, Rad)`.
-        curve_curve_on_circle, circon, Circle2, CuCuOnCi
+        curve_curve_on_circle,
+        circon,
+        Circle2,
+        CuCuOnCi
     );
     circ_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Circ2d C1, C2, gp_Circ2d OnCi, Rad)`.
         /// Natively it selects the type CuCuOnCi (not CiCuOnCi), so it evaluates the
         /// empty first curve: a null handle natively, Standard_NullObject here.
-        circ_curve_on_circle, circon, Circle2, CuCuOnCi
+        circ_curve_on_circle,
+        circon,
+        Circle2,
+        CuCuOnCi
     );
     lin_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Lin2d L1, C2, gp_Circ2d OnCi, Rad)`.
-        lin_curve_on_circle, circon, Circle2, LiCuOnCi
+        lin_curve_on_circle,
+        circon,
+        Circle2,
+        LiCuOnCi
     );
     curve_pnt_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, gp_Pnt2d P2, gp_Circ2d OnCi, Rad)`.
-        curve_pnt_on_circle, circon, Circle2, CuPtOnCi
+        curve_pnt_on_circle,
+        circon,
+        Circle2,
+        CuPtOnCi
     );
     curve_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, C2, gp_Lin2d OnLi, Rad)`.
-        curve_curve_on_line, linon, Line2, CuCuOnLi
+        curve_curve_on_line,
+        linon,
+        Line2,
+        CuCuOnLi
     );
     circ_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Circ2d C1, C2, gp_Lin2d OnLi, Rad)`.
-        circ_curve_on_line, linon, Line2, CiCuOnLi
+        circ_curve_on_line,
+        linon,
+        Line2,
+        CiCuOnLi
     );
     lin_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Lin2d L1, C2, gp_Lin2d OnLi, Rad)`.
-        lin_curve_on_line, linon, Line2, LiCuOnLi
+        lin_curve_on_line,
+        linon,
+        Line2,
+        LiCuOnLi
     );
     curve_pnt_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, gp_Pnt2d P2, gp_Lin2d OnLi, Rad)`.
-        curve_pnt_on_line, linon, Line2, CuPtOnLi
+        curve_pnt_on_line,
+        linon,
+        Line2,
+        CuPtOnLi
     );
     curve_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, C2, OnCu, Rad)`.
-        curve_curve_on_curve, curvon, &'a Geom2dAdaptorCurve, CuCuOnCu
+        curve_curve_on_curve,
+        curvon,
+        &'a Geom2dAdaptorCurve,
+        CuCuOnCu
     );
     circ_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Circ2d C1, C2, OnCu, Rad)`.
-        circ_curve_on_curve, curvon, &'a Geom2dAdaptorCurve, CiCuOnCu
+        circ_curve_on_curve,
+        curvon,
+        &'a Geom2dAdaptorCurve,
+        CiCuOnCu
     );
     lin_curve_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(gp_Lin2d L1, C2, OnCu, Rad)`.
-        lin_curve_on_curve, curvon, &'a Geom2dAdaptorCurve, LiCuOnCu
+        lin_curve_on_curve,
+        curvon,
+        &'a Geom2dAdaptorCurve,
+        LiCuOnCu
     );
     curve_pnt_constructor!(
         /// `Geom2dGcc_FunctionTanCuCuOnCu(C1, gp_Pnt2d P1, OnCu, Rad)`.
-        curve_pnt_on_curve, curvon, &'a Geom2dAdaptorCurve, CuPtOnCu
+        curve_pnt_on_curve,
+        curvon,
+        &'a Geom2dAdaptorCurve,
+        CuPtOnCu
     );
 
     /// The exception a curve evaluation raised natively, after a member answered

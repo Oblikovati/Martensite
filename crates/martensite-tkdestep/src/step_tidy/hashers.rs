@@ -98,11 +98,18 @@ tidy_hasher!(
     /// Direction hasher.
     StepTidyDirectionHasher,
     StepGeomDirection,
-    |direction| with_name(coordinates_hash(&direction.direction_ratios()), &direction.name()),
+    |direction| with_name(
+        coordinates_hash(&direction.direction_ratios()),
+        &direction.name()
+    ),
     |a, b| {
         same_name(&a.name(), &b.name())
             && a.nb_direction_ratios() == b.nb_direction_ratios()
-            && same_coordinates(&a.direction_ratios(), &b.direction_ratios(), a.nb_direction_ratios())
+            && same_coordinates(
+                &a.direction_ratios(),
+                &b.direction_ratios(),
+                a.nb_direction_ratios(),
+            )
     }
 );
 tidy_hasher!(
@@ -110,7 +117,10 @@ tidy_hasher!(
     StepTidyVectorHasher,
     StepGeomVector,
     |vector| {
-        let parts = [StepTidyDirectionHasher.hash(&vector.orientation()), vector.magnitude() as i32 as usize];
+        let parts = [
+            StepTidyDirectionHasher.hash(&vector.orientation()),
+            vector.magnitude() as i32 as usize,
+        ];
         with_name(combine(&parts), &vector.name())
     },
     |a, b| {
@@ -124,7 +134,10 @@ tidy_hasher!(
     StepTidyLineHasher,
     StepGeomLine,
     |line| {
-        let parts = [StepTidyCartesianPointHasher.hash(&line.pnt()), StepTidyVectorHasher.hash(&line.dir())];
+        let parts = [
+            StepTidyCartesianPointHasher.hash(&line.pnt()),
+            StepTidyVectorHasher.hash(&line.dir()),
+        ];
         with_name(combine(&parts), &line.name())
     },
     |a, b| {
@@ -139,7 +152,11 @@ tidy_hasher!(
     StepGeomAxis2Placement3d,
     |placement| {
         let direction = |has: bool, value: Handle<StepGeomDirection>| {
-            if has { StepTidyDirectionHasher.hash(&value) } else { ABSENT_PART }
+            if has {
+                StepTidyDirectionHasher.hash(&value)
+            } else {
+                ABSENT_PART
+            }
         };
         let parts = [
             StepTidyCartesianPointHasher.hash(&placement.location()),
@@ -154,7 +171,8 @@ tidy_hasher!(
             && a.has_axis() == b.has_axis()
             && (!a.has_axis() || StepTidyDirectionHasher.equal(&a.axis(), &b.axis()))
             && a.has_ref_direction() == b.has_ref_direction()
-            && (!a.has_ref_direction() || StepTidyDirectionHasher.equal(&a.ref_direction(), &b.ref_direction()))
+            && (!a.has_ref_direction()
+                || StepTidyDirectionHasher.equal(&a.ref_direction(), &b.ref_direction()))
     }
 );
 tidy_hasher!(
@@ -167,22 +185,30 @@ tidy_hasher!(
         } else {
             ABSENT_PART
         };
-        let parts = [StepTidyCartesianPointHasher.hash(&placement.location()), reference];
+        let parts = [
+            StepTidyCartesianPointHasher.hash(&placement.location()),
+            reference,
+        ];
         with_name(combine(&parts), &placement.name())
     },
     |a, b| {
         same_name(&a.name(), &b.name())
             && StepTidyCartesianPointHasher.equal(&a.location(), &b.location())
             && a.has_ref_direction() == b.has_ref_direction()
-            && (!a.has_ref_direction() || StepTidyDirectionHasher.equal(&a.ref_direction(), &b.ref_direction()))
+            && (!a.has_ref_direction()
+                || StepTidyDirectionHasher.equal(&a.ref_direction(), &b.ref_direction()))
     }
 );
 tidy_hasher!(
     /// Plane hasher.
     StepTidyPlaneHasher,
     StepGeomPlane,
-    |plane| with_name(StepTidyAxis2Placement3dHasher.hash(&plane.position()), &plane.name()),
-    |a, b| same_name(&a.name(), &b.name()) && StepTidyAxis2Placement3dHasher.equal(&a.position(), &b.position())
+    |plane| with_name(
+        StepTidyAxis2Placement3dHasher.hash(&plane.position()),
+        &plane.name()
+    ),
+    |a, b| same_name(&a.name(), &b.name())
+        && StepTidyAxis2Placement3dHasher.equal(&a.position(), &b.position())
 );
 tidy_hasher!(
     /// Circle hasher.
@@ -198,16 +224,21 @@ tidy_hasher!(
         } else {
             ABSENT_PART
         };
-        with_name(combine(&[position_hash, circle.radius() as i32 as usize]), &circle.name())
+        with_name(
+            combine(&[position_hash, circle.radius() as i32 as usize]),
+            &circle.name(),
+        )
     },
     |a, b| {
         let (first, second) = (a.position(), b.position());
         same_name(&a.name(), &b.name())
             && first.case_number() == second.case_number()
             && (first.case_number() != 1
-                || StepTidyAxis2Placement2dHasher.equal(&first.axis2_placement2d(), &second.axis2_placement2d()))
+                || StepTidyAxis2Placement2dHasher
+                    .equal(&first.axis2_placement2d(), &second.axis2_placement2d()))
             && (first.case_number() != 2
-                || StepTidyAxis2Placement3dHasher.equal(&first.axis2_placement3d(), &second.axis2_placement3d()))
+                || StepTidyAxis2Placement3dHasher
+                    .equal(&first.axis2_placement3d(), &second.axis2_placement3d()))
             && (a.radius() - b.radius()).abs() <= TOLERANCE
     }
 );

@@ -16,7 +16,10 @@ step_case_name_member!(
     StepFEADegreeOfFreedomMember,
     "StepFEADegreeOfFreedomMember",
     StepDataSelectNamed,
-    ["ENUMERATED_DEGREE_OF_FREEDOM", "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"]
+    [
+        "ENUMERATED_DEGREE_OF_FREEDOM",
+        "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"
+    ]
 );
 
 step_case_name_member!(
@@ -52,7 +55,10 @@ step_immediate_select!(
     /// Degree of freedom.
     StepFEADegreeOfFreedom,
     StepFEADegreeOfFreedomMember,
-    ["ENUMERATED_DEGREE_OF_FREEDOM", "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"]
+    [
+        "ENUMERATED_DEGREE_OF_FREEDOM",
+        "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"
+    ]
 );
 
 impl StepFEADegreeOfFreedom {

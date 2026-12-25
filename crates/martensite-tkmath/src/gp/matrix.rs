@@ -62,8 +62,8 @@ impl Matrix3 {
     /// Replaces a column; `matrix.set_column(1,xyz)?`.
     pub fn set_column(&mut self, index: i32, value: Xyz) -> Result<(), Failure> {
         let column = outline_index(index, " ")?;
-        for row in 0..3 {
-            self.coefficients[row][column] = value.coordinates()[row];
+        for (line, coordinate) in self.coefficients.iter_mut().zip(value.coordinates()) {
+            line[column] = *coordinate;
         }
         Ok(())
     }

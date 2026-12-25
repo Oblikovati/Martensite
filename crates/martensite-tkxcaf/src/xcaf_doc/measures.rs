@@ -124,11 +124,17 @@ xcaf_real_property!(
     /// assert!(XCAFDocArea::get_of_label(&data.root(), &mut area)? && area == 2.5);
     /// # Ok::<(), martensite_tkernel::standard::Failure>(())
     /// ```
-    XCAFDocArea, "XCAFDocArea", "efd212f2-6dfd-11d4-b9c8-0060b0ee281b", "Area"
+    XCAFDocArea,
+    "XCAFDocArea",
+    "efd212f2-6dfd-11d4-b9c8-0060b0ee281b",
+    "Area"
 );
 xcaf_real_property!(
     /// `XCAFDocVolume`: the volume of a shape.
-    XCAFDocVolume, "XCAFDocVolume", "efd212f1-6dfd-11d4-b9c8-0060b0ee281b", "Volume"
+    XCAFDocVolume,
+    "XCAFDocVolume",
+    "efd212f1-6dfd-11d4-b9c8-0060b0ee281b",
+    "Volume"
 );
 
 /// `XCAFDocCentroid::GetID()`.

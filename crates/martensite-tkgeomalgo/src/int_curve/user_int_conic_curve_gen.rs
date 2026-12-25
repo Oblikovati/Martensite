@@ -111,24 +111,39 @@ where
     }
     user_conic_members!(
         /// `IntCurve_UserIntConicCurveGen(gp_Lin2d, D1, C2, D2, TolConf, Tol)`.
-        line, perform_line, Line2, Line
+        line,
+        perform_line,
+        Line2,
+        Line
     );
     user_conic_members!(
         /// `IntCurve_UserIntConicCurveGen(gp_Circ2d, D1, C2, D2, TolConf, Tol)`.
-        circle, perform_circle, Circle2, Circle
+        circle,
+        perform_circle,
+        Circle2,
+        Circle
     );
     user_conic_members!(
         /// `IntCurve_UserIntConicCurveGen(gp_Elips2d, D1, C2, D2, TolConf, Tol)`.
-        ellipse, perform_ellipse, Ellipse2, Ellipse
+        ellipse,
+        perform_ellipse,
+        Ellipse2,
+        Ellipse
     );
     user_conic_members!(
         /// `IntCurve_UserIntConicCurveGen(gp_Parab2d, D1, C2, D2, TolConf, Tol)`.
-        parabola, perform_parabola, Parabola2, Parabola
+        parabola,
+        perform_parabola,
+        Parabola2,
+        Parabola
     );
     user_conic_members!(
         /// `IntCurve_UserIntConicCurveGen(gp_Hypr2d, D1, C2, D2, TolConf, Tol)`: the
         /// main branch of the hyperbola.
-        hyperbola, perform_hyperbola, Hyperbola2, Hyperbola
+        hyperbola,
+        perform_hyperbola,
+        Hyperbola2,
+        Hyperbola
     );
 
     // The Perform of every conic kind: the C1 intervals of the curve clipped by its

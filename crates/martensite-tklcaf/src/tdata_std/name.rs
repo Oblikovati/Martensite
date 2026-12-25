@@ -99,7 +99,9 @@ ext_string_attribute!(
     /// let name = TDataStdName::set(&data.root(), &ExtendedString::new("part")).unwrap();
     /// assert_eq!(TDataStdGenericExtString::get(&*name), ExtendedString::new("part"));
     /// ```
-    TDataStdName, "TDataStd_Name", NAME_ID
+    TDataStdName,
+    "TDataStd_Name",
+    NAME_ID
 );
 impl TDataStdName {
     /// `Set(label, string)`: finds or adds the name of the default ID and sets it.
@@ -129,7 +131,9 @@ impl TdfAttribute for TDataStdName {
 
 ext_string_attribute!(
     /// `TDataStd_Comment`; `TDataStdComment::set(&label, &comment)`.
-    TDataStdComment, "TDataStd_Comment", COMMENT_ID
+    TDataStdComment,
+    "TDataStd_Comment",
+    COMMENT_ID
 );
 impl TDataStdComment {
     /// `Set(label, string)`: finds or adds the comment (default ID, no `SetID`) and sets it.
