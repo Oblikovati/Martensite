@@ -5,9 +5,7 @@ use super::sections::{put_2d, put_2d_at, radius_derivatives, values4};
 use super::{NormalDerivatives, Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::arrays::put;
-use martensite_tkgeomalgo::geom_fill::{
-    ArcPolesD1, ArcPolesD2, CircleD1, CircleD2, get_circle, get_circle_d2,
-};
+use martensite_tkgeomalgo::geom_fill::{ArcPolesD1, ArcPolesD2, CircleD1, CircleD2};
 use martensite_tkgeombase::approx::SweepD2;
 use martensite_tkmath::gp::{Point2, Vector3};
 use martensite_tkmath::math::Vector;
@@ -191,7 +189,7 @@ impl TwoSurfaceCore {
         if derivatives.is_none() {
             // As natively, the fallback circle uses the field nplan, not the oriented np.
             let circle = self.circle_d0(&frame, [ns1, ns2, self.plane.nplan], radii);
-            get_circle(self.tconv, &circle, d1.poles, d1.weights)?;
+            self.write_section_d0(&circle, d1.poles, d1.weights)?;
             return Ok(false);
         }
         let (d_rayon, d2_rayon) = radius_derivatives(radii);
@@ -226,6 +224,6 @@ impl TwoSurfaceCore {
             d2_poles,
             d2_weights,
         };
-        get_circle_d2(self.tconv, &c, arc)
+        self.write_section_d2(&c, arc)
     }
 }

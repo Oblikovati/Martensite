@@ -4,6 +4,7 @@ use super::choice::signed_radii;
 use super::guide::position_on_guide;
 use super::linalg::vector;
 use super::package::live_curve;
+use super::section_law::SectionLaw;
 use super::section_solve::{TangentSolve, solve_tangents};
 use super::two_surfaces::{CircleSection, Radii, SurfaceScratch, TwoSurfaceCore};
 use martensite_tkernel::standard::{Failure, Handle};
@@ -62,6 +63,11 @@ impl ConstRad {
     /// `Set(TypeSection)`: the shape of the sections; `function.set_shape(SectionShape::Linear)`.
     pub fn set_shape(&mut self, shape: SectionShape) {
         self.core.shape = shape;
+    }
+
+    /// The section law (#698); `function.set_section_law(SectionLaw::CurvatureContinuous)`.
+    pub fn set_section_law(&mut self, law: SectionLaw) {
+        self.core.law = law;
     }
 
     pub(super) fn radii(&self) -> Radii {

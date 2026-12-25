@@ -11,7 +11,7 @@ use crate::blend::{BlendPoint, SectionPoles};
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::arrays::put;
-use martensite_tkgeomalgo::geom_fill::{ArcPolesD1, CircleD0, CircleD1, get_circle, get_circle_d1};
+use martensite_tkgeomalgo::geom_fill::{ArcPolesD1, CircleD0, CircleD1};
 use martensite_tkgeombase::approx::SweepD1;
 use martensite_tkmath::gp::{Point2, Point3, Vector2, Vector3};
 use martensite_tkmath::math::Vector;
@@ -149,8 +149,7 @@ impl TwoSurfaceCore {
         if self.choix % 2 != 0 {
             np.reverse();
         }
-        get_circle(
-            self.tconv,
+        self.write_section_d0(
             &self.circle_d0(&frame, [ns1, ns2, np], radii),
             out.poles,
             out.weights,
@@ -253,7 +252,7 @@ impl TwoSurfaceCore {
         }
         let circle = self.circle_d0(&frame, [ns1, ns2, np], radii);
         if !derivatives {
-            get_circle(self.tconv, &circle, out.poles, out.weights)?;
+            self.write_section_d0(&circle, out.poles, out.weights)?;
             return Ok(false);
         }
         let d_rayon = radius_derivatives(radii).0;
@@ -273,6 +272,6 @@ impl TwoSurfaceCore {
             weights: out.weights,
             d_weights: out.d_weights,
         };
-        get_circle_d1(self.tconv, &c, arc)
+        self.write_section_d1(&c, arc)
     }
 }
