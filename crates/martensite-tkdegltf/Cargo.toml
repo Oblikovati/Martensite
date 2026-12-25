@@ -2,7 +2,7 @@
 autotests = false
 name = "martensite-tkdegltf"
 version = "0.1.0"
-description = "Martensite glTF exchange: writing and reading glTF 2.0 files (.glb and .gltf)"
+description = "Martensite glTF exchange: writing and reading glTF 2.0 files (.glb and .gltf), document transfers and the format provider"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,6 +17,7 @@ martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.6" }
 martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 martensite-tkbrep = { path = "../martensite-tkbrep", version = "0.4.2" }
 martensite-tklcaf = { path = "../martensite-tklcaf", version = "0.4.2" }
+martensite-tkde = { path = "../martensite-tkde", version = "0.10.1" }
 martensite-tkxcaf = { path = "../martensite-tkxcaf", version = "0.11.1" }
 martensite-tkrwmesh = { path = "../martensite-tkrwmesh", version = "0.14.3" }
 # The version that the renderer crates already use; only gltf_json.rs touches it.

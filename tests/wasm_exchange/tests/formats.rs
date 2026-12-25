@@ -4,6 +4,8 @@
 
 #[path = "../../../crates/martensite-tkprim/tests/brep_memory_exchange.rs"]
 mod brep;
+#[path = "../../../crates/martensite-tkdegltf/tests/memory_exchange.rs"]
+mod gltf;
 #[path = "../../../crates/martensite-tkdeiges/tests/memory_exchange.rs"]
 mod iges;
 #[path = "../../../crates/martensite-tkdeobj/tests/memory_exchange.rs"]

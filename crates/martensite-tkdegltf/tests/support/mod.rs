@@ -1,4 +1,6 @@
 //! Documents, transfers in memory and mesh measures for the suites.
+pub mod memory_stream;
+
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Shape};

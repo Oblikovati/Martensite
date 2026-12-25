@@ -907,8 +907,11 @@ martensite-tkde3mf	De3mfProvider	shareable	immutable value or Send + Sync handle
 martensite-tkde3mf	Rw3mfCafReader	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde3mf	Rw3mfCafWriter	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde3mf	Rw3mfInternalSection	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkdegltf	DeGltfConfigurationNode	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkdegltf	DeGltfProvider	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdegltf	RwGltfCafReader	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdegltf	RwGltfCafWriter	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkdegltf	RwGltfInternalSection	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBREntity	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRShell	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRSolid	shareable	immutable value or Send + Sync handle/builder contract
