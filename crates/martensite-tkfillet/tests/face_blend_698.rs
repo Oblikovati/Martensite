@@ -17,12 +17,20 @@ const LENGTH: f64 = 10.;
 fn plane_face(origin: Point3, n: Direction3, x: Direction3, bounds: (f64, f64, f64, f64)) -> Face {
     let frame = Axis3::new(origin, n, x).unwrap();
     let s: Handle<dyn GeomSurface> = Handle::new(GeomPlane::new(frame)).into_upcast();
-    BRepBuilderAPIMakeFace::from_surface_bounds(&s, bounds, 1e-7).unwrap().face().unwrap()
+    BRepBuilderAPIMakeFace::from_surface_bounds(&s, bounds, 1e-7)
+        .unwrap()
+        .face()
+        .unwrap()
 }
 
 /// The floor `z = 0`, `x in [0, 12]`, `y in [0, 10]`, normal +Z.
 fn floor() -> Face {
-    plane_face(Point3::default(), Direction3::Z, Direction3::X, (0., 12., 0., LENGTH))
+    plane_face(
+        Point3::default(),
+        Direction3::Z,
+        Direction3::X,
+        (0., 12., 0., LENGTH),
+    )
 }
 
 /// A wall through `x = 12` leaning by `tilt` from the vertical, facing the floor, that
@@ -51,7 +59,10 @@ fn axis_x(tilt: f64) -> f64 {
 }
 
 fn blend(tilt: f64, law: SectionLaw) -> FaceBlend {
-    let options = FaceBlendOptions { law, ..FaceBlendOptions::default() };
+    let options = FaceBlendOptions {
+        law,
+        ..FaceBlendOptions::default()
+    };
     FaceBlend::compute(&floor(), &wall(tilt), R, options).unwrap()
 }
 
@@ -60,12 +71,18 @@ fn vertical_wall_gives_a_quarter_cylinder_of_the_radius() {
     let b = blend(0., SectionLaw::Circular);
     let face = b.face().unwrap();
     let expected = std::f64::consts::FRAC_PI_2 * R * LENGTH;
-    assert!((area(&face) - expected).abs() < 1e-3, "{} vs {expected}", area(&face));
+    assert!(
+        (area(&face) - expected).abs() < 1e-3,
+        "{} vs {expected}",
+        area(&face)
+    );
     let s = b.surface.get().unwrap();
     let (u0, u1, v0, v1) = s.bounds();
     for (u, v) in [(u0, v0), (u1, v1), (0.5 * (u0 + u1), 0.5 * (v0 + v1))] {
         let p = s.value(u, v).unwrap();
-        let d = (martensite_cmath::powi(p.x() - axis_x(0.), 2) + martensite_cmath::powi(p.z() - R, 2)).sqrt();
+        let d = (martensite_cmath::powi(p.x() - axis_x(0.), 2)
+            + martensite_cmath::powi(p.z() - R, 2))
+        .sqrt();
         assert!((d - R).abs() < 1e-3, "{p:?} at {d}");
     }
 }
@@ -85,14 +102,29 @@ fn curvature_continuous_face_blend_walks_the_same_guide() {
     let b = blend(0., SectionLaw::CurvatureContinuous);
     let got = area(&b.face().unwrap());
     // A G2 section is longer than the arc it replaces and shorter than the two legs.
-    assert!(got > std::f64::consts::FRAC_PI_2 * R * LENGTH && got < 2. * R * LENGTH, "{got}");
+    assert!(
+        got > std::f64::consts::FRAC_PI_2 * R * LENGTH && got < 2. * R * LENGTH,
+        "{got}"
+    );
 }
 
 #[test]
 fn parallel_faces_too_far_apart_are_declined_by_name() {
-    let top = plane_face(Point3::new(0., 0., 10.), Direction3::new(0., 0., -1.).unwrap(), Direction3::X, (0., 12., 0., LENGTH));
+    let top = plane_face(
+        Point3::new(0., 0., 10.),
+        Direction3::new(0., 0., -1.).unwrap(),
+        Direction3::X,
+        (0., 12., 0., LENGTH),
+    );
     let error = FaceBlend::compute(&floor(), &top, R, FaceBlendOptions::default()).unwrap_err();
-    assert!(format!("{error:?}").contains(FACE_BLEND_DECLINE), "{error:?}");
-    let error = FaceBlend::compute(&floor(), &wall(0.), -1., FaceBlendOptions::default()).unwrap_err();
-    assert!(format!("{error:?}").contains(FACE_BLEND_DECLINE), "{error:?}");
+    assert!(
+        format!("{error:?}").contains(FACE_BLEND_DECLINE),
+        "{error:?}"
+    );
+    let error =
+        FaceBlend::compute(&floor(), &wall(0.), -1., FaceBlendOptions::default()).unwrap_err();
+    assert!(
+        format!("{error:?}").contains(FACE_BLEND_DECLINE),
+        "{error:?}"
+    );
 }
