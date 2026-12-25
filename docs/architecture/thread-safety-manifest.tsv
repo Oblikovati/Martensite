@@ -6057,6 +6057,7 @@ martensite-tkgeomalgo	IntersectionCompleteness	shareable	immutable value or Send
 martensite-tkgeomalgo	SsiCompletenessReceipt	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkgeomalgo	SsiCurveReceipt	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	GuidedLoftDecline	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkoffset	GuidedLoftOptions	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	GuidedLoftResult	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	LoftGuideRail	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	LoftSectionStation	shareable	immutable value or Send + Sync handle/builder contract
@@ -6064,6 +6065,8 @@ martensite-tkoffset	OffsetClassification	shareable	immutable value or Send + Syn
 martensite-tkoffset	OffsetConfigurationClassifier	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	OffsetDeclineReason	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkoffset	OffsetDistanceReceipt	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkoffset	ProfileDefect	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkoffset	RailDistance	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkbo	CoincidenceHint	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkbo	ImprintGlueSelectPipeline	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkbo	LocalCheckReport	shareable	immutable value or Send + Sync handle/builder contract
