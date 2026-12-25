@@ -191,6 +191,9 @@ pub(super) struct AdaptiveInput<'a> {
     pub(super) natural: bool,
     pub(super) u_rules: GaussRules,
     pub(super) u_knots: Vec<f64>,
+    /// The absolute inner-mass scale of the face (0 keeps the inner budget purely
+    /// relative); see `inner_mass_scale` (#700).
+    pub(super) u_mass_scale: f64,
 }
 
 impl<'a> AdaptiveInput<'a> {
@@ -227,6 +230,7 @@ impl<'a> AdaptiveInput<'a> {
             natural,
             u_rules,
             u_knots,
+            u_mass_scale: 0.0,
         }
     }
 }
@@ -307,7 +311,10 @@ impl BRepGPropGauss {
         let bounds = surface.bounds()?;
         self.check_bounds(bounds);
         let context = (location, coeff, by_point);
-        let input = AdaptiveInput::new(surface, context, (epsilon, estimate), bounds)?;
+        let mut input = AdaptiveInput::new(surface, context, (epsilon, estimate), bounds)?;
+        if strict_refinement {
+            super::gauss_adaptive_u::prepare_inner_integral(surface, &mut input)?;
+        }
         AdaptiveRun::new(self, input, is_verify, strict_refinement).evaluate(surface, domain, out)
     }
 

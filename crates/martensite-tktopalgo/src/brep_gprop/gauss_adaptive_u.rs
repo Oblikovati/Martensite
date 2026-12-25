@@ -1,9 +1,63 @@
 //! The inner integral of the adaptive `Compute`: along U at the V of one boundary
 //! point, from the U lower bound to the boundary's U, bisecting the U intervals.
 use super::face::BRepGPropFace;
-use super::gauss::{GaussType, Inertia, add_volume_part};
-use super::gauss_adaptive::{AdaptiveRun, SUBS_POWER, max_element, max_subs, sm};
+use super::gauss::{BRepGPropGauss, GaussProps, GaussType, Inertia, add_volume_part};
+use super::gauss_adaptive::{AdaptiveInput, AdaptiveRun, SUBS_POWER, max_element, max_subs, sm};
+use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
+use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkmath::geom_abs::Shape;
+
+/// The behavior-2 inner inputs (#700): the U knots joined with the continuity breaks of the
+/// surface, and the face's inner-mass scale.
+///
+/// `prepare_inner_integral(&tool, &mut input)?;`
+pub(super) fn prepare_inner_integral(
+    surface: &BRepGPropFace,
+    input: &mut AdaptiveInput<'_>,
+) -> Result<(), Failure> {
+    let breaks = continuity_breaks(surface)?;
+    input.u_knots = merged_knots(&input.u_knots, &breaks);
+    input.u_mass_scale = inner_mass_scale(surface, input.location)?;
+    Ok(())
+}
+
+/// The U bounds of the intervals on which the surface is `CN`. A Gauss rule converges at
+/// its order only on a smooth integrand, so a span that crosses a break (a B-spline knot,
+/// also of the basis curve of an extrusion or revolution) must start split there (#700).
+fn continuity_breaks(surface: &BRepGPropFace) -> Result<Vec<f64>, Failure> {
+    let count = surface.surface.nb_u_intervals(Shape::CN)?;
+    let mut bounds: Array1<'static, f64> = Array1::with_bounds(1, count + 1)
+        .map_err(|error| error.into_failure("BRepGProp_Gauss continuity breaks"))?;
+    surface.surface.u_intervals(&mut bounds, Shape::CN)?;
+    Ok(bounds.iter().copied().collect())
+}
+
+/// The ascending union of two knot sequences, without repeated values.
+fn merged_knots(first: &[f64], second: &[f64]) -> Vec<f64> {
+    let mut knots: Vec<f64> = first.iter().chain(second).copied().collect();
+    knots.sort_by(f64::total_cmp);
+    knots.dedup();
+    knots
+}
+
+/// The mean inner U integral of a face, `|M| / |v2 - v1|` for the fixed-order area `M` of
+/// the parameter box of `surface`: the scale the face's inner integrals are measured
+/// against. Each inner integral contributes its error times `|dv|` to the face, so an
+/// inner integral far below this mean cannot change the area by its relative error
+/// (#700). Infinite or empty boxes give 0, which keeps the budget purely relative.
+///
+/// `let scale = inner_mass_scale(&tool, Point3::new(0., 0., 0.))?;`
+fn inner_mass_scale(
+    surface: &BRepGPropFace,
+    location: martensite_tkmath::gp::Point3,
+) -> Result<f64, Failure> {
+    let (_, _, v1, v2) = surface.bounds()?;
+    let mut out = GaussProps::default();
+    BRepGPropGauss::new(GaussType::Sinert).compute_natural_surface(surface, location, &mut out)?;
+    let scale = (out.mass / (v2 - v1)).abs();
+    Ok(if scale.is_finite() { scale } else { 0.0 })
+}
 
 impl AdaptiveRun<'_, '_> {
     /// Both outer Gauss orders use the same inner convergence rule in strict mode (#407),
@@ -60,7 +114,11 @@ impl AdaptiveRun<'_, '_> {
             if self.strict_refinement {
                 let mass: f64 = self.u.inertia[..j].iter().map(|part| part.mass).sum();
                 // #407: reserve ten percent of the relative target for the inner integral.
-                self.state.eps_u = 0.1 * self.input.epsilon * mass.abs();
+                // #700: against the face's mean inner mass too, so an inner integral that
+                // nearly vanishes (a pole, a degenerate iso) is not refined to a relative
+                // target its noise cannot meet.
+                let scale = mass.abs().max(self.input.u_mass_scale);
+                self.state.eps_u = 0.1 * self.input.epsilon * scale;
                 self.state.error_u = self.u.error[..j].iter().sum();
                 let refine = self.is_verify && self.state.error_u > self.state.eps_u;
                 if !(refine || k_end == 1) {
@@ -157,3 +215,7 @@ impl AdaptiveRun<'_, '_> {
         };
     }
 }
+
+#[cfg(test)]
+#[path = "gauss_adaptive_u_tests.rs"]
+mod tests;
