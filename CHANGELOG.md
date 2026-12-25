@@ -9,7 +9,7 @@ follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Added section laws to the edge blend of `martensite-tkfillet`. `BRepFilletAPIMakeFillet::set_section_law` sets a conic section with a rho value (`SectionLaw::Conic`) or a curvature-continuous (G2) section (`SectionLaw::CurvatureContinuous`) on one contour. The G2 blend has the normal curvature of each face at its border, so it is 0 against a plane. A case that cannot be built is declined with the name `ChFi3d_SectionLawDecline` (#698).
-- Added the face-face blend to `martensite-tkfillet`. `FaceBlend::compute` makes a rolling-ball blend between two faces that share no edge, and `BRepFilletAPIMakeFaceBlend` puts it into a solid for any pair of face surfaces that meet in a corner beside the blend: both faces are trimmed along the contact curves and the blend face is put between them. A case with no geometric solution is declined with the name `ChFi3d_FaceBlendDecline` (#698).
+- Added the face-face blend to `martensite-tkfillet`. `FaceBlend::compute` makes a rolling-ball blend between two faces that share no edge, and `BRepFilletAPIMakeFaceBlend` puts it into a solid for any pair of face surfaces that meet in a corner beside the blend: both faces are trimmed along the contact curves and the blend face is put between them. The blend runs where the contacts of the ball lie on both faces. A case with no geometric solution is declined with the name `ChFi3d_FaceBlendDecline` (#698).
 
 ### Fixed
 
