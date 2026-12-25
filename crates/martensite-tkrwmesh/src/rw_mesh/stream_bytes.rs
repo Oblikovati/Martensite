@@ -54,3 +54,28 @@ pub fn rw_mesh_stream_bytes(
         _ => Ok(bytes),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{RwMeshStreamRefusal, rw_mesh_limit_in_bytes, rw_mesh_stream_bytes};
+    use std::io::Cursor;
+
+    #[test]
+    fn a_negative_limit_is_none() {
+        assert_eq!(rw_mesh_limit_in_bytes(-1), usize::MAX);
+        assert_eq!(rw_mesh_limit_in_bytes(2), 2 << 20);
+    }
+
+    #[test]
+    fn a_stream_within_the_limit_is_read_whole() {
+        let mut stream = Cursor::new(b"abc".to_vec());
+        assert_eq!(rw_mesh_stream_bytes(&mut stream, 3).unwrap(), b"abc");
+        let mut empty = Cursor::new(Vec::new());
+        let refusal = rw_mesh_stream_bytes(&mut empty, 3).unwrap_err();
+        assert_eq!(refusal, RwMeshStreamRefusal::Empty);
+        assert_eq!(
+            refusal.reason("a package"),
+            "is empty or missing; expected a package"
+        );
+    }
+}
