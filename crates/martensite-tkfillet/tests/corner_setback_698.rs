@@ -271,7 +271,7 @@ fn setback_on_the_rim_arc_is_measured_by_arc_length() {
         .iter()
         .map(|v| {
             let p = BRepTool::pnt(&topods::vertex(v).unwrap()).unwrap();
-            p.y().atan2(p.x())
+            martensite_cmath::atan2(p.y(), p.x())
         })
         .fold(f64::INFINITY, f64::min);
     assert!(

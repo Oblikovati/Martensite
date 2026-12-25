@@ -159,16 +159,14 @@ fn revolved_region(
         .ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
     let end = s.value(u0, v1)?;
     if end.distance(&p1) <= tol {
-        return Ok(BRepPrimAPIMakeRevol::full(&face, axis.clone(), false)?
+        return Ok(BRepPrimAPIMakeRevol::full(&face, *axis, false)?
             .shape()?
             .clone());
     }
     let angle = angle_about(axis, p1, end)?;
-    Ok(
-        BRepPrimAPIMakeRevol::new(&face, axis.clone(), angle, false)?
-            .shape()?
-            .clone(),
-    )
+    Ok(BRepPrimAPIMakeRevol::new(&face, *axis, angle, false)?
+        .shape()?
+        .clone())
 }
 
 /// The signed angle about `axis` that takes `from` to `to`, in `]-2 pi, 2 pi[`.
@@ -179,7 +177,7 @@ fn angle_about(axis: &Axis1, from: Point3, to: Point3) -> Result<f64, Failure> {
         v - d * v.dot(d)
     };
     let (a, b) = (radial(from), radial(to));
-    Ok(d.dot(a.crossed(b)).atan2(a.dot(b)))
+    Ok(martensite_cmath::atan2(d.dot(a.crossed(b)), a.dot(b)))
 }
 
 /// `BRepFilletAPIMakeFaceBlend`: the solid `shape` with a face-face blend of radius
