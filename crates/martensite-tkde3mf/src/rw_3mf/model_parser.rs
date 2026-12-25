@@ -2,7 +2,7 @@
 use super::model_unit::ModelUnit;
 use super::parsed_model::{
     ObjectContent, ObjectReference, ParsedMaterial, ParsedMesh, ParsedModel, ParsedObject,
-    Placement,
+    Placement, parse_placement,
 };
 use super::xml_cursor::{XmlCursor, XmlElement};
 use super::{CORE_NAMESPACE, invalid_file};
@@ -290,7 +290,7 @@ impl<'i> ModelParser<'i> {
                 }
                 let transform = child.attribute("transform")?;
                 let placement =
-                    transform.map_or(Ok(Placement::IDENTITY), |text| Placement::parse(&text))?;
+                    transform.map_or(Ok(Placement::IDENTITY), |text| parse_placement(&text))?;
                 references.push(ObjectReference { object, placement });
             }
             self.cursor.skip()?;
