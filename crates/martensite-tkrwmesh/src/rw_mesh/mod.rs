@@ -11,6 +11,7 @@ mod edge_iterator;
 mod face_iterator;
 mod material_map;
 mod material_map_files;
+mod mesh_shapes;
 mod mesh_weld;
 mod name_format;
 mod names;
@@ -18,6 +19,7 @@ mod node_attributes;
 mod number_text;
 mod placement;
 mod shape_iterator;
+mod stream_bytes;
 mod text_lines;
 mod triangulation_reader;
 mod triangulation_source;
@@ -36,6 +38,7 @@ pub use material_map::{
     RwMeshMaterialMap, RwMeshMaterialMapBase, RwMeshStyleHashPolicy, RwMeshStyleKey,
     add_material_to,
 };
+pub use mesh_shapes::{rw_mesh_compound_of, rw_mesh_joined, rw_mesh_triangulated_face};
 pub use mesh_weld::{RwMeshWeld, RwMeshWeldedMesh, RwMeshWriteError};
 pub use name_format::RwMeshNameFormat;
 pub use names::RwMesh;
@@ -43,6 +46,7 @@ pub use node_attributes::RwMeshNodeAttributes;
 pub use number_text::{double_precision_text, single_precision_text};
 pub use placement::RwMeshPlacement;
 pub use shape_iterator::{RwMeshShapeIterator, RwMeshShapeIteratorBase};
+pub use stream_bytes::{RwMeshStreamRefusal, rw_mesh_limit_in_bytes, rw_mesh_stream_bytes};
 pub use text_lines::split_text_lines;
 pub use triangulation_reader::{
     RwMeshLoadingStatistic, RwMeshTriangulationReader, RwMeshTriangulationReaderBase,

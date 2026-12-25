@@ -3,6 +3,10 @@
 //! Moved here from the 3MF reader so that the 3MF and glTF readers compose and apply node
 //! matrices the same way (#696).
 
+use super::RwMeshCoordinateSystemConverter;
+use martensite_tkmath::gp::Transform3;
+use martensite_tkmath::toploc::Location;
+
 /// An affine placement: three rows of the linear part and the translation, for column vectors.
 ///
 /// ```
@@ -49,6 +53,23 @@ impl RwMeshPlacement {
     }
 }
 
+impl RwMeshPlacement {
+    /// A rigid motion as a location in the target system, so that placements share their shape;
+    /// none for a scale, a shear or a mirror, which the reader bakes into the nodes. The kernel
+    /// test refuses them and does not change the numbers; `placement.rigid_location(&converter)`.
+    pub fn rigid_location(&self, converter: &RwMeshCoordinateSystemConverter) -> Option<Location> {
+        if *self == Self::IDENTITY {
+            return Some(Location::default());
+        }
+        if self.determinant() < 0.0 {
+            return None;
+        }
+        let mut trsf = Transform3::from_stored_rigid_coefficients(self.rows).ok()?;
+        converter.transform_transformation(&mut trsf);
+        Some(Location::new(trsf))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::RwMeshPlacement;
@@ -74,5 +95,24 @@ mod tests {
         assert_eq!(both.apply([1.0, 1.0, 1.0]), [4.0, 6.0, -8.0]);
         assert_eq!(both.determinant(), -8.0);
         assert_eq!(RwMeshPlacement::IDENTITY.after(&SHIFT), SHIFT);
+    }
+
+    #[test]
+    fn only_rigid_placements_have_a_location() {
+        let converter = super::RwMeshCoordinateSystemConverter::new();
+        assert!(
+            RwMeshPlacement::IDENTITY
+                .rigid_location(&converter)
+                .is_some()
+        );
+        let location = SHIFT.rigid_location(&converter).unwrap();
+        let moved = location.transformation().translation_part();
+        assert_eq!([moved.x(), moved.y(), moved.z()], [1.0, 2.0, 3.0]);
+        let mut scaled = SHIFT;
+        scaled.rows[0][0] = 2.0;
+        assert!(scaled.rigid_location(&converter).is_none());
+        let mut mirrored = SHIFT;
+        mirrored.rows[2][2] = -1.0;
+        assert!(mirrored.rigid_location(&converter).is_none());
     }
 }
