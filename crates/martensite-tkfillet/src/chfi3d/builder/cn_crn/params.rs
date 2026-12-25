@@ -5,11 +5,8 @@ use super::regul::end_point;
 use super::statics::{SurfType, calcul_p2d_on_surf, calcul_param, surf_index};
 use super::{Corner, indices};
 use crate::chfi_ds::CommonPoint;
-use crate::chfi_ds::lock;
 use crate::chfi3d::builder::ChFi3dBuilder;
-use crate::chfi3d::builder::spine_of;
 use crate::chfi3d::index_of_surf_data;
-use crate::chfi3d::setback::{setback_decline, setback_of};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
 use martensite_tkbrep::topexp;
@@ -59,29 +56,6 @@ impl ChFi3dBuilder {
         Ok(())
     }
 
-    /// The setbacks of the contours at the vertex (#698), after the meetings of the
-    /// neighbours: each one becomes the guide parameter of the end section, at the
-    /// setback along the contour from the vertex; then no neighbours meet and the plate
-    /// joins the ends. A decline when a setback is nearer to the vertex than where its
-    /// blend meets a neighbour, since the blends would overlap there.
-    pub(super) fn read_setbacks(&self, c: &mut Corner) -> Result<(), Failure> {
-        let mut any = false;
-        for ic in 0..c.nedge {
-            let Some(st) = c.cd[ic].as_ref() else {
-                continue;
-            };
-            let Some(setback) = setback_of(st, &c.v1)? else {
-                continue;
-            };
-            c.setback[ic] = Some(setback_param(c, ic, setback)?);
-            any = true;
-        }
-        if any {
-            c.oksea.iter_mut().for_each(|m| *m = false);
-            c.inters = false;
-        }
-        Ok(())
-    }
 
     /// `p(a, b)` and `i(a, b)` of the end of the edge `a` toward `b`: the vertex on a
     /// sharp edge (unless already on a continuing edge), else the end of the contour or,
@@ -126,41 +100,6 @@ impl ChFi3dBuilder {
         }
         Ok((d[0], d[1]))
     }
-}
-
-/// The guide parameter at `setback` along the contour `ic` from the vertex; a decline
-/// when it is nearer to the vertex than a meeting with a neighbour.
-fn setback_param(c: &Corner, ic: usize, setback: f64) -> Result<f64, Failure> {
-    let first = c.sens[ic] == 1;
-    let spine = spine_of(c.cd(ic)?)?;
-    let at_vertex = {
-        let g = lock(&spine);
-        if first {
-            g.first_parameter()
-        } else {
-            g.last_parameter()?
-        }
-    };
-    let target = if first {
-        at_vertex + setback
-    } else {
-        at_vertex - setback
-    };
-    let (icplus, icmoins) = indices(c.nedge, ic);
-    for (met, p) in [
-        (c.oksea[ic], c.p[ic][icplus]),
-        (c.oksea[icmoins], c.p[ic][icmoins]),
-    ] {
-        let nearer = if first { target < p } else { target > p };
-        if met && nearer {
-            return Err(setback_decline(&format!(
-                "setback = {setback} along contour {ic} is nearer to the vertex than its meeting with a neighbour at {}, expected at least {}",
-                (p - at_vertex).abs(),
-                (p - at_vertex).abs()
-            )));
-        }
-    }
-    Ok(target)
 }
 
 /// The parameter on the sharp edge `ic` moved from the vertex by the 3d `distance`

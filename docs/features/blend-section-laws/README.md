@@ -88,8 +88,11 @@ These cases are declined by the name `ChFi3d_FaceBlendDecline`:
 distance along the contour from an end vertex at which its blend stops. This is the
 semantics of a SolidWorks setback. A vertex with a setback goes to the plate corner
 (`PerformMoreThreeCorner`). The neighbours meet there first, as without a setback. Then
-each contour with a setback ends at the guide parameter that is `distance` from the
-vertex, on both faces, and the neighbours are taken as not meeting. The plate joins the
+each contour with a setback ends at the guide parameter of its section at arc length
+`distance` from the vertex. The arc length is measured along the contour edge to the
+projection of the section's contact point, with `AbscissaPoint::length_between`, and
+the parameter is found by bisection over the surface data nearest to the vertex. The
+section is set on both faces, and the neighbours are taken as not meeting. The plate joins the
 ends, and the face interferences of each stripe are cut at that parameter.
 
 These cases are declined by the name `ChFi3d_SetbackDecline`, and the decline reaches
@@ -99,7 +102,7 @@ the caller of `build` instead of being kept as a faulty vertex:
 - a vertex that does not end the contour;
 - a vertex where fewer than three blends meet;
 - a setback nearer to the vertex than the meeting of the blend with a neighbour, where
-  the blends would overlap.
+  the blends would overlap, or beyond the surface data nearest to the vertex.
 
 ## Evidence
 
@@ -131,7 +134,11 @@ loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A curved face is declined.
 - the volume is between `V0 - 8^3` and `V0`, where
   `V0 = 8000 - 3 (1 - pi/4) 25 (20 - 8)`.
 
-The volume is 7691.69. The same corner without a setback is 7699.02, so the setback
+On a quarter cylinder, the corner where the rim arc (radius 10) meets two straight
+edges takes a 5 mm setback. The torus blend of the rim starts at the angle 5/10 rad
+within 1e-6, which is the closed-form arc length.
+
+The box volume is 7691.69. The same corner without a setback is 7699.02, so the setback
 corner removes slightly more material, and the bound "between the no-setback value and
 the sharp box" does not hold. A setback of 2 is declined, because the blends meet at 5.
 
@@ -139,8 +146,6 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 - A face-face blend in a solid on faces that are not planar (declined by name). A
   curved guide needs the region to be swept along it, not extruded.
-- A setback distance is measured in guide parameter, which equals arc length on
-  straight edges. On curved contours it is not yet converted to arc length.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined
