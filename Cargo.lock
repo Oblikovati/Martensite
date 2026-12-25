@@ -915,6 +915,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "martensite-tkdegltf"
+version = "0.1.0"
+dependencies = [
+ "martensite-tkbrep",
+ "martensite-tkernel",
+ "martensite-tkg3d",
+ "martensite-tklcaf",
+ "martensite-tkmath",
+ "martensite-tkmesh",
+ "martensite-tkprim",
+ "martensite-tkrwmesh",
+ "martensite-tktopalgo",
+ "martensite-tkxcaf",
+ "serde_json",
+]
+
+[[package]]
 name = "martensite-tkdeiges"
 version = "0.14.2"
 dependencies = [
