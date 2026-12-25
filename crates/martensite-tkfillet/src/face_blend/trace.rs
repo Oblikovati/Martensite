@@ -99,11 +99,72 @@ fn curve_through(
     if found.len() == 1 {
         return Ok(found.remove(0));
     }
+    // An intersection can return one curve several times (both orientations, or split
+    // at a point such as a cone apex): those are one curve near the points.
+    if found.len() > 1 && one_curve_near(&found, points, tol)? {
+        let best = widest(&found);
+        return Ok(found.swap_remove(best));
+    }
     Err(face_blend_decline(&format!(
         "{} curves of the {what} pass through {points:?} of {} curves, expected one",
         found.len(),
         curves.len()
     )))
+}
+
+/// The arc length from a point at which two curves through it are compared; tol:none,
+/// it is a multiple of the contact tolerance, so that a crossing curve leaves the other
+/// by far more than the tolerance there while a tangent curvature defect stays below it.
+const COINCIDENCE_REACH: f64 = 100.;
+
+/// The point of `curve` at the arc length `s` (to first order) from its parameter `t`.
+fn point_along(curve: &dyn GeomCurve, t: f64, s: f64) -> Result<Point3, Failure> {
+    let (_, d) = curve.d1(t)?;
+    let speed = d.magnitude();
+    if speed == 0. {
+        return curve.value(t);
+    }
+    curve.value(t + s / speed)
+}
+
+/// Whether every curve of `found` runs along the first one on both sides of each
+/// point of `points`.
+fn one_curve_near(
+    found: &[(Handle<dyn GeomCurve>, Vec<f64>)],
+    points: &[Point3],
+    tol: f64,
+) -> Result<bool, Failure> {
+    let reach = COINCIDENCE_REACH * tol;
+    for (c, params) in &found[1..] {
+        let g = c
+            .get()
+            .ok_or_else(|| Failure::new("FaceBlend: null curve"))?;
+        for (i, &t) in params.iter().enumerate() {
+            for s in [-reach, reach] {
+                let q = point_along(g, t, s)?;
+                if parameter_on(&found[0].0, q, tol)?.is_none() || q.distance(&points[i]) <= tol {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The index of the curve of `found` with the widest parameter range, the first of
+/// equal ones.
+fn widest(found: &[(Handle<dyn GeomCurve>, Vec<f64>)]) -> usize {
+    let width = |c: &Handle<dyn GeomCurve>| {
+        c.get()
+            .map_or(0., |g| g.last_parameter() - g.first_parameter())
+    };
+    let mut best = 0;
+    for (i, f) in found.iter().enumerate().skip(1) {
+        if width(&f.0) > width(&found[best].0) {
+            best = i;
+        }
+    }
+    best
 }
 
 /// The trace of `surface` in `plane` through the contact point `p`.

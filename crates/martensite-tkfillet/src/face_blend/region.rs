@@ -10,6 +10,7 @@ use super::{FaceBlend, prism};
 use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Face, Shape, Shell, Solid, Vertex};
+use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomBSplineSurface, GeomSurface};
 use martensite_tkg3d::top_abs::ShapeEnum;
@@ -172,10 +173,10 @@ fn span_faces(
             use_of(&e.corner, false, None),
             use_of(&a.traces[i], false, None),
         ];
-        bounded_face(&own_copy(&bases[i])?, &uses, tol)
+        bounded_face(&own_copy(&bases[i])?, &uses)
     };
     Ok([
-        bounded_face(&own_copy(&blend_surface)?, &blend_uses, tol)?,
+        bounded_face(&own_copy(&blend_surface)?, &blend_uses)?,
         trimmed(0)?,
         trimmed(1)?,
     ])
@@ -183,13 +184,13 @@ fn span_faces(
 
 /// The end cap of an open blend at `cut`: the blend section and the traces of both
 /// faces to their corner, in the plane of the section.
-fn cap_face(cut: &Cut, tol: f64) -> Result<Face, Failure> {
+fn cap_face(cut: &Cut) -> Result<Face, Failure> {
     let uses = [
         use_of(&cut.section, true, None),
         use_of(&cut.traces[1], true, None),
         use_of(&cut.traces[0], false, None),
     ];
-    bounded_face(&cut.section_data.plane, &uses, tol)
+    bounded_face(&cut.section_data.plane, &uses)
 }
 
 /// The edges of `face` with the orientation they have in it.
@@ -244,7 +245,7 @@ fn coherent(faces: &[Face]) -> Result<Vec<Shape>, Failure> {
 
 /// The closed solid of `faces`, with tolerances measured from its geometry;
 /// Standard_Failure when it is not a valid solid.
-fn closed_solid(faces: &[Face], tol: f64) -> Result<Shape, Failure> {
+fn closed_solid(faces: &[Face]) -> Result<Shape, Failure> {
     let builder = BRepBuilder::default();
     let mut shell = Shell::default();
     builder.make_shell(&mut shell);
@@ -259,8 +260,9 @@ fn closed_solid(faces: &[Face], tol: f64) -> Result<Shape, Failure> {
     let mut solid = topods::solid(&shape)?;
     orient_closed_solid(&mut solid)?;
     let shape = solid.into_shape();
-    // The edge and vertex tolerances are measured from the curves and pcurves they join.
-    same_parameter_shape(&shape, tol, false)?;
+    // The edge and vertex tolerances are measured from the curves and pcurves they join,
+    // from the confusion up, not set to the search tolerance `tol`.
+    same_parameter_shape(&shape, precision::confusion(), false)?;
     update_tolerances(&shape, true)?;
     if !BRepCheckAnalyzer::new(&shape, true, false, false)?.is_valid()? {
         return Err(Failure::with_message(
@@ -321,8 +323,8 @@ pub(super) fn general_region(
         let (last, first) = (&cut_list[cut_list.len() - 1], &cut_list[0]);
         faces.extend(span_faces(blend, [last, first], (last.v, v1), bases, tol)?);
     } else {
-        faces.push(cap_face(&cut_list[0], tol)?);
-        faces.push(cap_face(&cut_list[1], tol)?);
+        faces.push(cap_face(&cut_list[0])?);
+        faces.push(cap_face(&cut_list[1])?);
     }
-    closed_solid(&faces, tol)
+    closed_solid(&faces)
 }

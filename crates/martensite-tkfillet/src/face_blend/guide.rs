@@ -81,10 +81,17 @@ fn oriented_choice(
     Ok(if dot < 0. { odd } else { odd + 1 })
 }
 
-/// The surface of `face` offset by `offset` along its surface normal.
+/// The surface of `face` offset by `offset` along its surface normal: the exact
+/// elementary equivalent of a plane or quadric (a sphere of the new radius, a moved
+/// cone), so that the guide is an exact intersection, else the offset surface.
 fn offset_of(face: &Face, offset: f64) -> Result<Handle<dyn GeomSurface>, Failure> {
     let s = BRepTool::surface(face)?;
-    Ok(Handle::new(GeomOffsetSurface::new(&s, offset, false)?).into_upcast())
+    let off = GeomOffsetSurface::new(&s, offset, false)?;
+    let exact = off.surface()?;
+    if exact.is_some() {
+        return Ok(exact);
+    }
+    Ok(Handle::new(off).into_upcast())
 }
 
 /// The only curve of the intersection of the offsets; a decline when there is none

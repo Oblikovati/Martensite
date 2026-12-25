@@ -5,6 +5,7 @@
 use super::trace::CurveRun;
 use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
 use martensite_tkbrep::topods::{self, Edge, Face, Vertex, Wire};
+use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine};
 use martensite_tkg3d::geom::{GeomCurve, GeomSurface};
@@ -95,21 +96,23 @@ fn period_shift(surface: &dyn GeomSurface, from: Point2, to: Point2) -> Result<V
 }
 
 /// The pcurve of `u` on `surface`, shifted by whole periods so that it starts at
-/// `previous`, the end of the use before it in the wire; with its tolerance.
+/// `previous`, the end of the use before it in the wire.
 fn use_pcurve(
     u: &EdgeUse<'_>,
     surface: &Handle<dyn GeomSurface>,
     previous: Option<Point2>,
-    tol: f64,
-) -> Result<(Handle<dyn Geom2dCurve>, f64), Failure> {
-    let (pc, reached) = match &u.pcurve {
-        Some(pc) => (pc.clone(), tol),
-        None => geom_proj_lib::curve2d_range_tolerance(
-            &u.edge.curve,
-            (u.edge.lo, u.edge.hi),
-            surface,
-            tol,
-        )?,
+) -> Result<Handle<dyn Geom2dCurve>, Failure> {
+    let pc = match &u.pcurve {
+        Some(pc) => pc.clone(),
+        None => {
+            geom_proj_lib::curve2d_range_tolerance(
+                &u.edge.curve,
+                (u.edge.lo, u.edge.hi),
+                surface,
+                precision::confusion(),
+            )?
+            .0
+        }
     };
     let c = pc.get().ok_or_else(|| {
         Failure::new(&format!("FaceBlend: no pcurve of the edge on [{}, {}] on its face, expected a curve on the surface", u.edge.lo, u.edge.hi))
@@ -121,7 +124,7 @@ fn use_pcurve(
     if let Some(p) = previous {
         c.translate(period_shift(s, start, p)?)?;
     }
-    Ok((pc, reached))
+    Ok(pc)
 }
 
 /// The samples of `pcurve` along the use `u`, in the order of the use.
@@ -154,19 +157,20 @@ fn signed_area(p: &[Point2]) -> f64 {
 pub(super) fn bounded_face(
     surface: &Handle<dyn GeomSurface>,
     uses: &[EdgeUse<'_>],
-    tol: f64,
 ) -> Result<Face, Failure> {
     let builder = BRepBuilder::default();
     let mut wire = BRepBuilderAPIMakeWire::new();
     let (mut previous, mut polygon) = (None, Vec::new());
     for u in uses {
-        let (pc, reached) = use_pcurve(u, surface, previous, tol)?;
+        let pc = use_pcurve(u, surface, previous)?;
+        // The tolerance a projection reports is not a measured deviation: every pcurve
+        // starts at the confusion, and SameParameter on the closed region measures it.
         builder.update_edge_pcurve(
             &u.edge.edge,
             &pc,
             surface,
             &Location::default(),
-            reached,
+            precision::confusion(),
             None,
         )?;
         let c = pc
