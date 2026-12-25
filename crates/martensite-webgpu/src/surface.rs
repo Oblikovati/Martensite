@@ -131,7 +131,7 @@ pub(crate) fn present_scene_to_target(
     };
 
     // Preserve sRGB bytes 1:1 when presenting into non-sRGB browser surfaces (Bgra8Unorm/Rgba8Unorm).
-    let src_view_format = if target_format.is_srgb() {
+    let src_view_format = if target_format.has_srgb_suffix() {
         scene_tex.format()
     } else {
         wgpu::TextureFormat::Rgba8Unorm
@@ -225,7 +225,7 @@ impl WebGpuWindowPresenter {
                 .formats
                 .iter()
                 .copied()
-                .find(|f| f.is_srgb())
+                .find(|f| f.has_srgb_suffix())
                 .or_else(|| caps.formats.first().copied())
                 .unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb);
             let (w, h) = win.size();
@@ -420,6 +420,7 @@ mod tests {
                     | wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let mut encoder = dev
                 .device
