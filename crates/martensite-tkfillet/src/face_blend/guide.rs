@@ -9,7 +9,7 @@ use martensite_tkbrep::topods::{self, Face};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomCurve, GeomOffsetSurface, GeomSurface};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
-use martensite_tkgeomalgo::geom_api::{ProjectPointOnCurve, ProjectPointOnSurf};
+use martensite_tkgeomalgo::geom_api::{ExtremaCurveCurve, ProjectPointOnCurve, ProjectPointOnSurf};
 use martensite_tkgeomalgo::geom_int::{GeomIntIntSS, GeomIntIntSSApprox};
 use martensite_tkgeombase::extrema::ExtAlgo;
 
@@ -113,8 +113,42 @@ fn single_guide(
     }
 }
 
-/// The range of the guide parameters of the vertices of both faces.
-fn vertex_range(curve: &Handle<dyn GeomCurve>, faces: [&Face; 2]) -> Result<(f64, f64), Failure> {
+/// Whether the contact curve of the ball along `guide` crosses the boundary of `face`:
+/// an edge of the face, other than a seam, comes within `radius` of the guide. The face
+/// surface is at the distance `radius` from the guide only at the contacts, so an edge
+/// that comes that near meets the contact curve.
+fn contact_leaves(
+    face: &Face,
+    guide: &Handle<dyn GeomCurve>,
+    radius: f64,
+) -> Result<bool, Failure> {
+    let mut ex = Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)?;
+    while ex.more() {
+        let edge = topods::edge(ex.current())?;
+        ex.next()?;
+        let (c, first, last) = BRepTool::curve(&edge)?;
+        if c.is_null() || BRepTool::is_closed_on_face(&edge, face)? {
+            continue;
+        }
+        let g = guide
+            .get()
+            .ok_or_else(|| Failure::new("FaceBlend: null guide"))?;
+        let range = (g.first_parameter(), g.last_parameter());
+        let mut ext = ExtremaCurveCurve::with_ranges(&c, guide, (first, last), range)?;
+        if ext.total_lower_distance()? <= radius + INTERSECTION_TOLERANCE {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The range of the guide parameters of the vertices of both faces, or the whole of a
+/// closed guide that the contacts follow inside both faces.
+fn vertex_range(
+    curve: &Handle<dyn GeomCurve>,
+    faces: [&Face; 2],
+    radius: f64,
+) -> Result<(f64, f64), Failure> {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for face in faces {
         let mut ex = Explorer::new(face, ShapeEnum::Vertex, ShapeEnum::Shape)?;
@@ -128,13 +162,15 @@ fn vertex_range(curve: &Handle<dyn GeomCurve>, faces: [&Face; 2]) -> Result<(f64
             ex.next()?;
         }
     }
-    // Faces that close around a closed guide (all their vertices on one seam) cover it
-    // whole; the seam is one point, whatever its parameters.
+    // On a closed guide whose contacts leave neither face, the faces cover it whole,
+    // whatever the projections of their vertices are.
     let c = curve
         .get()
         .ok_or_else(|| Failure::new("FaceBlend: null guide"))?;
-    let seam = lo <= hi && c.value(lo)?.distance(&c.value(hi)?) <= INTERSECTION_TOLERANCE;
-    if seam && c.is_closed()? {
+    if c.is_closed()?
+        && !contact_leaves(faces[0], curve, radius)?
+        && !contact_leaves(faces[1], curve, radius)?
+    {
         return Ok((c.first_parameter(), c.last_parameter()));
     }
     if lo < hi {
@@ -163,7 +199,7 @@ impl FaceBlendGuide {
         let o1 = offset_of(face1, signs[0] * radius)?;
         let o2 = offset_of(face2, signs[1] * radius)?;
         let curve = single_guide(&o1, &o2, radius)?;
-        let range = vertex_range(&curve, [face1, face2])?;
+        let range = vertex_range(&curve, [face1, face2], radius)?;
         let surfaces = [
             Handle::new(BRepAdaptorSurface::with_face(face1, true)?),
             Handle::new(BRepAdaptorSurface::with_face(face2, true)?),
