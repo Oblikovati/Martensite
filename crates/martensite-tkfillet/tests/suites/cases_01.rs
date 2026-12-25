@@ -66,6 +66,8 @@ pub mod modalg_7_bug25478_2;
 pub mod modalg_7_bug25879;
 #[path = "../public_builder_surface.rs"]
 pub mod public_builder_surface;
+#[path = "../set_continuity_701.rs"]
+pub mod set_continuity_701;
 #[path = "../tangency_graphs_native.rs"]
 pub mod tangency_graphs_native;
 #[path = "../tkbo_blended_fuse.rs"]
@@ -78,5 +80,3 @@ pub mod tolblend_simple_a2;
 pub mod tolblend_simple_a3;
 #[path = "../tolblend_simple_a4.rs"]
 pub mod tolblend_simple_a4;
-#[path = "../set_continuity_701.rs"]
-pub mod set_continuity_701;
