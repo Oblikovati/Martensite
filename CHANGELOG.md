@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added section laws to the edge blend of `martensite-tkfillet`. `BRepFilletAPIMakeFillet::set_section_law` sets a conic section with a rho value (`SectionLaw::Conic`) or a curvature-continuous (G2) section (`SectionLaw::CurvatureContinuous`) on one contour. The G2 blend has the normal curvature of each face at its border, so it is 0 against a plane. A case that cannot be built is declined with the name `ChFi3d_SectionLawDecline` (#698).
+
+### Fixed
+
+- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed because the sweep approximation knows only C0, C1 and C2. These values are now kept as `C1` and `C2`, which imply them (#698).
+
 ## [0.18.6] - 2026-12-23
 
 ### Added
