@@ -1644,8 +1644,10 @@ martensite-tkfillet	BRepBlendSurfPointEvolRadInv	shareable	immutable value or Se
 martensite-tkfillet	BRepBlendSurfRstConstRad	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendSurfRstEvolRad	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeChamfer	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	BRepFilletAPIMakeFaceBlend	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeFillet	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeFillet2d	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	BallSide	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BlendPoint	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BlendSectionGenerator	thread-confined	uses Rc/RefCell interior state pending Wave 1-3 removal (#62/#65)
 martensite-tkfillet	BlendSide	shareable	immutable value or Send + Sync handle/builder contract

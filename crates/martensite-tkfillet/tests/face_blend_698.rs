@@ -128,3 +128,129 @@ fn parallel_faces_too_far_apart_are_declined_by_name() {
         "{error:?}"
     );
 }
+
+mod in_a_solid {
+    use super::*;
+    use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
+    use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
+    use martensite_tkbrep::topexp::Explorer;
+    use martensite_tkbrep::topods::{self, Shape};
+    use martensite_tkfillet::brep_fillet_api::BRepFilletAPIMakeChamfer;
+    use martensite_tkfillet::face_blend::{BRepFilletAPIMakeFaceBlend, BallSide};
+    use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+    use martensite_tkg3d::top_abs::ShapeEnum;
+    use martensite_tkmath::geom_abs::SurfaceType;
+    use martensite_tkernel::message::ProgressRange;
+    use martensite_tkprim::brep_prim_api::BRepPrimAPIMakeBox;
+    use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape;
+    use martensite_tktopalgo::brep_check::BRepCheckAnalyzer;
+
+    fn cuboid(a: (f64, f64, f64), b: (f64, f64, f64)) -> Shape {
+        BRepPrimAPIMakeBox::from_points(Point3::new(a.0, a.1, a.2), Point3::new(b.0, b.1, b.2))
+            .unwrap()
+            .shape()
+            .unwrap()
+            .clone()
+    }
+
+    fn volume(s: &Shape) -> f64 {
+        let mut p = GProps::new();
+        BRepGProp::volume_properties(s, &mut p, false, false, false).unwrap();
+        p.mass()
+    }
+
+    /// The largest planar face of `s` whose plane passes through `p` with the normal
+    /// `n` (a coplanar face can be split by the booleans that make the solid).
+    fn face_at(s: &Shape, p: Point3, n: (f64, f64, f64)) -> Face {
+        let mut best: Option<(f64, Face)> = None;
+        let mut ex = Explorer::new(s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
+        while ex.more() {
+            let f = topods::face(ex.current()).unwrap();
+            let a = BRepAdaptorSurface::with_face(&f, true).unwrap();
+            if a.get_type().unwrap() == SurfaceType::Plane {
+                let pl = a.plane().unwrap();
+                let d = pl.axis().direction();
+                let o = pl.location();
+                let parallel = (d.x() * n.0 + d.y() * n.1 + d.z() * n.2).abs() > 1. - 1e-9;
+                let on = ((p.x() - o.x()) * d.x() + (p.y() - o.y()) * d.y() + (p.z() - o.z()) * d.z()).abs() < 1e-9;
+                let a = area(&f);
+                if parallel && on && best.as_ref().is_none_or(|b| a > b.0) {
+                    best = Some((a, f));
+                }
+            }
+            ex.next().unwrap();
+        }
+        best.map(|b| b.1).unwrap_or_else(|| panic!("no face through {p:?}"))
+    }
+
+    /// A floor slab and a wall block with a groove between them, so the floor top
+    /// (z = 0, x <= 11.5) and the wall face (x = 12, z >= -1) share no edge.
+    fn floor_groove_wall() -> Shape {
+        let slab = cuboid((0., 0., -5.), (12., LENGTH, 0.));
+        let wall = cuboid((12., 0., -5.), (15., LENGTH, 10.));
+        let joined = BRepAlgoAPIFuse::from_shapes(&slab, &wall).unwrap().shape().to_shape();
+        let groove = cuboid((11.5, 0., -1.), (12., LENGTH, 0.));
+        BRepAlgoAPICut::from_shapes(&joined, &groove).unwrap().shape().to_shape()
+    }
+
+    fn valid(s: &Shape) -> bool {
+        BRepCheckAnalyzer::new(s, true, false, false).unwrap().is_valid().unwrap()
+    }
+
+    #[test]
+    fn outside_ball_adds_the_region_between_the_quarter_cylinder_and_the_corner() {
+        let s = floor_groove_wall();
+        let floor = face_at(&s, Point3::new(5., 5., 0.), (0., 0., 1.));
+        let wall = face_at(&s, Point3::new(12., 5., 5.), (1., 0., 0.));
+        let made = BRepFilletAPIMakeFaceBlend::new(&s, &floor, &wall, R, FaceBlendOptions::default()).unwrap();
+        assert!(valid(made.shape()));
+        let added = (1. - std::f64::consts::FRAC_PI_4) * R * R * LENGTH;
+        let got = volume(made.shape()) - volume(&s);
+        assert!((got - added).abs() < 1e-3, "{got} vs {added}");
+    }
+
+    #[test]
+    fn inside_ball_removes_the_corner_beyond_a_chamfer() {
+        // A 12 x 10 x 12 block with a 1 mm chamfer on the edge x = 12, z = 12: the top and
+        // the side share no edge. A 3 mm ball inside removes the square corner of side 3
+        // minus the quarter disk, less the chamfer triangle already gone.
+        let block = cuboid((0., 0., 0.), (12., LENGTH, 12.));
+        let mut ch = BRepFilletAPIMakeChamfer::new(&block).unwrap();
+        let mut ex = Explorer::new(&block, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
+        while ex.more() {
+            let e = topods::edge(ex.current()).unwrap();
+            let c = martensite_tkbrep::brep_adaptor::BRepAdaptorCurve::with_edge(&e).unwrap();
+            use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
+            let m = c.value(0.5 * (c.first_parameter().unwrap() + c.last_parameter().unwrap())).unwrap();
+            if (m.x() - 12.).abs() < 1e-9 && (m.z() - 12.).abs() < 1e-9 {
+                ch.add_with_dist(1., &e).unwrap();
+            }
+            ex.next().unwrap();
+        }
+        ch.build(&ProgressRange::default()).unwrap();
+        let s = ch.shape().unwrap().clone();
+        let top = face_at(&s, Point3::new(5., 5., 12.), (0., 0., 1.));
+        let side = face_at(&s, Point3::new(12., 5., 5.), (1., 0., 0.));
+        let options = FaceBlendOptions { side: BallSide::Inside, ..FaceBlendOptions::default() };
+        let made = BRepFilletAPIMakeFaceBlend::new(&s, &top, &side, 3., options).unwrap();
+        assert!(valid(made.shape()));
+        let removed = ((1. - std::f64::consts::FRAC_PI_4) * 9. - 0.5) * LENGTH;
+        let got = volume(&s) - volume(made.shape());
+        assert!((got - removed).abs() < 1e-3, "{got} vs {removed}");
+    }
+
+    #[test]
+    fn a_curved_face_is_declined_by_name_in_a_solid() {
+        let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::new(3., 10.).shape().unwrap().clone();
+        let mut faces = Vec::new();
+        let mut ex = Explorer::new(&s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
+        while ex.more() {
+            faces.push(topods::face(ex.current()).unwrap());
+            ex.next().unwrap();
+        }
+        let curved = faces.iter().find(|f| BRepAdaptorSurface::with_face(f, true).unwrap().get_type().unwrap() != SurfaceType::Plane).unwrap();
+        let flat = faces.iter().find(|f| BRepAdaptorSurface::with_face(f, true).unwrap().get_type().unwrap() == SurfaceType::Plane).unwrap();
+        let error = BRepFilletAPIMakeFaceBlend::new(&s, curved, flat, 1., FaceBlendOptions::default()).err().unwrap();
+        assert!(format!("{error:?}").contains(FACE_BLEND_DECLINE), "{error:?}");
+    }
+}

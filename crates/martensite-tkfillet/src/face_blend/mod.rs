@@ -3,7 +3,10 @@
 //! sections, the walking and the approximation are the ones of the edge blend, so every
 //! section law applies.
 mod guide;
+mod solid;
 mod walk;
+
+pub use solid::{BRepFilletAPIMakeFaceBlend, BallSide};
 
 use guide::FaceBlendGuide;
 
@@ -41,6 +44,8 @@ pub struct FaceBlendOptions {
     pub fleche: f64,
     /// The section law of the blend.
     pub law: SectionLaw,
+    /// The side of the material the ball rolls on.
+    pub side: BallSide,
 }
 
 impl Default for FaceBlendOptions {
@@ -51,6 +56,7 @@ impl Default for FaceBlendOptions {
             tol_angular: 1e-2,
             fleche: 1e-6,
             law: SectionLaw::Circular,
+            side: BallSide::Outside,
         }
     }
 }
@@ -68,8 +74,8 @@ pub struct FaceBlend {
 }
 
 impl FaceBlend {
-    /// The blend of radius `radius` between `face1` and `face2`, with the ball on the
-    /// side of both face normals; a decline named `FACE_BLEND_DECLINE` when no ball of
+    /// The blend of radius `radius` between `face1` and `face2`, with the ball on
+    /// `options.side` of the material; a decline named `FACE_BLEND_DECLINE` when no ball of
     /// the radius touches both faces.
     ///
     /// ```ignore
@@ -87,7 +93,7 @@ impl FaceBlend {
                 "radius = {radius}, expected a positive radius"
             )));
         }
-        let guide = FaceBlendGuide::compute(face1, face2, radius)?;
+        let guide = FaceBlendGuide::compute(face1, face2, radius, options.side)?;
         walk::walk_and_approximate(&guide, radius, options)
     }
 

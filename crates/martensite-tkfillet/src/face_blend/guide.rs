@@ -9,7 +9,8 @@ use martensite_tkbrep::topods::{self, Face};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomCurve, GeomOffsetSurface, GeomSurface};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
-use martensite_tkgeomalgo::geom_api::ProjectPointOnCurve;
+use martensite_tkgeomalgo::geom_api::{ProjectPointOnCurve, ProjectPointOnSurf};
+use martensite_tkgeombase::extrema::ExtAlgo;
 use martensite_tkgeomalgo::geom_int::{GeomIntIntSS, GeomIntIntSSApprox};
 
 /// The tolerance of the offset intersection; tol:modelling, the confusion of the kernel.
@@ -51,6 +52,30 @@ pub(crate) fn choice_of(signs: [f64; 2]) -> i32 {
             r1 == -signs[0] && r2 == -signs[1]
         })
         .unwrap_or(1)
+}
+
+/// The choice of the fillet function: its pair from the center sides, and its parity
+/// from the orientation of the guide. With `m_i` the unit normals from each contact
+/// toward the center, the native odd choices have `(m1 x m2) . guide' < 0`.
+fn oriented_choice(
+    bases: &[Handle<dyn GeomSurface>; 2],
+    curve: &Handle<dyn GeomCurve>,
+    t: f64,
+    signs: [f64; 2],
+) -> Result<i32, Failure> {
+    let (center, dg) = curve
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null guide"))?
+        .d1(t)?;
+    let mut m = [martensite_tkmath::gp::Vector3::default(); 2];
+    for (i, base) in bases.iter().enumerate() {
+        let (u, v) = ProjectPointOnSurf::with_surface(center, base, ExtAlgo::Grad)?
+            .lower_distance_parameters()?;
+        let d = base.get().ok_or_else(|| Failure::new("FaceBlend: null surface"))?.d1(u, v)?;
+        m[i] = d.d1u.crossed(d.d1v) * signs[i];
+    }
+    let odd = choice_of(signs);
+    Ok(if m[0].crossed(m[1]).dot(dg) < 0. { odd } else { odd + 1 })
 }
 
 /// The surface of `face` offset by `offset` along its surface normal.
@@ -109,8 +134,15 @@ fn vertex_range(curve: &Handle<dyn GeomCurve>, faces: [&Face; 2]) -> Result<(f64
 
 impl FaceBlendGuide {
     /// The guide of the blend of radius `radius` between `face1` and `face2`.
-    pub(crate) fn compute(face1: &Face, face2: &Face, radius: f64) -> Result<Self, Failure> {
-        let signs = [normal_sign(face1), normal_sign(face2)];
+    pub(crate) fn compute(
+        face1: &Face,
+        face2: &Face,
+        radius: f64,
+        side: super::BallSide,
+    ) -> Result<Self, Failure> {
+        // Inside the material the ball is on the side of the inner normals.
+        let k = if side == super::BallSide::Inside { -1. } else { 1. };
+        let signs = [k * normal_sign(face1), k * normal_sign(face2)];
         let o1 = offset_of(face1, signs[0] * radius)?;
         let o2 = offset_of(face2, signs[1] * radius)?;
         let curve = single_guide(&o1, &o2, radius)?;
@@ -120,12 +152,13 @@ impl FaceBlendGuide {
             Handle::new(BRepAdaptorSurface::with_face(face2, true)?),
         ];
         let bases = [BRepTool::surface(face1)?, BRepTool::surface(face2)?];
+        let choix = oriented_choice(&bases, &curve, 0.5 * (range.0 + range.1), signs)?;
         Ok(Self {
             bases,
             surfaces,
             curve,
             range,
-            choix: choice_of(signs),
+            choix,
         })
     }
 }
