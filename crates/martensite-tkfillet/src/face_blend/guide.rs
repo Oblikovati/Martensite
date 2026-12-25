@@ -10,8 +10,8 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomCurve, GeomOffsetSurface, GeomSurface};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkgeomalgo::geom_api::{ProjectPointOnCurve, ProjectPointOnSurf};
-use martensite_tkgeombase::extrema::ExtAlgo;
 use martensite_tkgeomalgo::geom_int::{GeomIntIntSS, GeomIntIntSSApprox};
+use martensite_tkgeombase::extrema::ExtAlgo;
 
 /// The tolerance of the offset intersection; tol:modelling, the confusion of the kernel.
 const INTERSECTION_TOLERANCE: f64 = 1e-7;
@@ -71,11 +71,18 @@ fn oriented_choice(
     for (i, base) in bases.iter().enumerate() {
         let (u, v) = ProjectPointOnSurf::with_surface(center, base, ExtAlgo::Grad)?
             .lower_distance_parameters()?;
-        let d = base.get().ok_or_else(|| Failure::new("FaceBlend: null surface"))?.d1(u, v)?;
+        let d = base
+            .get()
+            .ok_or_else(|| Failure::new("FaceBlend: null surface"))?
+            .d1(u, v)?;
         m[i] = d.d1u.crossed(d.d1v) * signs[i];
     }
     let odd = choice_of(signs);
-    Ok(if m[0].crossed(m[1]).dot(dg) < 0. { odd } else { odd + 1 })
+    Ok(if m[0].crossed(m[1]).dot(dg) < 0. {
+        odd
+    } else {
+        odd + 1
+    })
 }
 
 /// The surface of `face` offset by `offset` along its surface normal.
@@ -141,7 +148,11 @@ impl FaceBlendGuide {
         side: super::BallSide,
     ) -> Result<Self, Failure> {
         // Inside the material the ball is on the side of the inner normals.
-        let k = if side == super::BallSide::Inside { -1. } else { 1. };
+        let k = if side == super::BallSide::Inside {
+            -1.
+        } else {
+            1.
+        };
         let signs = [k * normal_sign(face1), k * normal_sign(face2)];
         let o1 = offset_of(face1, signs[0] * radius)?;
         let o2 = offset_of(face2, signs[1] * radius)?;

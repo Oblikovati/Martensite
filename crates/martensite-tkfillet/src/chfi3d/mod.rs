@@ -11,6 +11,8 @@ pub use builder::{
 pub use builder0::*;
 pub use ch_builder::ChFi3dChBuilder;
 pub use fil_builder::ChFi3dFilBuilder;
+mod setback;
+pub use setback::SETBACK_DECLINE;
 mod concave_side;
 mod fillet_shape;
 pub use fillet_shape::FilletShape;

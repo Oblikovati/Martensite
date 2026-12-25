@@ -5,6 +5,7 @@ mod radius;
 use super::spine::{SpineData, SpineObject};
 use super::{ElSpine, errors::domain_error};
 use crate::blend_func::SectionLaw;
+use martensite_tkbrep::topods::Vertex;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkgeomalgo::law::LawFunction;
@@ -32,6 +33,8 @@ pub struct FilSpine {
     laws: Vec<Handle<dyn LawFunction>>,
     /// The section law of the contour (#698).
     section_law: SectionLaw,
+    /// The corner setbacks at the end vertices of the contour (#698).
+    setbacks: Vec<(Vertex, f64)>,
 }
 impl_transient!(FilSpine, "ChFiDSFilSpine", dyn SpineObject, interfaces: [dyn SpineObject]);
 
@@ -59,6 +62,7 @@ impl FilSpine {
             par_and_rad: Vec::new(),
             laws: Vec::new(),
             section_law: SectionLaw::Circular,
+            setbacks: Vec::new(),
         }
     }
 
@@ -66,6 +70,24 @@ impl FilSpine {
     /// `spine.section_law().is_circular()`.
     pub fn section_law(&self) -> SectionLaw {
         self.section_law
+    }
+
+    /// The corner setback of the contour at `vertex` (#698): the distance from the
+    /// vertex at which the blend stops so that the corner patch starts there; None
+    /// when the corner is built from the meeting of the blends;
+    /// `spine.setback(&vertex)`.
+    pub fn setback(&self, vertex: &Vertex) -> Option<f64> {
+        self.setbacks
+            .iter()
+            .find(|(v, _)| v.is_same(vertex))
+            .map(|(_, d)| *d)
+    }
+
+    /// Sets the corner setback at `vertex`, replacing an earlier one (#698); the caller
+    /// checks that `vertex` ends the contour; `spine.set_setback(&vertex, 8.0)`.
+    pub fn set_setback(&mut self, vertex: &Vertex, distance: f64) {
+        self.setbacks.retain(|(v, _)| !v.is_same(vertex));
+        self.setbacks.push((vertex.clone(), distance));
     }
 
     /// Sets the section law of the contour (#698);

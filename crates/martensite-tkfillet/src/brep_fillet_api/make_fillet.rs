@@ -272,6 +272,16 @@ impl BRepFilletAPIMakeFillet {
         self.my_builder.set_section_law(law, ic)
     }
 
+    /// The corner setback of the contour `ic` at its end vertex `v` (#698): where three
+    /// or more blends meet at `v`, this blend stops at `distance` from `v` and a patch
+    /// fills the corner. Declined by the name `SETBACK_DECLINE` for a distance that is
+    /// not positive, a vertex that does not end the contour, a vertex with fewer than
+    /// three blends, or a distance nearer to the vertex than where the blend ends;
+    /// `api.set_setback(1, &vertex, 8.0)?`.
+    pub fn set_setback(&mut self, ic: i32, v: &Vertex, distance: f64) -> Result<(), Failure> {
+        self.my_builder.set_setback(ic, v, distance)
+    }
+
     /// The section law of the contour `ic` (#698); `api.section_law(1)?`.
     pub fn section_law(&self, ic: i32) -> Result<SectionLaw, Failure> {
         self.my_builder.section_law(ic)

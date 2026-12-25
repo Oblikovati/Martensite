@@ -42,6 +42,8 @@ pub mod encoderegularity_a5;
 pub mod encoderegularity_a6;
 #[path = "../encoderegularity_a7.rs"]
 pub mod encoderegularity_a7;
+#[path = "../corner_setback_698.rs"]
+pub mod corner_setback_698;
 #[path = "../face_blend_698.rs"]
 pub mod face_blend_698;
 #[path = "../fillet_contour_regressions.rs"]

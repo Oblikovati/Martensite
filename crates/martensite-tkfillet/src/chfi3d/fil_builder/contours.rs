@@ -4,6 +4,7 @@ use super::{ChFi3dFilBuilder, not_fillet_spine};
 use crate::blend_func::SectionLaw;
 use crate::chfi_ds::{CircSection, FilSpine, SpineHandle, Stripe, lock, shared};
 use crate::chfi3d::builder::ChFi3dBuilderOps;
+use crate::chfi3d::setback::setback_decline;
 use martensite_tkbrep::topods::{Edge, Face, Vertex};
 use martensite_tkernel::ncollection::HArray1;
 use martensite_tkernel::standard::{Failure, Handle};
@@ -92,6 +93,30 @@ impl ChFi3dFilBuilder {
             Ok(())
         })?
         .ok_or_else(|| contour_out_of_range(ic, self.base.nb_elements()))
+    }
+
+    /// The corner setback of the contour `ic` at its end vertex `v` (#698): the blend
+    /// stops at `distance` from `v` and the corner patch fills the rest. A decline named
+    /// `SETBACK_DECLINE` for a distance that is not positive or a vertex that does not
+    /// end the contour; `b.set_setback(1, &vertex, 8.0)?`.
+    pub fn set_setback(&mut self, ic: i32, v: &Vertex, distance: f64) -> Result<(), Failure> {
+        if distance.is_nan() || distance <= 0. {
+            return Err(setback_decline(&format!(
+                "setback = {distance}, expected a positive distance"
+            )));
+        }
+        let nb = self.base.nb_elements();
+        self.with_fil_spine(ic, |f| {
+            let ends = (f.first_vertex()?, f.last_vertex()?);
+            if !ends.0.is_same(v) && !ends.1.is_same(v) {
+                return Err(setback_decline(&format!(
+                    "setback at a vertex that does not end contour {ic}, expected one of its two end vertices"
+                )));
+            }
+            f.set_setback(v, distance);
+            Ok(())
+        })?
+        .ok_or_else(|| contour_out_of_range(ic, nb))
     }
 
     /// The section law of the contour `ic` (#698); Standard_OutOfRange naming `ic`

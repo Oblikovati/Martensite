@@ -12,8 +12,8 @@ use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{Point3, Vector3};
 use martensite_tkprim::brep_prim_api::BRepPrimAPIMakePrism;
 use martensite_tktopalgo::brep_builder_api::{
-    BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeFace, BRepBuilderAPIMakeShape, BRepBuilderAPIMakeVertex,
-    BRepBuilderAPIMakeWire,
+    BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeFace, BRepBuilderAPIMakeShape,
+    BRepBuilderAPIMakeVertex, BRepBuilderAPIMakeWire,
 };
 use martensite_tktopalgo::brep_check::BRepCheckAnalyzer;
 
@@ -42,7 +42,10 @@ fn plane_normal(face: &Face) -> Result<Vector3, Failure> {
 
 /// The first section of the blend (`u` runs across it) and its parameter range.
 fn first_section(blend: &FaceBlend) -> Result<(Handle<dyn GeomCurve>, [f64; 4]), Failure> {
-    let s = blend.surface.get().ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
+    let s = blend
+        .surface
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
     let (u0, u1, v0, v1) = s.bounds();
     Ok((s.v_iso(v0)?, [u0, u1, v0, v1]))
 }
@@ -52,7 +55,9 @@ fn first_section(blend: &FaceBlend) -> Result<(Handle<dyn GeomCurve>, [f64; 4]),
 fn apex(p1: Point3, d1: Vector3, p2: Point3, n2: Vector3) -> Result<Point3, Failure> {
     let den = d1.dot(n2);
     if den == 0. {
-        return Err(face_blend_decline("the section tangent is parallel to the second face, expected faces that open below 180 degrees"));
+        return Err(face_blend_decline(
+            "the section tangent is parallel to the second face, expected faces that open below 180 degrees",
+        ));
     }
     let k = Vector3::between(p1, p2).dot(n2) / den;
     Ok(p1.translated(d1 * k))
@@ -61,7 +66,9 @@ fn apex(p1: Point3, d1: Vector3, p2: Point3, n2: Vector3) -> Result<Point3, Fail
 /// The planar face between the first section and the two tangent legs to the apex.
 fn corner_section(blend: &FaceBlend, n2: Vector3) -> Result<(Face, Vector3), Failure> {
     let (curve, [u0, u1, v0, v1]) = first_section(blend)?;
-    let c = curve.get().ok_or_else(|| Failure::new("FaceBlend: null section"))?;
+    let c = curve
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null section"))?;
     let ((p1, d1), p2) = (c.d1(u0)?, c.value(u1)?);
     let t = apex(p1, d1, p2, n2)?;
     let vertex = |p: Point3| BRepBuilderAPIMakeVertex::new(p)?.vertex();
@@ -71,7 +78,10 @@ fn corner_section(blend: &FaceBlend, n2: Vector3) -> Result<(Face, Vector3), Fai
     let leg1 = BRepBuilderAPIMakeEdge::from_vertices(&apex_v, &a)?.edge()?;
     let wire = BRepBuilderAPIMakeWire::from_three_edges(&arc, &leg2, &leg1)?.wire()?;
     let face = BRepBuilderAPIMakeFace::from_wire(&wire, true)?.face()?;
-    let s = blend.surface.get().ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
+    let s = blend
+        .surface
+        .get()
+        .ok_or_else(|| Failure::new("FaceBlend: null surface"))?;
     Ok((face, Vector3::between(s.value(u0, v0)?, s.value(u0, v1)?)))
 }
 
@@ -91,7 +101,12 @@ fn combined(shape: &Shape, region: &Shape, side: BallSide) -> Result<Shape, Fail
     if done {
         return Ok(result);
     }
-    Err(Failure::with_message("Standard_Failure", &format!("face blend: the {side:?} boolean with the corner region failed, expected a done boolean")))
+    Err(Failure::with_message(
+        "Standard_Failure",
+        &format!(
+            "face blend: the {side:?} boolean with the corner region failed, expected a done boolean"
+        ),
+    ))
 }
 
 /// `BRepFilletAPIMakeFaceBlend`: the solid `shape` with a face-face blend of radius
@@ -120,12 +135,22 @@ impl BRepFilletAPIMakeFaceBlend {
         let n2 = plane_normal(face2)?;
         let blend = FaceBlend::compute(face1, face2, radius, options)?;
         let (section, along) = corner_section(&blend, n2)?;
-        let region = BRepPrimAPIMakePrism::new(&section.into_shape(), along, false, true)?.shape()?.clone();
+        let region = BRepPrimAPIMakePrism::new(&section.into_shape(), along, false, true)?
+            .shape()?
+            .clone();
         let result = combined(shape, &region, options.side)?;
         if !BRepCheckAnalyzer::new(&result, true, false, false)?.is_valid()? {
-            return Err(Failure::with_message("Standard_Failure", &format!("face blend of radius {radius}: the result fails BRepCheck, expected a valid solid")));
+            return Err(Failure::with_message(
+                "Standard_Failure",
+                &format!(
+                    "face blend of radius {radius}: the result fails BRepCheck, expected a valid solid"
+                ),
+            ));
         }
-        Ok(Self { blend, shape: result })
+        Ok(Self {
+            blend,
+            shape: result,
+        })
     }
 
     /// The blended solid; `made.shape()`.

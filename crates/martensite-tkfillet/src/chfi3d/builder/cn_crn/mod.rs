@@ -115,6 +115,8 @@ pub(super) struct Corner {
     pub ivtx: i32,
     pub maxapp: f64,
     pub maxapp1: f64,
+    /// The corner setback of each contour at the vertex (#698).
+    pub setback: Vec<Option<f64>>,
 }
 
 impl Corner {
@@ -184,6 +186,7 @@ impl Corner {
             ivtx: 0,
             maxapp: 0.0,
             maxapp1: 0.0,
+            setback: vec![None; n],
         }
     }
 
@@ -215,6 +218,7 @@ impl ChFi3dBuilder {
         self.find_evive_anew(&mut c)?;
         self.limits(&mut c)?;
         self.intersections(&mut c)?;
+        self.read_setbacks(&mut c)?;
         if !c.inters {
             self.params_without_inters(&mut c)?;
         }

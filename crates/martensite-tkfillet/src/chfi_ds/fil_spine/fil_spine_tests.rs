@@ -204,3 +204,21 @@ fn section_law_defaults_to_circular_and_is_kept() {
     spine.set_section_law(SectionLaw::CurvatureContinuous);
     assert_eq!(spine.section_law(), SectionLaw::CurvatureContinuous);
 }
+
+#[test]
+fn setback_is_kept_per_vertex_and_replaced() {
+    use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeVertex;
+    let a = BRepBuilderAPIMakeVertex::new(Point3::new(0., 0., 0.))
+        .unwrap()
+        .vertex()
+        .unwrap();
+    let b = BRepBuilderAPIMakeVertex::new(Point3::new(1., 0., 0.))
+        .unwrap()
+        .vertex()
+        .unwrap();
+    let mut spine = FilSpine::new();
+    assert_eq!(spine.setback(&a), None);
+    spine.set_setback(&a, 2.);
+    spine.set_setback(&a, 3.);
+    assert_eq!((spine.setback(&a), spine.setback(&b)), (Some(3.), None));
+}

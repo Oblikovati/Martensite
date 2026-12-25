@@ -328,7 +328,14 @@ impl dyn ChFi3dBuilderOps + '_ {
     /// The corners at every vertex, the failing ones listed as bad vertices.
     pub(super) fn perform_corners(&mut self) -> Result<(), Failure> {
         for j in 1..=self.base().my_vdata_map.extent() {
-            if self.perform_fillet_on_vertex(j).is_err() {
+            let corner = self.perform_fillet_on_vertex(j);
+            // A setback decline names a wrong input: it reaches the caller (#698).
+            if let Err(e) = &corner
+                && crate::chfi3d::setback::is_setback_decline(e)
+            {
+                return Err(e.clone());
+            }
+            if corner.is_err() {
                 let key = self.base().my_vdata_map.find_key(j)?;
                 let b = self.base_mut();
                 b.badvertices.push(key.into());

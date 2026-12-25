@@ -9,7 +9,7 @@ Issue #698 asks for four things in the edge blend of `martensite-tkfillet`:
 3. A setback distance per edge at a corner where three or more blends meet.
 4. A blend between two faces that share no edge (face fillet).
 
-Items 1, 2 and 4 are done. Item 3 is not done (see "Not done").
+All four items are done, with the limits listed in "Not done".
 
 ## Design
 
@@ -65,8 +65,14 @@ one curve where the two offsets meet, bounded by the projections of the vertices
 faces. Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
 blend make the surface and the contact curves on both faces, so every section law
 applies. The function returns the surface, its contact pcurves and the reached
-tolerance, and `FaceBlend::face` gives it as a face. It does not trim the two faces or
-sew the blend into a solid.
+tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid. With two planar faces the
+guide is straight and the section is constant. The region between the first section
+and the two tangent legs to the apex is swept along the guide exactly. It is then fused
+into the solid (`BallSide::Outside`, which adds material) or cut from it
+(`BallSide::Inside`, which removes material), and the result must pass `BRepCheck`.
+A face that is not planar is declined by name. The parity of the fillet-function
+choice comes from the orientation of the guide: odd when `(m1 x m2) . guide' < 0`,
+where `m_i` point from the contacts to the center.
 
 These cases are declined by the name `ChFi3d_FaceBlendDecline`:
 
@@ -75,6 +81,25 @@ These cases are declined by the name `ChFi3d_FaceBlendDecline`:
 - the offsets meet in more than one curve, so the guide is ambiguous;
 - the faces cover no length of the guide;
 - the walking finds no section at the middle of the guide.
+
+## Corner setback
+
+`BRepFilletAPIMakeFillet::set_setback(ic, vertex, distance)` sets, for a contour, the
+distance along the contour from an end vertex at which its blend stops. This is the
+semantics of a SolidWorks setback. A vertex with a setback goes to the plate corner
+(`PerformMoreThreeCorner`). The neighbours meet there first, as without a setback. Then
+each contour with a setback ends at the guide parameter that is `distance` from the
+vertex, on both faces, and the neighbours are taken as not meeting. The plate joins the
+ends, and the face interferences of each stripe are cut at that parameter.
+
+These cases are declined by the name `ChFi3d_SetbackDecline`, and the decline reaches
+the caller of `build` instead of being kept as a faulty vertex:
+
+- a distance that is not positive;
+- a vertex that does not end the contour;
+- a vertex where fewer than three blends meet;
+- a setback nearer to the vertex than the meeting of the blend with a neighbour, where
+  the blends would overlap.
 
 ## Evidence
 
@@ -94,18 +119,28 @@ distance 2 from the closed-form axis). A wall that leans by 0.3 rad gives the ar
 `(pi/2 - 0.3) * 2 * 10`. A G2 face blend lies between the arc and the two legs. Faces
 that are parallel and too far apart, and a negative radius, are declined by name.
 
+In `tests/face_blend_698.rs`, a floor and a wall across a groove gain
+`(1 - pi/4) R^2 L` within 1e-3. A block with a 1 mm chamfer and a 3 mm ball inside
+loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A curved face is declined.
+
+`tests/corner_setback_698.rs` uses a 20 mm box with three 5 mm blends and 8 mm setbacks:
+
+- the result is valid;
+- every blend starts at 8 from the corner within 1e-6;
+- the patch normal equals the blend normal at each end within 2e-2;
+- the volume is between `V0 - 8^3` and `V0`, where
+  `V0 = 8000 - 3 (1 - pi/4) 25 (20 - 8)`.
+
+The volume is 7691.69. The same corner without a setback is 7699.02, so the setback
+corner removes slightly more material, and the bound "between the no-setback value and
+the sharp box" does not hold. A setback of 2 is declined, because the blends meet at 5.
+
 ## Not done
 
-- Corner setback per edge (item 3). I tried it in the plate corner of
-  `PerformMoreThreeCorner`: a vertex with a setback goes there, the neighbours do
-  not meet, and each contour end is moved to its setback with `offset_contour`. A
-  box corner with three 5 mm blends passes through the plate corner without a
-  setback. With any setback (even 5.01 against an end at 5.0), the result is not
-  done and no vertex is reported as faulty. Moving the ends back needs the surface data
-  of each stripe to be trimmed, and the topology after the corner to be rebuilt. I
-  removed this attempt, so no setback input ships.
-- Face-face blend in a solid: trimming the two faces along the contact curves and
-  sewing the blend face in.
+- A face-face blend in a solid on faces that are not planar (declined by name). A
+  curved guide needs the region to be swept along it, not extruded.
+- A setback distance is measured in guide parameter, which equals arc length on
+  straight edges. On curved contours it is not yet converted to arc length.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined
