@@ -148,7 +148,7 @@ impl AdaptiveRun<'_, '_> {
                     self.l.error[max_element(&self.l.error)]
                 };
             }
-            if !((error_l - self.state.eps_l > 0.0 && self.is_verify) || k_end == 1) {
+            if !((error_l - self.boundary_budget() > 0.0 && self.is_verify) || k_end == 1) {
                 break;
             }
         }
@@ -161,6 +161,17 @@ impl AdaptiveRun<'_, '_> {
             self.state.error_l_total = std_max(self.state.error_l_total, error_l);
         }
         Ok(())
+    }
+
+    /// The absolute error the boundary may keep. Behavior 2 floors it at the face's area
+    /// scale: a boundary whose own contributions nearly cancel or vanish cannot meet a
+    /// target relative to them, and its error changes the face only absolutely (#700).
+    fn boundary_budget(&self) -> f64 {
+        if !self.strict_refinement {
+            return self.state.eps_l;
+        }
+        let floor = 0.9 * 0.1 * self.input.epsilon * self.input.face_mass_scale;
+        self.state.eps_l.max(floor)
     }
 
     /// The epsilon corrected by the current mass (`DDim = |sum of masses * Eps|`).

@@ -1,5 +1,5 @@
 //! Unit tests of the behavior-2 inner-integral inputs (#700).
-use super::{continuity_breaks, inner_mass_scale, merged_knots};
+use super::{box_area, continuity_breaks, inner_mass_scale, merged_knots};
 use crate::brep_builder_api::BRepBuilderAPIMakeFace;
 use crate::brep_gprop::BRepGPropFace;
 use martensite_tkernel::ncollection::Array1;
@@ -57,7 +57,12 @@ fn inner_mass_scale_is_the_box_area_per_unit_v() {
     // The box is the strip swept by the curve over u in [1, 3] and v in [0, 2]: its area
     // over the v extent is the length of that arc, x(3) - x(1) for a monotone x-axis curve.
     let tool = extrusion_tool(straight_spline(), (1., 3.));
-    let scale = inner_mass_scale(&tool, Point3::new(0., 0., 0.)).unwrap();
+    let area = box_area(&tool, Point3::new(0., 0., 0.)).unwrap();
+    let scale = inner_mass_scale(area, &tool).unwrap();
+    assert!(
+        (area - 2. * scale).abs() <= 1e-12 * area,
+        "area {area}, scale {scale}"
+    );
     let (start, end) = (tool_point_x(&tool, 1.), tool_point_x(&tool, 3.));
     assert!(
         (scale - (end - start)).abs() <= 1e-12 * scale,

@@ -8,8 +8,8 @@ use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkmath::geom_abs::Shape;
 
-/// The behavior-2 inner inputs (#700): the U knots joined with the continuity breaks of the
-/// surface, and the face's inner-mass scale.
+/// The behavior-2 inputs (#700): the U knots joined with the continuity breaks of the
+/// surface, and the face and inner-mass scales of the budgets.
 ///
 /// `prepare_inner_integral(&tool, &mut input)?;`
 pub(super) fn prepare_inner_integral(
@@ -18,7 +18,8 @@ pub(super) fn prepare_inner_integral(
 ) -> Result<(), Failure> {
     let breaks = continuity_breaks(surface)?;
     input.u_knots = merged_knots(&input.u_knots, &breaks);
-    input.u_mass_scale = inner_mass_scale(surface, input.location)?;
+    input.face_mass_scale = box_area(surface, input.location)?;
+    input.u_mass_scale = inner_mass_scale(input.face_mass_scale, surface)?;
     Ok(())
 }
 
@@ -41,21 +42,30 @@ fn merged_knots(first: &[f64], second: &[f64]) -> Vec<f64> {
     knots
 }
 
-/// The mean inner U integral of a face, `|M| / |v2 - v1|` for the fixed-order area `M` of
-/// the parameter box of `surface`: the scale the face's inner integrals are measured
-/// against. Each inner integral contributes its error times `|dv|` to the face, so an
-/// inner integral far below this mean cannot change the area by its relative error
-/// (#700). Infinite or empty boxes give 0, which keeps the budget purely relative.
+/// The fixed-order area of the parameter box of `surface`: the scale a face's integration
+/// errors are measured against, whatever the share of one inner integral or one boundary
+/// (#700). An infinite box gives 0, which keeps the budgets purely relative.
 ///
-/// `let scale = inner_mass_scale(&tool, Point3::new(0., 0., 0.))?;`
-fn inner_mass_scale(
+/// `let area = box_area(&tool, Point3::new(0., 0., 0.))?;`
+fn box_area(
     surface: &BRepGPropFace,
     location: martensite_tkmath::gp::Point3,
 ) -> Result<f64, Failure> {
-    let (_, _, v1, v2) = surface.bounds()?;
     let mut out = GaussProps::default();
     BRepGPropGauss::new(GaussType::Sinert).compute_natural_surface(surface, location, &mut out)?;
-    let scale = (out.mass / (v2 - v1)).abs();
+    let area = out.mass.abs();
+    Ok(if area.is_finite() { area } else { 0.0 })
+}
+
+/// The mean inner U integral of a face, `area / |v2 - v1|` for its box area: each inner
+/// integral contributes its error times `|dv|` to the face, so an inner integral far
+/// below this mean cannot change the area by its relative error (#700). An empty V range
+/// gives 0, which keeps the budget purely relative.
+///
+/// `let scale = inner_mass_scale(area, &tool)?;`
+fn inner_mass_scale(area: f64, surface: &BRepGPropFace) -> Result<f64, Failure> {
+    let (_, _, v1, v2) = surface.bounds()?;
+    let scale = (area / (v2 - v1)).abs();
     Ok(if scale.is_finite() { scale } else { 0.0 })
 }
 

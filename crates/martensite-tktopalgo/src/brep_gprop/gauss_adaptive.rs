@@ -194,6 +194,9 @@ pub(super) struct AdaptiveInput<'a> {
     /// The absolute inner-mass scale of the face (0 keeps the inner budget purely
     /// relative); see `inner_mass_scale` (#700).
     pub(super) u_mass_scale: f64,
+    /// The absolute area scale of the face for the boundary budget (0 keeps it relative
+    /// to the boundary's own mass); see `box_area` (#700).
+    pub(super) face_mass_scale: f64,
 }
 
 impl<'a> AdaptiveInput<'a> {
@@ -231,6 +234,7 @@ impl<'a> AdaptiveInput<'a> {
             u_rules,
             u_knots,
             u_mass_scale: 0.0,
+            face_mass_scale: 0.0,
         }
     }
 }
