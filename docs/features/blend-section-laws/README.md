@@ -9,7 +9,7 @@ Issue #698 asks for four things in the edge blend of `martensite-tkfillet`:
 3. A setback distance per edge at a corner where three or more blends meet.
 4. A blend between two faces that share no edge (face fillet).
 
-Items 1 and 2 are done. Items 3 and 4 are not started (see "Not done").
+Items 1, 2 and 4 are done. Item 3 is not done (see "Not done").
 
 ## Design
 
@@ -56,6 +56,26 @@ blends on a restriction (surface-restriction, restriction-restriction) and
 only C0, C1 and C2, and every walked blend failed on G2. This was step 1 of the
 reproduction in the issue.
 
+## Face-face blend
+
+`FaceBlend::compute(face1, face2, radius, options)` (module `face_blend`) makes a blend
+between two faces that share no edge. The ball is on the side of the outer normal of
+each face. Each face surface is offset by the radius along that normal. The guide is the
+one curve where the two offsets meet, bounded by the projections of the vertices of the
+faces. Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
+blend make the surface and the contact curves on both faces, so every section law
+applies. The function returns the surface, its contact pcurves and the reached
+tolerance, and `FaceBlend::face` gives it as a face. It does not trim the two faces or
+sew the blend into a solid.
+
+These cases are declined by the name `ChFi3d_FaceBlendDecline`:
+
+- the radius is not positive;
+- the offsets do not meet, so no ball of the radius touches both faces;
+- the offsets meet in more than one curve, so the guide is ambiguous;
+- the faces cover no length of the guide;
+- the walking finds no section at the middle of the guide.
+
 ## Evidence
 
 `tests/blend_section_laws_698.rs` uses a 20 mm box with a 5 mm blend:
@@ -68,12 +88,24 @@ reproduction in the issue.
   border are 1/10, and at the disk border they are 0, within 1e-3;
 - three G2 blends at a box corner give a valid solid through the filling.
 
+`tests/face_blend_698.rs`: a floor and a wall that do not touch give a quarter
+cylinder of radius 2 (its area is `pi/2 * 2 * 10` within 1e-3, and its points are at
+distance 2 from the closed-form axis). A wall that leans by 0.3 rad gives the arc
+`(pi/2 - 0.3) * 2 * 10`. A G2 face blend lies between the arc and the two legs. Faces
+that are parallel and too far apart, and a negative radius, are declined by name.
+
 ## Not done
 
-- Corner setback per edge (item 3): no input and no algorithm yet. The corner fill
-  takes its boundaries at the ends of the walked blends.
-- Face-face blend (item 4): the builder needs a spine that does not come from an
-  edge. That is a guide made from the intersection of the offsets of the two faces.
+- Corner setback per edge (item 3). I tried it in the plate corner of
+  `PerformMoreThreeCorner`: a vertex with a setback goes there, the neighbours do
+  not meet, and each contour end is moved to its setback with `offset_contour`. A
+  box corner with three 5 mm blends passes through the plate corner without a
+  setback. With any setback (even 5.01 against an end at 5.0), the result is not
+  done and no vertex is reported as faulty. Moving the ends back needs the surface data
+  of each stripe to be trimmed, and the topology after the corner to be rebuilt. I
+  removed this attempt, so no setback input ships.
+- Face-face blend in a solid: trimming the two faces along the contact curves and
+  sewing the blend face in.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined
