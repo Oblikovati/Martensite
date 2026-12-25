@@ -8,7 +8,9 @@ use std::io::Cursor;
 /// twelve indices of its four outward triangles as unsigned bytes.
 fn tetrahedron_buffer() -> Vec<u8> {
     let mut bytes = Vec::new();
-    for value in [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] {
+    for value in [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+    ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&[0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]);
@@ -20,15 +22,27 @@ fn base64(bytes: &[u8]) -> String {
     bytes
         .chunks(3)
         .flat_map(|chunk| {
-            let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-            (0..4).map(move |k| if k <= chunk.len() { LETTERS[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' })
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+            (0..4).map(move |k| {
+                if k <= chunk.len() {
+                    LETTERS[(n >> (18 - 6 * k) & 63) as usize] as char
+                } else {
+                    '='
+                }
+            })
         })
         .collect()
 }
 
 /// A text file with a tetrahedron mesh and the given nodes and scenes.
 fn tetrahedron_file(nodes: &str, rest: &str) -> String {
-    let uri = format!("data:application/octet-stream;base64,{}", base64(&tetrahedron_buffer()));
+    let uri = format!(
+        "data:application/octet-stream;base64,{}",
+        base64(&tetrahedron_buffer())
+    );
     format!(
         r#"{{"asset":{{"version":"2.0"}},{rest}"nodes":[{nodes}],
         "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
@@ -73,9 +87,15 @@ fn children_are_placed_in_their_parents() {
 #[test]
 fn broken_files_are_refused_with_a_reason() {
     let cases = [
-        tetrahedron_file(r#"{"mesh":0,"children":[0]}"#, r#""scenes":[{"nodes":[0]}],"#),
+        tetrahedron_file(
+            r#"{"mesh":0,"children":[0]}"#,
+            r#""scenes":[{"nodes":[0]}],"#,
+        ),
         tetrahedron_file(r#"{"mesh":3}"#, ""),
-        tetrahedron_file(r#"{"mesh":0}"#, r#""extensionsRequired":["KHR_draco_mesh_compression"],"#),
+        tetrahedron_file(
+            r#"{"mesh":0}"#,
+            r#""extensionsRequired":["KHR_draco_mesh_compression"],"#,
+        ),
         tetrahedron_file(r#"{"mesh":0}"#, "").replace("\"count\":12", "\"count\":13"),
         tetrahedron_file(r#"{"mesh":0}"#, "").replace("\"version\":\"2.0\"", "\"version\":\"1.0\""),
         "{".to_string(),

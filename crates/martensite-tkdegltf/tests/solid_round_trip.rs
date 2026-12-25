@@ -39,7 +39,11 @@ fn a_box_keeps_its_exact_volume_and_its_bounds() {
     let solid = meshed_box(10.0, 20.0, 30.0);
     assert_near(assert_round_trip(&solid), 6000.0, FLOAT_ROUNDOFF);
     let found = bounds(&read_z_up(&written(&part_document(&solid))));
-    for (value, wanted) in found.iter().flatten().zip([0.0, 0.0, 0.0, 10.0, 20.0, 30.0]) {
+    for (value, wanted) in found
+        .iter()
+        .flatten()
+        .zip([0.0, 0.0, 0.0, 10.0, 20.0, 30.0])
+    {
         assert!((value - wanted).abs() < 1e-5, "{found:?}");
     }
 }
@@ -50,7 +54,12 @@ fn the_file_is_in_meters_and_y_up() {
     let json = json_of_glb(&written(&part_document(&meshed_box(10.0, 20.0, 30.0))));
     let accessor = &json["accessors"][0];
     let floats = |key: &str| -> Vec<f32> {
-        accessor[key].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect()
+        accessor[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as f32)
+            .collect()
     };
     assert_eq!(floats("min"), [0.0, 0.0, -0.02]);
     assert_eq!(floats("max"), [0.01, 0.03, 0.0]);
@@ -61,7 +70,10 @@ fn the_file_is_in_meters_and_y_up() {
 fn seams_and_poles_are_closed() {
     let mut cylinder = BRepPrimAPIMakeCylinder::new(5.0, 10.0);
     let volume = assert_round_trip(&meshed(cylinder.shape().unwrap().clone()));
-    assert!(volume < 250.0 * PI && volume > 0.95 * 250.0 * PI, "{volume}");
+    assert!(
+        volume < 250.0 * PI && volume > 0.95 * 250.0 * PI,
+        "{volume}"
+    );
     let mut sphere = BRepPrimAPIMakeSphere::new(5.0).unwrap();
     let volume = assert_round_trip(&meshed(sphere.shape().unwrap().clone()));
     let exact = 4.0 / 3.0 * PI * 125.0;

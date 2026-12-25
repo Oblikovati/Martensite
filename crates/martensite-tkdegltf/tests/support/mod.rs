@@ -53,7 +53,11 @@ pub fn set_name(label: &TdfLabel, name: &str) {
 
 /// Adds a shape as one part with a name.
 pub fn add_part(document: &Document, shape: &Shape, name: &str) -> TdfLabel {
-    let label = shape_tool(document).get().unwrap().add_shape(shape, false, true).unwrap();
+    let label = shape_tool(document)
+        .get()
+        .unwrap()
+        .add_shape(shape, false, true)
+        .unwrap();
     set_name(&label, name);
     label
 }
@@ -105,7 +109,9 @@ pub fn json_of_glb(file: &[u8]) -> serde_json::Value {
 /// The shape that a reader makes of a file.
 pub fn read_with(reader: &mut RwGltfCafReader, bytes: &[u8]) -> Shape {
     let mut stream = Cursor::new(bytes.to_vec());
-    let is_read = reader.perform_stream(&mut stream, &progress(), &"memory".into()).unwrap();
+    let is_read = reader
+        .perform_stream(&mut stream, &progress(), &"memory".into())
+        .unwrap();
     assert!(is_read);
     reader.single_shape().unwrap()
 }
@@ -181,5 +187,8 @@ pub fn bounds(shape: &Shape) -> [[f64; 3]; 2] {
 /// Checks a value within a relative error.
 pub fn assert_near(value: f64, expected: f64, relative: f64) {
     let error = (value - expected).abs();
-    assert!(error <= relative * expected.abs().max(1.0), "{value} is not {expected}");
+    assert!(
+        error <= relative * expected.abs().max(1.0),
+        "{value} is not {expected}"
+    );
 }

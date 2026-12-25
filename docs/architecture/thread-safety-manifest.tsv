@@ -907,6 +907,8 @@ martensite-tkde3mf	De3mfProvider	shareable	immutable value or Send + Sync handle
 martensite-tkde3mf	Rw3mfCafReader	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde3mf	Rw3mfCafWriter	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkde3mf	Rw3mfInternalSection	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkdegltf	RwGltfCafReader	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkdegltf	RwGltfCafWriter	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBREntity	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRShell	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkdeiges	BRepToIgesBRSolid	shareable	immutable value or Send + Sync handle/builder contract
@@ -3980,6 +3982,7 @@ martensite-tkprim	SweepNumShape	shareable	immutable value or Send + Sync handle/
 martensite-tkprim	SweepNumShapeIterator	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkprim	SweepNumShapeTool	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMesh	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshBodyFace	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshCafDocumentTools	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshCafReaderBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshCoordinateSystemConverter	shareable	immutable value or Send + Sync handle/builder contract
@@ -3988,12 +3991,16 @@ martensite-tkrwmesh	RwMeshFaceIterator	shareable	immutable value or Send + Sync 
 martensite-tkrwmesh	RwMeshLoadingStatistic	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshMaterialMapBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshNodeAttributes	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshPlacement	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshShapeIteratorBase	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshStreamRefusal	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshStyleHashPolicy	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshStyleKey	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshTriangulationReaderBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshTriangulationSource	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshVertexIterator	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshWeld	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshWeldedMesh	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	AspectBackground	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	AspectCircularGridBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	AspectColorSpace	shareable	immutable value or Send + Sync handle/builder contract

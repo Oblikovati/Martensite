@@ -20,8 +20,11 @@ fn two_instances() -> Document {
     let tool = handle.get().unwrap();
     let assembly = tool.new_shape().unwrap();
     set_name(&assembly, "wall");
-    tool.add_component(&assembly, &part, &Location::default()).unwrap();
-    let second = tool.add_component(&assembly, &part, &moved(10.0, 0.0, 0.0)).unwrap();
+    tool.add_component(&assembly, &part, &Location::default())
+        .unwrap();
+    let second = tool
+        .add_component(&assembly, &part, &moved(10.0, 0.0, 0.0))
+        .unwrap();
     set_name(&second, "turned");
     tool.update_assemblies().unwrap();
     document
@@ -29,7 +32,10 @@ fn two_instances() -> Document {
 
 fn names(json: &serde_json::Value, list: &str) -> Vec<String> {
     let items = json[list].as_array().unwrap();
-    items.iter().map(|item| item["name"].as_str().unwrap_or_default().to_string()).collect()
+    items
+        .iter()
+        .map(|item| item["name"].as_str().unwrap_or_default().to_string())
+        .collect()
 }
 
 #[test]
@@ -46,10 +52,20 @@ fn two_instances_have_one_mesh_and_a_node_each() {
     assert_eq!(json["nodes"][0]["children"], serde_json::json!([1, 2]));
     assert_eq!(json["nodes"][1]["mesh"], 0);
     assert_eq!(json["nodes"][2]["mesh"], 0);
-    assert!(json["nodes"][1].get("matrix").is_none(), "the identity is left out");
+    assert!(
+        json["nodes"][1].get("matrix").is_none(),
+        "the identity is left out"
+    );
     // Z up to Y up turns the quarter turn about Z into one about Y; 10 inches are 0.254 m.
-    let matrix: Vec<f64> = json["nodes"][2]["matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-    let wanted = [0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.254, 0.0, 0.0, 1.0];
+    let matrix: Vec<f64> = json["nodes"][2]["matrix"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let wanted = [
+        0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.254, 0.0, 0.0, 1.0,
+    ];
     for (value, wanted) in matrix.iter().zip(wanted) {
         assert!((value - wanted).abs() < 1e-15, "{matrix:?}");
     }
@@ -83,7 +99,10 @@ fn instances_are_read_as_one_product_placed_twice() {
         let name = RwMesh::read_name_attribute(&product).unwrap();
         assert_eq!(name.as_bytes(), b"brick");
     }
-    assert!(products[0].is_equal(&products[1]), "one product for both instances");
+    assert!(
+        products[0].is_equal(&products[1]),
+        "one product for both instances"
+    );
     let name = RwMesh::read_name_attribute(&roots[0]).unwrap();
     assert_eq!(name.as_bytes(), b"wall");
 }
