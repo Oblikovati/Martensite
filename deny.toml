@@ -28,8 +28,10 @@ exceptions = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# Every publishable path dependency declares a version.
-allow-wildcard-paths = false
+# Every publishable path dependency declares a version. Path-only dev-dependencies are
+# not published (cargo strips them), and they break the dev-dependency cycles between
+# the toolkit crates, so cargo deny allows them.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
