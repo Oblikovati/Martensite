@@ -52,7 +52,12 @@ fn blended(law: SectionLaw) -> Shape {
     api.add_with_radius(RADIUS, &first_edge(&s)).unwrap();
     api.set_section_law(law, 1).unwrap();
     api.build(&ProgressRange::default()).unwrap();
-    assert!(api.is_done(), "blend of {law:?} not done: {:?} faulty {}", api.stripe_status(1), api.nb_faulty_contours());
+    assert!(
+        api.is_done(),
+        "blend of {law:?} not done: {:?} faulty {}",
+        api.stripe_status(1),
+        api.nb_faulty_contours()
+    );
     api.shape().unwrap().clone()
 }
 
@@ -63,7 +68,10 @@ fn volume(s: &Shape) -> f64 {
 }
 
 fn is_valid(s: &Shape) -> bool {
-    BRepCheckAnalyzer::new(s, true, false, false).unwrap().is_valid().unwrap()
+    BRepCheckAnalyzer::new(s, true, false, false)
+        .unwrap()
+        .is_valid()
+        .unwrap()
 }
 
 /// The area between a planar quartic Bezier curve and the corner at the origin,
@@ -76,8 +84,24 @@ fn quartic_corner_area(b: [(f64, f64); 5]) -> f64 {
         (-0.906_179_845_938_664, 0.236_926_885_056_189_1),
         (0.906_179_845_938_664, 0.236_926_885_056_189_1),
     ];
-    let bern = |t: f64| [martensite_cmath::powi(1. - t, 4), 4. * t * martensite_cmath::powi(1. - t, 3), 6. * t * t * martensite_cmath::powi(1. - t, 2), 4. * martensite_cmath::powi(t, 3) * (1. - t), martensite_cmath::powi(t, 4)];
-    let dbern = |t: f64| [-4. * martensite_cmath::powi(1. - t, 3), 4. * martensite_cmath::powi(1. - t, 2) * (1. - 4. * t), 12. * t * (1. - t) * (1. - 2. * t), 4. * t * t * (3. - 4. * t), 4. * martensite_cmath::powi(t, 3)];
+    let bern = |t: f64| {
+        [
+            martensite_cmath::powi(1. - t, 4),
+            4. * t * martensite_cmath::powi(1. - t, 3),
+            6. * t * t * martensite_cmath::powi(1. - t, 2),
+            4. * martensite_cmath::powi(t, 3) * (1. - t),
+            martensite_cmath::powi(t, 4),
+        ]
+    };
+    let dbern = |t: f64| {
+        [
+            -4. * martensite_cmath::powi(1. - t, 3),
+            4. * martensite_cmath::powi(1. - t, 2) * (1. - 4. * t),
+            12. * t * (1. - t) * (1. - 2. * t),
+            4. * t * t * (3. - 4. * t),
+            4. * martensite_cmath::powi(t, 3),
+        ]
+    };
     let mut area = 0.;
     for (x, w) in NODES {
         let t = 0.5 * (x + 1.);
@@ -113,8 +137,14 @@ fn max_abs_curvature(a: &BRepAdaptorSurface, u: f64, v: f64) -> f64 {
 /// The curvature at the middle of each border of `a` where the blend is tangent to a
 /// face of the cube (its normal is along an axis).
 fn tangent_border_curvatures(a: &BRepAdaptorSurface) -> Vec<f64> {
-    let (u0, u1) = (a.first_u_parameter().unwrap(), a.last_u_parameter().unwrap());
-    let (v0, v1) = (a.first_v_parameter().unwrap(), a.last_v_parameter().unwrap());
+    let (u0, u1) = (
+        a.first_u_parameter().unwrap(),
+        a.last_u_parameter().unwrap(),
+    );
+    let (v0, v1) = (
+        a.first_v_parameter().unwrap(),
+        a.last_v_parameter().unwrap(),
+    );
     let (um, vm) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
     let mut out = Vec::new();
     for (u, v) in [(u0, vm), (u1, vm), (um, v0), (um, v1)] {
@@ -136,7 +166,11 @@ fn circular_blend_border_has_the_curvature_of_the_radius() {
     assert_eq!(ks.len(), 2, "{ks:?}");
     assert!(ks.iter().all(|k| (k - 1. / RADIUS).abs() < 1e-6), "{ks:?}");
     let removed = (1. - std::f64::consts::FRAC_PI_4) * RADIUS * RADIUS * SIDE;
-    assert!((volume(&s) - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-6, "{}", volume(&s));
+    assert!(
+        (volume(&s) - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-6,
+        "{}",
+        volume(&s)
+    );
 }
 
 #[test]
@@ -148,10 +182,20 @@ fn curvature_continuous_blend_is_flat_at_its_planar_borders() {
     let ks = tangent_border_curvatures(&faces[0]);
     assert_eq!(ks.len(), 2, "{ks:?}");
     assert!(ks.iter().all(|k| k.abs() < 1e-6), "{ks:?}");
-    let poles = [(RADIUS, 0.), (RADIUS / 2., 0.), (0., 0.), (0., RADIUS / 2.), (0., RADIUS)];
+    let poles = [
+        (RADIUS, 0.),
+        (RADIUS / 2., 0.),
+        (0., 0.),
+        (0., RADIUS / 2.),
+        (0., RADIUS),
+    ];
     let removed = quartic_corner_area(poles) * SIDE;
     let got = volume(&s);
-    assert!((got - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-3, "{got} vs {}", martensite_cmath::powi(SIDE, 3) - removed);
+    assert!(
+        (got - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-3,
+        "{got} vs {}",
+        martensite_cmath::powi(SIDE, 3) - removed
+    );
 }
 
 #[test]
@@ -161,7 +205,10 @@ fn parabolic_conic_blend_removes_a_third_of_the_corner_triangle() {
     // The parabolic segment is 2/3 of the tangent triangle, so 1/3 of it is removed.
     let removed = RADIUS * RADIUS / 2. / 3. * SIDE;
     let got = volume(&s);
-    assert!((got - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-3, "{got}");
+    assert!(
+        (got - (martensite_cmath::powi(SIDE, 3) - removed)).abs() < 1e-3,
+        "{got}"
+    );
 }
 
 #[test]
@@ -175,7 +222,9 @@ fn fuller_conic_removes_less_than_a_flatter_one() {
 fn a_law_on_a_missing_contour_is_out_of_range() {
     let s = cube();
     let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Rational).unwrap();
-    let error = api.set_section_law(SectionLaw::CurvatureContinuous, 1).unwrap_err();
+    let error = api
+        .set_section_law(SectionLaw::CurvatureContinuous, 1)
+        .unwrap_err();
     assert!(format!("{error:?}").contains("contour 1"), "{error:?}");
     assert!(SECTION_LAW_DECLINE.starts_with("ChFi3d_"));
 }
@@ -203,7 +252,10 @@ fn abs_principal_curvatures(a: &BRepAdaptorSurface, u: f64, v: f64) -> [f64; 2] 
     let (e, f, g) = (d.d1u.dot(d.d1u), d.d1u.dot(d.d1v), d.d1v.dot(d.d1v));
     let (l, m, nn) = (d.d2u.dot(n), d.d2uv.dot(n), d.d2v.dot(n));
     let den = e * g - f * f;
-    let (k, h) = ((l * nn - m * m) / den, (e * nn - 2. * f * m + g * l) / (2. * den));
+    let (k, h) = (
+        (l * nn - m * m) / den,
+        (e * nn - 2. * f * m + g * l) / (2. * den),
+    );
     let s = (h * h - k).max(0.).sqrt();
     let mut out = [(h - s).abs(), (h + s).abs()];
     out.sort_by(f64::total_cmp);
@@ -216,17 +268,24 @@ fn hemisphere_and_equator() -> (Shape, Edge) {
     use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
     use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
     use martensite_tkmath::geom_abs::CurveType;
-    let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeSphere::with_latitudes(10., -std::f64::consts::FRAC_PI_2, 0.)
-        .unwrap()
-        .shape()
-        .unwrap()
-        .clone();
+    let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeSphere::with_latitudes(
+        10.,
+        -std::f64::consts::FRAC_PI_2,
+        0.,
+    )
+    .unwrap()
+    .shape()
+    .unwrap()
+    .clone();
     let mut ex = Explorer::new(&s, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
     while ex.more() {
         let e = topods::edge(ex.current()).unwrap();
         let c = BRepAdaptorCurve::with_edge(&e).unwrap();
         let p = c.value(c.first_parameter().unwrap()).unwrap();
-        if c.get_type().unwrap() == CurveType::Circle && p.z().abs() < 1e-9 && c.circle().unwrap().radius() > 9. {
+        if c.get_type().unwrap() == CurveType::Circle
+            && p.z().abs() < 1e-9
+            && c.circle().unwrap().radius() > 9.
+        {
             return (s, e);
         }
         ex.next().unwrap();
@@ -240,7 +299,8 @@ fn curvature_continuous_blend_takes_the_sphere_curvature_at_its_border() {
     let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Polynomial).unwrap();
     api.add_with_radius(2., &equator).unwrap();
     assert_eq!(api.nb_contours(), 1);
-    api.set_section_law(SectionLaw::CurvatureContinuous, 1).unwrap();
+    api.set_section_law(SectionLaw::CurvatureContinuous, 1)
+        .unwrap();
     api.build(&ProgressRange::default()).unwrap();
     assert!(api.is_done(), "{:?}", api.stripe_status(1));
     let out = api.shape().unwrap().clone();
@@ -248,27 +308,50 @@ fn curvature_continuous_blend_takes_the_sphere_curvature_at_its_border() {
     let blends: Vec<BRepAdaptorSurface> = faces_of(&out)
         .into_iter()
         .map(|f| BRepAdaptorSurface::with_face(&f, true).unwrap())
-        .filter(|a| !matches!(a.get_type().unwrap(), SurfaceType::Plane | SurfaceType::Sphere))
+        .filter(|a| {
+            !matches!(
+                a.get_type().unwrap(),
+                SurfaceType::Plane | SurfaceType::Sphere
+            )
+        })
         .collect();
     assert!(!blends.is_empty());
     let mut borders = Vec::new();
     for a in &blends {
-        let (u0, u1) = (a.first_u_parameter().unwrap(), a.last_u_parameter().unwrap());
-        let (v0, v1) = (a.first_v_parameter().unwrap(), a.last_v_parameter().unwrap());
+        let (u0, u1) = (
+            a.first_u_parameter().unwrap(),
+            a.last_u_parameter().unwrap(),
+        );
+        let (v0, v1) = (
+            a.first_v_parameter().unwrap(),
+            a.last_v_parameter().unwrap(),
+        );
         let (um, vm) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
         for (u, v) in [(u0, vm), (u1, vm), (um, v0), (um, v1)] {
             let p = a.value(u, v).unwrap();
-            let on_sphere = ((martensite_cmath::powi(p.x(), 2) + martensite_cmath::powi(p.y(), 2) + martensite_cmath::powi(p.z(), 2)).sqrt() - 10.).abs() < 1e-4;
+            let on_sphere = ((martensite_cmath::powi(p.x(), 2)
+                + martensite_cmath::powi(p.y(), 2)
+                + martensite_cmath::powi(p.z(), 2))
+            .sqrt()
+                - 10.)
+                .abs()
+                < 1e-4;
             let on_disk = p.z().abs() < 1e-4;
             if on_sphere || on_disk {
                 borders.push((on_sphere, abs_principal_curvatures(a, u, v)));
             }
         }
     }
-    assert!(borders.iter().any(|b| b.0) && borders.iter().any(|b| !b.0), "{borders:?}");
+    assert!(
+        borders.iter().any(|b| b.0) && borders.iter().any(|b| !b.0),
+        "{borders:?}"
+    );
     for (on_sphere, k) in borders {
         let want = if on_sphere { 0.1 } else { 0. };
-        assert!(k.iter().all(|k| (k - want).abs() < 1e-3), "{on_sphere} {k:?}");
+        assert!(
+            k.iter().all(|k| (k - want).abs() < 1e-3),
+            "{on_sphere} {k:?}"
+        );
     }
 }
 
@@ -290,11 +373,11 @@ fn three_curvature_continuous_blends_meet_at_a_filled_corner() {
         ee.next().unwrap();
     }
     for ic in 1..=api.nb_contours() {
-        api.set_section_law(SectionLaw::CurvatureContinuous, ic).unwrap();
+        api.set_section_law(SectionLaw::CurvatureContinuous, ic)
+            .unwrap();
         nb += 1;
     }
-    {
-    }
+    {}
     ex.next().unwrap();
     assert_eq!(nb, 3);
     api.build(&ProgressRange::default()).unwrap();
@@ -303,6 +386,9 @@ fn three_curvature_continuous_blends_meet_at_a_filled_corner() {
     assert!(is_valid(&out));
     // Each edge loses at most the corner square and keeps at least the blend region.
     let got = volume(&out);
-    assert!(got < martensite_cmath::powi(SIDE, 3) && got > martensite_cmath::powi(SIDE, 3) - 3. * RADIUS * RADIUS * SIDE, "{got}");
+    assert!(
+        got < martensite_cmath::powi(SIDE, 3)
+            && got > martensite_cmath::powi(SIDE, 3) - 3. * RADIUS * RADIUS * SIDE,
+        "{got}"
+    );
 }
-
