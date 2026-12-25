@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Raised the minimum supported Rust version (`rust-version`) of every crate from 1.98.1 to 1.101.0, and the pinned toolchain from 1.99.0 to 1.101.0. Builds with an older Rust compiler now fail.
+- Upgraded the external dependencies: wgpu and naga 31.0.1, quick-xml 0.43.0, windows-sys 0.101.0, mach2 0.8.1 and smallvec 2.0.0, plus the latest compatible releases of flate2, image, swash, sha2, libc, rustix, nix, itoa, memchr, metallic, num-bigint and the wasm-bindgen family. The WebGPU renderer now names the binding view dimension of its cube, 3D and array textures.
+
+### Security
+
+- Upgraded serde_json from 1.0.154 to 1.0.157 in `martensite-render-core` and `martensite-vulkan`. The old release can overflow the stack on deeply nested untrusted JSON (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659). The yanked pin-project-lite 0.2.18 and serde 1.0.229 are also gone from the lock file.
+
 ## [0.18.6] - 2026-12-23
 
 ### Added
