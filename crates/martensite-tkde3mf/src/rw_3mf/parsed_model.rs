@@ -5,11 +5,8 @@ use martensite_tkernel::quantity::ColorRgba;
 use martensite_tkernel::standard::Failure;
 use std::collections::HashMap;
 
-/// An affine placement: three rows of the linear part and the translation, for column vectors.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Placement {
-    pub(super) rows: [[f64; 4]; 3],
-}
+/// The placement of the mesh formats, shared with the glTF reader.
+pub(super) use martensite_tkrwmesh::rw_mesh::RwMeshPlacement as Placement;
 
 /// A `base` element.
 pub(super) struct ParsedMaterial {
@@ -60,73 +57,32 @@ pub(super) struct ParsedModel {
     pub(super) has_unknown_properties: bool,
 }
 
-impl Placement {
-    pub(super) const IDENTITY: Self = Self {
-        rows: [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ],
-    };
-    /// The placement of a `transform` attribute; `Placement::parse("1 0 0 0 1 0 0 0 1 5 0 0")?`.
-    pub(super) fn parse(text: &str) -> Result<Self, Failure> {
-        let bad = || invalid_file(&format!("transform=\"{text}\"; expected 12 finite numbers"));
-        let mut placement = Self::IDENTITY;
-        let mut words = text.split_whitespace();
-        for column in 0..4 {
-            for row in 0..3 {
-                let value = words.next().and_then(|word| word.parse::<f64>().ok());
-                placement.rows[row][column] = value.filter(|v| v.is_finite()).ok_or_else(bad)?;
-            }
+/// The placement of a `transform` attribute; `parse_placement("1 0 0 0 1 0 0 0 1 5 0 0")?`.
+pub(super) fn parse_placement(text: &str) -> Result<Placement, Failure> {
+    let bad = || invalid_file(&format!("transform=\"{text}\"; expected 12 finite numbers"));
+    let mut placement = Placement::IDENTITY;
+    let mut words = text.split_whitespace();
+    for column in 0..4 {
+        for row in 0..3 {
+            let value = words.next().and_then(|word| word.parse::<f64>().ok());
+            placement.rows[row][column] = value.filter(|v| v.is_finite()).ok_or_else(bad)?;
         }
-        if words.next().is_some() {
-            return Err(bad());
-        }
-        Ok(placement)
     }
-    /// The image of a point; `placement.apply([1.0, 0.0, 0.0])`.
-    pub(super) fn apply(&self, point: [f64; 3]) -> [f64; 3] {
-        self.rows
-            .map(|row| row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3])
+    if words.next().is_some() {
+        return Err(bad());
     }
-    /// The placement that applies `inner` first; `outer.after(&inner)`.
-    pub(super) fn after(&self, inner: &Self) -> Self {
-        let mut rows = [[0.0; 4]; 3];
-        for (row, outer) in rows.iter_mut().zip(&self.rows) {
-            for (column, value) in row.iter_mut().enumerate() {
-                *value = (0..3).map(|k| outer[k] * inner.rows[k][column]).sum();
-            }
-            row[3] += outer[3];
-        }
-        Self { rows }
-    }
-    /// The volume factor, negative for a mirror; `placement.determinant()`.
-    pub(super) fn determinant(&self) -> f64 {
-        let [a, b, c] = &self.rows;
-        a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-            + a[2] * (b[0] * c[1] - b[1] * c[0])
-    }
+    Ok(placement)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Placement;
+    use super::parse_placement;
 
     #[test]
     fn the_last_three_numbers_are_the_translation() {
-        let placement = Placement::parse(" 0 1 0  -1 0 0 0 0 1 5 6 7 ").unwrap();
+        let placement = parse_placement(" 0 1 0  -1 0 0 0 0 1 5 6 7 ").unwrap();
         assert_eq!(placement.apply([1.0, 0.0, 0.0]), [5.0, 7.0, 7.0]);
         assert_eq!(placement.determinant(), 1.0);
-    }
-
-    #[test]
-    fn a_composition_applies_the_inner_placement_first() {
-        let double = Placement::parse("2 0 0 0 2 0 0 0 -2 0 0 0").unwrap();
-        let shift = Placement::parse("1 0 0 0 1 0 0 0 1 1 2 3").unwrap();
-        let both = double.after(&shift);
-        assert_eq!(both.apply([1.0, 1.0, 1.0]), [4.0, 6.0, -8.0]);
-        assert_eq!(both.determinant(), -8.0);
-        assert_eq!(Placement::IDENTITY.after(&shift), shift);
     }
 
     #[test]
@@ -137,7 +93,7 @@ mod tests {
             "1 0 0 0 1 0 0 0 1 0 0 nan",
             "1 0 0 0 1 0 0 0 1 0 0 0 0",
         ] {
-            assert!(Placement::parse(text).is_err(), "{text}");
+            assert!(parse_placement(text).is_err(), "{text}");
         }
     }
 }

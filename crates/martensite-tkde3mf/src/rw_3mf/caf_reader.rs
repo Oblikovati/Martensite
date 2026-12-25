@@ -9,8 +9,8 @@ use martensite_tkernel::standard::Failure;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkrwmesh::rw_mesh::{
     RwMeshCafReader, RwMeshCafReaderBase, RwMeshCoordinateSystem, RwMeshInputStream,
+    rw_mesh_limit_in_bytes, rw_mesh_stream_bytes,
 };
-use std::io::Read as _;
 
 /// Reads the core specification: the only item of the build becomes the root shape, and several
 /// items become an assembly. An object is a face with a triangulation, a compound of one face for
@@ -41,32 +41,15 @@ impl Default for Rw3mfCafReader {
     }
 }
 
-/// A limit in MiB as bytes; a negative one is no limit.
-fn limit_in_bytes(mib: i32) -> usize {
-    usize::try_from(mib).map_or(usize::MAX, |mib| mib.saturating_mul(1024 * 1024))
-}
-
 fn bytes_of(
     stream: &mut dyn RwMeshInputStream,
     file: &AsciiString,
     limit: usize,
 ) -> Result<Vec<u8>, Failure> {
-    let refused = |reason: &str| {
+    rw_mesh_stream_bytes(stream, limit).map_err(|refusal| {
         let name = String::from_utf8_lossy(file.as_bytes());
-        invalid_file(&format!("'{name}' {reason}"))
-    };
-    let mut bytes = Vec::new();
-    stream
-        .take((limit as u64).saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|error| refused(&format!("cannot be read: {error}")))?;
-    match bytes.len() {
-        0 => Err(refused("is empty or missing; expected a package")),
-        size if size > limit => Err(refused(&format!(
-            "is larger than the memory limit of {limit} bytes"
-        ))),
-        _ => Ok(bytes),
-    }
+        invalid_file(&format!("'{name}' {}", refusal.reason("a package")))
+    })
 }
 
 impl Rw3mfCafReader {
@@ -124,7 +107,7 @@ impl RwMeshCafReader for Rw3mfCafReader {
         progress: &ProgressRange<'_>,
         to_probe: bool,
     ) -> Result<bool, Failure> {
-        let limit = limit_in_bytes(self.base.memory_limit_mib);
+        let limit = rw_mesh_limit_in_bytes(self.base.memory_limit_mib);
         let bytes = bytes_of(stream, file, limit)?;
         let model = parse_model(&package::model_part(&bytes, limit)?)?;
         self.take_header(&model);
@@ -134,16 +117,5 @@ impl RwMeshCafReader for Rw3mfCafReader {
         report_omissions(&model, file);
         self.build_shapes(&model)?;
         Ok(true)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::limit_in_bytes;
-
-    #[test]
-    fn a_negative_limit_is_none() {
-        assert_eq!(limit_in_bytes(-1), usize::MAX);
-        assert_eq!(limit_in_bytes(2), 2 << 20);
     }
 }

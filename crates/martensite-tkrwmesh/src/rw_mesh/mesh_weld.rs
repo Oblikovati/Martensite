@@ -3,8 +3,10 @@
 //! Faces keep their own nodes along a common edge. The nodes to share come from the topology: the
 //! polygons of an edge on each triangulation, the vertices, and the degenerated edges. Only faces
 //! without such polygons (meshes read from a file) are joined by equal coordinates.
-use super::body_faces::BodyFace;
-use super::write_error;
+//!
+//! Moved here from the 3MF writer so that every mesh writer welds bodies the same way (#696).
+use super::RwMeshBodyFace;
+use super::RwMeshCoordinateSystemConverter;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::{self, Explorer};
 use martensite_tkbrep::topods::{self, Edge, Face, Shape};
@@ -15,24 +17,37 @@ use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkmath::gp::Xyz;
 use martensite_tkmath::poly::{PolygonOnTriangulation, Triangulation, mesh_purpose};
 use martensite_tkmath::toploc::Location;
-use martensite_tkrwmesh::rw_mesh::RwMeshCoordinateSystemConverter;
 use std::collections::HashMap;
 
-/// The format counts vertices and triangles below this number.
+/// The formats count vertices and triangles below this number.
 const MAX_INDEX: usize = 1 << 31;
 
 /// A mesh with only the vertices that its triangles use.
 #[derive(Default)]
-pub(super) struct WeldedMesh {
-    pub(super) vertices: Vec<[f64; 3]>,
-    pub(super) triangles: Vec<[u32; 3]>,
+pub struct RwMeshWeldedMesh {
+    /// The vertices in the system of the file.
+    pub vertices: Vec<[f64; 3]>,
+    /// Three vertex ranks for each triangle, counter-clockwise seen from outside.
+    pub triangles: Vec<[u32; 3]>,
     /// The material rank of each triangle.
-    pub(super) materials: Vec<Option<u32>>,
+    pub materials: Vec<Option<u32>>,
 }
 
-/// Collects faces; `MeshWeld::new(&converter)`, then `add_face` for each face and `finish`.
-pub(super) struct MeshWeld<'c> {
+/// Makes the failure of a writer from a reason; `|text| Failure::with_type("X", text, "")`.
+pub type RwMeshWriteError = fn(&str) -> Failure;
+
+/// Collects faces into one mesh with shared vertices; `add_face` for each face, then `finish`.
+///
+/// ```
+/// use martensite_tkernel::standard::Failure;
+/// use martensite_tkrwmesh::rw_mesh::{RwMeshCoordinateSystemConverter, RwMeshWeld};
+/// let converter = RwMeshCoordinateSystemConverter::new();
+/// let weld = RwMeshWeld::new(&converter, |text| Failure::with_type("Writer", text, ""));
+/// assert!(weld.finish().triangles.is_empty());
+/// ```
+pub struct RwMeshWeld<'c> {
     converter: &'c RwMeshCoordinateSystemConverter,
+    write_error: RwMeshWriteError,
     nodes: Vec<[f64; 3]>,
     /// The parent of each node in its set of joined nodes; a root is the lowest node of its set.
     parents: Vec<u32>,
@@ -44,10 +59,10 @@ pub(super) struct MeshWeld<'c> {
     unmeshed_faces: usize,
 }
 
-impl WeldedMesh {
+impl RwMeshWeldedMesh {
     /// True when each edge joins exactly two triangles, in opposite directions;
     /// `mesh.is_closed()`.
-    pub(super) fn is_closed(&self) -> bool {
+    pub fn is_closed(&self) -> bool {
         let mut edges: Vec<(u32, u32)> = self
             .triangles
             .iter()
@@ -62,7 +77,7 @@ impl WeldedMesh {
                 .all(|(from, to)| edges.binary_search(&(*to, *from)).is_ok())
     }
     /// The volume inside a closed mesh, negative when it is inside out; `mesh.volume()`.
-    pub(super) fn volume(&self) -> f64 {
+    pub fn volume(&self) -> f64 {
         let Some(origin) = self.vertices.first() else {
             return 0.0;
         };
@@ -83,11 +98,16 @@ impl WeldedMesh {
     }
 }
 
-impl<'c> MeshWeld<'c> {
-    /// An empty mesh in the system of the file; `MeshWeld::new(&converter)`.
-    pub(super) fn new(converter: &'c RwMeshCoordinateSystemConverter) -> Self {
+impl<'c> RwMeshWeld<'c> {
+    /// An empty mesh in the system of the file; the writer names its own failures;
+    /// `RwMeshWeld::new(&converter, write_error)`.
+    pub fn new(
+        converter: &'c RwMeshCoordinateSystemConverter,
+        write_error: RwMeshWriteError,
+    ) -> Self {
         Self {
             converter,
+            write_error,
             nodes: Vec::new(),
             parents: Vec::new(),
             triangles: Vec::new(),
@@ -99,11 +119,11 @@ impl<'c> MeshWeld<'c> {
         }
     }
     /// The faces that had no triangles; `weld.unmeshed_faces()`.
-    pub(super) fn unmeshed_faces(&self) -> usize {
+    pub fn unmeshed_faces(&self) -> usize {
         self.unmeshed_faces
     }
     /// Adds the triangulation of a face; `weld.add_face(&body_face)?`.
-    pub(super) fn add_face(&mut self, body_face: &BodyFace) -> Result<(), Failure> {
+    pub fn add_face(&mut self, body_face: &RwMeshBodyFace) -> Result<(), Failure> {
         let face = &body_face.face;
         let (handle, location) = BRepTool::triangulation(face, mesh_purpose::NONE)?;
         let Some(mesh) = handle.get().filter(|mesh| mesh.nb_triangles() > 0) else {
@@ -127,7 +147,7 @@ impl<'c> MeshWeld<'c> {
             self.converter.transform_position(&mut position);
             let node = [position.x(), position.y(), position.z()];
             if !node.iter().all(|value| value.is_finite()) {
-                return Err(write_error(&format!(
+                return Err((self.write_error)(&format!(
                     "node {index} of a face is at {node:?}; expected finite coordinates"
                 )));
             }
@@ -140,7 +160,7 @@ impl<'c> MeshWeld<'c> {
         if count < MAX_INDEX {
             return Ok(());
         }
-        Err(write_error(&format!(
+        Err((self.write_error)(&format!(
             "a body has {count} {what}; expected less than {MAX_INDEX}"
         )))
     }
@@ -155,7 +175,7 @@ impl<'c> MeshWeld<'c> {
             let (b, c) = if is_turned { (c, b) } else { (b, c) };
             let mut corners = [0; 3];
             for (corner, node) in corners.iter_mut().zip([a, b, c]) {
-                *corner = global_node(first, node, mesh.nb_nodes())?;
+                *corner = global_node(first, node, mesh.nb_nodes(), self.write_error)?;
             }
             self.triangles.push(corners);
         }
@@ -176,7 +196,8 @@ impl<'c> MeshWeld<'c> {
             let edge = topods::edge(explorer.current())?;
             let polygon = BRepTool::polygon_on_triangulation(&edge, mesh, location)?;
             if let Some(polygon) = polygon.get() {
-                self.join_edge(&edge, edge_nodes(polygon, first, limit)?)?;
+                let nodes = edge_nodes(polygon, first, limit, self.write_error)?;
+                self.join_edge(&edge, nodes)?;
                 has_polygons = true;
             }
             explorer.next()?;
@@ -241,8 +262,8 @@ impl<'c> MeshWeld<'c> {
         }
     }
     /// Triangles that the joined nodes reduce to a line have no area and leave no gap.
-    fn compact(&mut self) -> WeldedMesh {
-        let mut mesh = WeldedMesh::default();
+    fn compact(&mut self) -> RwMeshWeldedMesh {
+        let mut mesh = RwMeshWeldedMesh::default();
         let mut ranks = vec![u32::MAX; self.nodes.len()];
         for index in 0..self.triangles.len() {
             let [a, b, c] = self.triangles[index].map(|node| self.root(node));
@@ -263,7 +284,7 @@ impl<'c> MeshWeld<'c> {
     }
     /// The mesh; coordinates join loose faces only when the mesh is not closed as it stands,
     /// because closed parts that touch must stay apart; `let mesh = weld.finish();`.
-    pub(super) fn finish(mut self) -> WeldedMesh {
+    pub fn finish(mut self) -> RwMeshWeldedMesh {
         let mesh = self.compact();
         if !self.has_loose_faces || mesh.is_closed() {
             return mesh;
@@ -284,13 +305,19 @@ fn edge_nodes(
     polygon: &PolygonOnTriangulation,
     first: usize,
     limit: i32,
+    write_error: RwMeshWriteError,
 ) -> Result<Vec<u32>, Failure> {
     (1..=polygon.nb_nodes())
-        .map(|index| global_node(first, polygon.node(index)?, limit))
+        .map(|index| global_node(first, polygon.node(index)?, limit, write_error))
         .collect()
 }
 
-fn global_node(first: usize, node: i32, limit: i32) -> Result<u32, Failure> {
+fn global_node(
+    first: usize,
+    node: i32,
+    limit: i32,
+    write_error: RwMeshWriteError,
+) -> Result<u32, Failure> {
     if node < 1 || node > limit {
         return Err(write_error(&format!(
             "a triangulation refers to node {node}; expected 1 to {limit}"
@@ -301,10 +328,10 @@ fn global_node(first: usize, node: i32, limit: i32) -> Result<u32, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::WeldedMesh;
+    use super::RwMeshWeldedMesh;
 
-    fn tetrahedron() -> WeldedMesh {
-        WeldedMesh {
+    fn tetrahedron() -> RwMeshWeldedMesh {
+        RwMeshWeldedMesh {
             vertices: vec![
                 [0.0, 0.0, 0.0],
                 [1.0, 0.0, 0.0],
@@ -334,7 +361,7 @@ mod tests {
 
     #[test]
     fn an_empty_mesh_is_not_closed_and_has_no_volume() {
-        assert!(!WeldedMesh::default().is_closed());
-        assert_eq!(WeldedMesh::default().volume(), 0.0);
+        assert!(!RwMeshWeldedMesh::default().is_closed());
+        assert_eq!(RwMeshWeldedMesh::default().volume(), 0.0);
     }
 }

@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added `martensite-tkdegltf`, which writes and reads glTF 2.0 files, as `.glb` or as `.gltf` text with the buffer inside. `RwGltfCafWriter` writes an exchange document to a file or a stream. It writes one mesh with shared vertices for each product, one node with name and transform for each assembly and instance, and the colors as materials. The file is in metres and Y up, and the same document gives the same bytes on every platform. `RwGltfCafReader` reads the core specification from a file or a stream into shapes and documents. It refuses external buffers, sparse accessors and required extensions, and gives the reason. `DeGltfProvider` registers the format with the data exchange framework for the suffixes `gltf` and `glb`. A `.gltf` name gives text and any other name gives a container. Body welding, mesh shapes, placements and stream limits move from the 3MF crate to `martensite-tkrwmesh`, so both formats use them (#696).
+
 ### Changed
 
 - Changed the guided loft API of `martensite-tkoffset`: `LoftSectionStation` now holds a closed planar wire of lines and curves (`LoftSectionStation::polygon` keeps the corner form), `LoftGuideRail` holds a rail curve (`LoftGuideRail::through_points` interpolates points), and `build_guided_loft` takes `GuidedLoftOptions` with a gap tolerance and a rail-to-surface tolerance. The result reports the measured distance of each rail to the surface in `rail_distances`, and new named declines cover rails that miss, cross or reverse across the sections (#697).
