@@ -7,6 +7,7 @@ mod guide;
 mod prism;
 #[cfg(test)]
 mod prism_tests;
+mod range;
 mod region;
 mod solid;
 mod trace;

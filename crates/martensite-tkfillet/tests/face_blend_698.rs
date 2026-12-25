@@ -109,6 +109,24 @@ fn curvature_continuous_face_blend_walks_the_same_guide() {
 }
 
 #[test]
+fn the_range_ends_where_the_contacts_leave_the_shorter_face() {
+    // The wall covers y in [2, 8] of the floor's [0, 10]: the projections of the face
+    // vertices span [0, 10], but the ball touches both faces only over [2, 8].
+    let (s, c) = martensite_cmath::sincos(0.);
+    let n = Direction3::new(-c, 0., s).unwrap();
+    let wall = plane_face(
+        Point3::new(12. + s, 0., c),
+        n,
+        Direction3::Y,
+        (2., 8., -12., 0.),
+    );
+    let b = FaceBlend::compute(&floor(), &wall, R, FaceBlendOptions::default()).unwrap();
+    let expected = std::f64::consts::FRAC_PI_2 * R * 6.;
+    let got = area(&b.face().unwrap());
+    assert!((got - expected).abs() < 1e-3, "{got} vs {expected}");
+}
+
+#[test]
 fn parallel_faces_too_far_apart_are_declined_by_name() {
     let top = plane_face(
         Point3::new(0., 0., 10.),
