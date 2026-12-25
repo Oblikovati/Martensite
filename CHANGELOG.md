@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `BRepGProp::surface_properties` and `surface_properties_eps`, which gave wrong areas for faces on extrusion surfaces with no error estimate: 301.409 in place of 306.324 for an elliptic prism side, and a 5% error on a B-spline prism. They now use the corrected adaptive integration of #407. Its inner spans start at the continuity breaks of the surface, and its inner error budget uses the scale of the face, so the integration is also accurate at poles. An integration that cannot reach the requested accuracy now returns `StdFail_NotDone` and no value. Volumes do not change (#700).
+
 ## [0.18.6] - 2026-12-23
 
 ### Added
