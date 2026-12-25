@@ -1083,7 +1083,7 @@ dependencies = [
  "memchr",
  "nix",
  "rustix",
- "smallvec",
+ "smallvec 2.0.0",
  "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -1923,7 +1923,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall",
- "smallvec",
+ "smallvec 1.16.7",
  "windows-link 0.2.1",
 ]
 
@@ -2116,7 +2116,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "486c2179b4796f65bfe2ee33679acf0927ac83ecf583ad6c91c3b4570911b9ad"
 dependencies = [
  "bitflags",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -2261,6 +2261,12 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 
 [[package]]
 name = "spirv"
@@ -2542,7 +2548,7 @@ dependencies = [
  "naga",
  "profiling",
  "raw-window-handle",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -2576,7 +2582,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash",
  "scopeguard",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-linux-android-bsd",
@@ -2649,7 +2655,7 @@ dependencies = [
  "raw-window-metal",
  "renderdoc-sys",
  "scopeguard",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "thiserror",
  "wgpu-naga-bridge",

@@ -10,7 +10,7 @@ pub(super) fn format_general(value: f64) -> AsciiString {
     if value.is_finite() {
         write_finite(&mut terminated, value.abs());
     } else {
-        terminated.extend_from_slice(if value.is_nan() { b"nan" } else { b"inf" });
+        terminated.extend_from_slice_copy(if value.is_nan() { b"nan" } else { b"inf" });
     }
     terminated.push(0);
     AsciiString { terminated }
@@ -45,28 +45,28 @@ fn write_rounded(bytes: &mut AsciiBytes, digits: &[u8; 6], significant: usize, e
         write_mantissa(bytes, digits, 1, significant);
         write_exponent(bytes, exponent);
     } else if exponent < 0 {
-        bytes.extend_from_slice(b"0.");
+        bytes.extend_from_slice_copy(b"0.");
         bytes.extend(std::iter::repeat_n(b'0', (-exponent - 1) as usize));
-        bytes.extend_from_slice(&digits[..significant]);
+        bytes.extend_from_slice_copy(&digits[..significant]);
     } else {
         write_mantissa(bytes, digits, exponent as usize + 1, significant);
     }
 }
 
 fn write_mantissa(bytes: &mut AsciiBytes, digits: &[u8; 6], integer: usize, significant: usize) {
-    bytes.extend_from_slice(&digits[..integer]);
+    bytes.extend_from_slice_copy(&digits[..integer]);
     if significant > integer {
         bytes.push(b'.');
-        bytes.extend_from_slice(&digits[integer..significant]);
+        bytes.extend_from_slice_copy(&digits[integer..significant]);
     }
 }
 
 fn write_exponent(bytes: &mut AsciiBytes, exponent: i32) {
-    bytes.extend_from_slice(if exponent < 0 { b"e-" } else { b"e+" });
+    bytes.extend_from_slice_copy(if exponent < 0 { b"e-" } else { b"e+" });
     let mut buffer = itoa::Buffer::new();
     let digits = buffer.format(exponent.unsigned_abs()).as_bytes();
     if digits.len() == 1 {
         bytes.push(b'0');
     }
-    bytes.extend_from_slice(digits);
+    bytes.extend_from_slice_copy(digits);
 }

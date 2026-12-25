@@ -6,7 +6,7 @@ impl<T: Copy, const N: usize> LocalArray<T, N> {
     pub(crate) fn move_from_trivial(&mut self, source: &mut Self) -> &mut Self {
         if !source.elements.spilled() {
             self.deallocate();
-            self.elements.extend_from_slice(source.as_slice());
+            self.elements.extend_from_slice_copy(source.as_slice());
             source.elements.clear();
             return self;
         }
