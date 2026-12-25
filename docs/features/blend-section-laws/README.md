@@ -65,29 +65,69 @@ one curve where the two offsets meet, bounded by the projections of the vertices
 faces. Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
 blend make the surface and the contact curves on both faces, so every section law
 applies. The function returns the surface, its contact pcurves and the reached
-tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid. The section of the corner is
-the same all along the guide in two cases. With two planar faces the guide is straight,
-and the region is extruded. With two surfaces of revolution about one axis (a plane
-normal to it, or a coaxial cylinder, cone, sphere or torus) the guide is a circle about
-that axis. The region is then the revolution of one section face, bounded by the
-section curve and the meridians of both faces to their corner, over the span of the
-blend, or the full turn when the blend closes. The region between the first section
-and the two tangent legs to the apex is swept along the guide exactly. It is then fused
-into the solid (`BallSide::Outside`, which adds material) or cut from it
-(`BallSide::Inside`, which removes material), and the result must pass `BRepCheck`.
-Any other pair of faces is declined by name, since their sections change along the
-guide. The walking deflection is scaled by the length of the guide, as the edge blend
+tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid for every pair of faces, the
+way the edge blend puts its stripes into a solid: each face is trimmed along the contact
+curve of the blend, the corner side is taken away, and the blend face is put between the
+trimmed faces.
+
+The corner region is a closed solid (`face_blend/region.rs`). In the plane of a blend
+section, each face surface leaves a trace (the intersection of the plane and the
+surface). From its contact point, the trace of the first face runs toward the corner (the
+direction of the section at that contact) up to its first intersection with the surface
+of the second face. That point is the corner of the section. The corner curve is the
+intersection curve of the two face surfaces that passes through the corners of both ends
+and of the middle of the span. The region is bounded by:
+
+- the blend face;
+- each face trimmed along its contact curve (the pcurve that the walking gives on that
+  face), the traces at both ends of the span, and the corner curve;
+- at both ends of an open blend, a planar cap: the end section and the two traces.
+
+A closed guide (the contacts cross no edge of either face, other than a seam) is cut at
+its start and at its middle into two spans, so that no trimmed face goes around a whole
+turn. Each edge is made once and shared by its two faces, with a pcurve on each face: an
+iso line on the blend face, the walking pcurve for a contact curve, and a projection for
+a trace or a corner curve. Each face has its own copy of its surface, because two pcurves
+of one edge on one surface read as a seam. The faces are oriented from the first one
+across their shared edges, the tolerances are measured (`SameParameter`, then
+`UpdateTolerances`), and the region must pass `BRepCheck`. It is then fused into the
+solid (`BallSide::Outside`, which adds material) or cut from it (`BallSide::Inside`,
+which removes material), and the result must pass `BRepCheck`.
+
+Two planar faces have a straight guide and the same section everywhere. For them the
+region is the extrusion of the first section (`face_blend/prism.rs`). This is a fast path
+inside `region::corner_region`. The unit test `prism_fast_path_matches_the_general_region`
+builds both regions on the floor and wall across a groove (ball outside) and on a
+notched block (ball inside). The two results have the same number of faces (7 and 18),
+volumes within 1e-12, and both are valid. The revolution of one section for two coaxial
+surfaces of revolution was deleted: on the plate and boss it gives 11 faces where the
+general region gives 13, and its volume differs by 3.9e-6.
+
+Two details came out of the closed cases. The edge maker brings the range of a periodic
+curve into its period, so the pcurves are made on the range the edge keeps. Before this,
+a corner pcurve on the boss was one period away from its neighbours. Merging separately
+made faces by sewing re-projects the vertex parameters in the same way, so the region
+shares its edges instead of sewing them.
+
+The walking deflection is scaled by the length of the guide, as the edge blend
 scales it. Without this scaling a curved guide stopped after its first section. The parity of the fillet-function
 choice comes from the orientation of the guide: odd when `(m1 x m2) . guide' < 0`,
 where `m_i` point from the contacts to the center.
 
-These cases are declined by the name `ChFi3d_FaceBlendDecline`:
+These cases are declined by the name `ChFi3d_FaceBlendDecline`. Each one has no
+geometric solution:
 
 - the radius is not positive;
 - the offsets do not meet, so no ball of the radius touches both faces;
 - the offsets meet in more than one curve, so the guide is ambiguous;
 - the faces cover no length of the guide;
-- the walking finds no section at the middle of the guide.
+- the walking finds no section at the middle of the guide;
+- in a section plane, a face trace does not pass through its contact point, or more than
+  one does;
+- the trace of the first face does not meet the second face toward the corner, so the
+  faces close no corner beside the blend;
+- no single intersection curve of the two face surfaces passes through the corners of a
+  span.
 
 ## Corner setback
 
@@ -133,7 +173,19 @@ In `tests/face_blend_698.rs`, a floor and a wall across a groove gain
 `(1 - pi/4) R^2 L` within 1e-3. A block with a 1 mm chamfer and a 3 mm ball inside
 loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A plate and a coaxial boss of radius 5 across a ring groove gain the revolved
 spandrel by Pappus, `R^2 (1 - pi/4) 2 pi (5 + R (10 - 3 pi)/(12 - 3 pi))`, within
-1e-3. A plane tilted from the boss axis is declined.
+1e-3. All three now go through the general region.
+
+`tests/face_blend_tilted_698.rs` has no closed form. A plate tilted by 0.2 rad from the
+normal of the axis of a boss of radius 5, with a groove between them, takes a 2 mm ball.
+The oracle is a quadrature written in the test from the definition of the rolling-ball
+region: the points of the corner that are in no ball of radius 2 whose center is at least
+7 from the axis and at least 2 above the plate. Over the angle it uses the periodic
+trapezoid rule (24 steps). Over the radius it uses composite Gauss-Legendre (12 panels of
+16 points) with `rho = 5 + 6 s^2`, which removes the square root at the boss contact. The
+height at each node is found by bisection. Without tilt, the same quadrature gives the
+Pappus value within 3.9e-6. With tilt, the added volume is 31.03560 and the quadrature
+gives 31.03548, a difference of 1.1e-4, within the 1e-3 of the test. The result is a
+valid solid.
 
 `tests/corner_setback_698.rs` uses a 20 mm box with three 5 mm blends and 8 mm setbacks:
 
@@ -153,10 +205,11 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 ## Not done
 
-- A face-face blend in a solid where the section changes along the guide (faces that
-  are not two planes or coaxial surfaces of revolution). This is declined by name. It
-  needs the region to be swept with a changing section, or the faces to be trimmed
-  along the contacts and the blend sewn in.
+- The face-face blend in a solid is checked on planes, a cylinder and a tilted plane.
+  Cones, spheres, tori and free-form faces go through the same path, but no test covers
+  them yet.
+- The range of an open guide still comes from the projections of the face vertices, not
+  from where the contact curves leave the faces.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined
