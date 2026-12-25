@@ -12,7 +12,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed because the sweep approximation knows only C0, C1 and C2. These values are now kept as `C1` and `C2`, which imply them (#698).
+- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed because the sweep approximation knows only C0, C1 and C2. These values are now kept as `C1` and `C2`, which imply them (#701).
 
 ## [0.18.6] - 2026-12-23
 
