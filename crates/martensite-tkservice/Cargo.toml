@@ -102,7 +102,7 @@ objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
 
 [target.'cfg(windows)'.dependencies]
 winsafe = { version = "=0.0.29", default-features = false, features = ["kernel", "user"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input"] }
 
 # The AppKit integration binary creates the NSApplication it tests against.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
