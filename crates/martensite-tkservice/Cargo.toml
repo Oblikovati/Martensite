@@ -68,7 +68,7 @@ web-sys = { version = "=0.3.108", features = [
 x11-dl = "=2.21.0"
 
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.190"
+libc = "=0.2.192"
 
 # The AppKit backend of Cocoa_Window, Cocoa_LocalPool and the CAMetalLayer that Vulkan
 # presents to. The objc2 family matches the versions wgpu already locks.

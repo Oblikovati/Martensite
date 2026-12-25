@@ -12,7 +12,7 @@ repository.workspace = true
 # Correctly rounded, pure-Rust transcendental functions. The exact pin keeps the
 # kernel's recorded results stable; changing it is a reviewed behavior change (#201).
 [dependencies]
-metallic = "=0.3.0"
+metallic = "=0.3.2"
 
 [features]
 # Test-only instrumentation that compares every call with the platform libm the
