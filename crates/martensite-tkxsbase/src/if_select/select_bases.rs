@@ -170,7 +170,8 @@ fn one_level<S: IFSelectSelectDeduct + ?Sized>(
 
 plain_deduct!(
     /// `IFSelectSelectShared`: the entities shared by the input ones (one level).
-    IFSelectSelectShared, "IFSelectSelectShared"
+    IFSelectSelectShared,
+    "IFSelectSelectShared"
 );
 
 impl IFSelectSelection for IFSelectSelectShared {
@@ -188,7 +189,8 @@ impl IFSelectSelection for IFSelectSelectShared {
 
 plain_deduct!(
     /// `IFSelectSelectSharing`: the entities sharing the input ones (one level).
-    IFSelectSelectSharing, "IFSelectSelectSharing"
+    IFSelectSelectSharing,
+    "IFSelectSelectSharing"
 );
 
 impl IFSelectSelection for IFSelectSelectSharing {

@@ -21,8 +21,8 @@ impl FunctionSet for Shift {
         2
     }
     fn value(&mut self, x: &Vector<'_>, f: &mut Vector<'_>) -> bool {
-        for i in 0..2 {
-            *f.change_at(i).unwrap() = x.at(i).unwrap() - self.target[i];
+        for (i, target) in self.target.iter().enumerate().take(2) {
+            *f.change_at(i).unwrap() = x.at(i).unwrap() - target;
         }
         true
     }

@@ -30,7 +30,7 @@ martensite-tkvcaf = { path = "../martensite-tkvcaf", version = "0.10.1" }
 [dev-dependencies]
 martensite-process-policy = { path = "../martensite-process-policy", version = "0.4.0", features = ["case-runner"] }
 martensite-tkxsbase = { path = "../martensite-tkxsbase", version = "0.10.1" }
-flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 martensite-vulkan = { path = "../martensite-vulkan", version = "0.9.0" }
 martensite-test-support = { path = "../martensite-test-support", version = "0.3.6" }
 martensite-tkprim = { path = "../martensite-tkprim", version = "0.4.0" }

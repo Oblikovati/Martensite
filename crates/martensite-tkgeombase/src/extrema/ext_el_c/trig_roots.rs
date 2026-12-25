@@ -59,8 +59,8 @@ impl SortedTrigRoots {
         }
         self.nb_roots = solver.solutions()?;
         let saved: usize = self.nb_roots as usize;
-        for i in 0..saved {
-            self.roots[i] = periodic_root(solver.value(i as i32 + 1)?);
+        for (i, root) in self.roots.iter_mut().enumerate().take(saved) {
+            *root = periodic_root(solver.value(i as i32 + 1)?);
         }
         // The direct search gives unreliable results.
         let [cc, sc, c, s, cte] = coefficients;

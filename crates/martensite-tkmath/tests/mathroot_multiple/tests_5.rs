@@ -42,8 +42,8 @@ fn math_root_multiple_find_all_roots_with_derivative_negative_extrema_both_probe
     assert!(aResult.nb_roots() >= 1);
 
     let mut isFound: bool = false;
-    for i in 0..aResult.nb_roots() {
-        if (aResult.roots[i] - 2.0).abs() < THE_TOLERANCE {
+    for &root in aResult.roots.iter().take(aResult.nb_roots()) {
+        if (root - 2.0).abs() < THE_TOLERANCE {
             isFound = true;
             break;
         }

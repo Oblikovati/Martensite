@@ -256,7 +256,10 @@ fn roots_root_result(
 
 roots_extract!(
     /// `IFSelectSelectRoots`: the local roots of the input (not shared inside it).
-    IFSelectSelectRoots, "IFSelectSelectRoots", "Local Roots", roots_root_result
+    IFSelectSelectRoots,
+    "IFSelectSelectRoots",
+    "Local Roots",
+    roots_root_result
 );
 
 /// `IFSelectSelectRootComps::RootResult`: as `SelectRoots`, on the first entity of each
@@ -283,7 +286,10 @@ fn root_comps_root_result(
 
 roots_extract!(
     /// `IFSelectSelectRootComps`: the local roots of the strong components of the input.
-    IFSelectSelectRootComps, "IFSelectSelectRootComps", "Local Root Components", root_comps_root_result
+    IFSelectSelectRootComps,
+    "IFSelectSelectRootComps",
+    "Local Root Components",
+    root_comps_root_result
 );
 
 /// The fields of a rank range (`IFSelectSelectRange`, `IFSelectSelectAnyList`).

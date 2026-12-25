@@ -99,8 +99,9 @@ impl ExplorerTopology {
         };
         let mut vertex_edges: DataMap<Shape, VertexEdges, ShapeMapHasher> = DataMap::default();
         self.capture_wire_edges(wire, face, &mut vertex_edges, &mut record)?;
-        for index in record.first_edge..record.first_edge + record.nb_edges {
-            link_next_edge(&mut self.edges[index], &vertex_edges);
+        let wire_edges = record.first_edge..record.first_edge + record.nb_edges;
+        for edge in &mut self.edges[wire_edges] {
+            link_next_edge(edge, &vertex_edges);
         }
         self.wires.push(record);
         Ok(())

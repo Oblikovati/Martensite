@@ -27,8 +27,8 @@ martensite-tkrwmesh = { path = "../../crates/martensite-tkrwmesh" }
 martensite-tktopalgo = { path = "../../crates/martensite-tktopalgo" }
 martensite-tkxcaf = { path = "../../crates/martensite-tkxcaf" }
 martensite-tkxsbase = { path = "../../crates/martensite-tkxsbase" }
-js-sys = "=0.3.107"
-wasm-bindgen-test = "=0.3.80"
+js-sys = "=0.3.108"
+wasm-bindgen-test = "=0.3.81"
 
 # The kernel is slow and its frames are large without optimization.
 [profile.dev]

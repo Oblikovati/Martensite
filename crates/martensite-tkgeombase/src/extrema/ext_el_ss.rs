@@ -67,19 +67,44 @@ impl ExtElSS {
     }
     not_implemented_pair!(
         /// `ExtElSS(Pln, Sphere)`: NotImplemented.
-        plane_sphere, perform_plane_sphere, Plane3, Sphere3, "gp_Pln, gp_Sphere");
+        plane_sphere,
+        perform_plane_sphere,
+        Plane3,
+        Sphere3,
+        "gp_Pln, gp_Sphere"
+    );
     not_implemented_pair!(
         /// `ExtElSS(Sphere, Sphere)`: NotImplemented.
-        spheres, perform_spheres, Sphere3, Sphere3, "gp_Sphere, gp_Sphere");
+        spheres,
+        perform_spheres,
+        Sphere3,
+        Sphere3,
+        "gp_Sphere, gp_Sphere"
+    );
     not_implemented_pair!(
         /// `ExtElSS(Sphere, Cylinder)`: NotImplemented.
-        sphere_cylinder, perform_sphere_cylinder, Sphere3, Cylinder3, "gp_Sphere, gp_Cylinder");
+        sphere_cylinder,
+        perform_sphere_cylinder,
+        Sphere3,
+        Cylinder3,
+        "gp_Sphere, gp_Cylinder"
+    );
     not_implemented_pair!(
         /// `ExtElSS(Sphere, Cone)`: NotImplemented.
-        sphere_cone, perform_sphere_cone, Sphere3, Cone3, "gp_Sphere, gp_Cone");
+        sphere_cone,
+        perform_sphere_cone,
+        Sphere3,
+        Cone3,
+        "gp_Sphere, gp_Cone"
+    );
     not_implemented_pair!(
         /// `ExtElSS(Sphere, Torus)`: NotImplemented.
-        sphere_torus, perform_sphere_torus, Sphere3, Torus3, "gp_Sphere, gp_Torus");
+        sphere_torus,
+        perform_sphere_torus,
+        Sphere3,
+        Torus3,
+        "gp_Sphere, gp_Torus"
+    );
 }
 
 impl ExtElSS {

@@ -80,27 +80,37 @@ h_data_map!(
     /// map.change_map().bind(ExtendedString::new("a"), 1);
     /// assert_eq!(map.map().find(&ExtendedString::new("a")), Ok(&1));
     /// ```
-    TDataStdHDataMapOfStringInteger, "TDataStd_HDataMapOfStringInteger", i32
+    TDataStdHDataMapOfStringInteger,
+    "TDataStd_HDataMapOfStringInteger",
+    i32
 );
 h_data_map!(
     /// `TDataStd_HDataMapOfStringReal`.
-    TDataStdHDataMapOfStringReal, "TDataStd_HDataMapOfStringReal", f64
+    TDataStdHDataMapOfStringReal,
+    "TDataStd_HDataMapOfStringReal",
+    f64
 );
 h_data_map!(
     /// `TDataStd_HDataMapOfStringString`.
-    TDataStdHDataMapOfStringString, "TDataStd_HDataMapOfStringString", ExtendedString
+    TDataStdHDataMapOfStringString,
+    "TDataStd_HDataMapOfStringString",
+    ExtendedString
 );
 h_data_map!(
     /// `TDataStd_HDataMapOfStringByte`.
-    TDataStdHDataMapOfStringByte, "TDataStd_HDataMapOfStringByte", u8
+    TDataStdHDataMapOfStringByte,
+    "TDataStd_HDataMapOfStringByte",
+    u8
 );
 h_data_map!(
     /// `TDataStd_HDataMapOfStringHArray1OfInteger`: the values are shared arrays.
-    TDataStdHDataMapOfStringHArray1OfInteger, "TDataStd_HDataMapOfStringHArray1OfInteger",
+    TDataStdHDataMapOfStringHArray1OfInteger,
+    "TDataStd_HDataMapOfStringHArray1OfInteger",
     Handle<HArray1<i32>>
 );
 h_data_map!(
     /// `TDataStd_HDataMapOfStringHArray1OfReal`: the values are shared arrays.
-    TDataStdHDataMapOfStringHArray1OfReal, "TDataStd_HDataMapOfStringHArray1OfReal",
+    TDataStdHDataMapOfStringHArray1OfReal,
+    "TDataStd_HDataMapOfStringHArray1OfReal",
     Handle<HArray1<f64>>
 );

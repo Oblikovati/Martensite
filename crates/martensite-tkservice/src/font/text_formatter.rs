@@ -196,33 +196,6 @@ fn current_line_symbol_count(previous: &[u32]) -> i32 {
     count
 }
 
-#[cfg(test)]
-mod multi_run_append_tests {
-    use super::*;
-    use crate::font::FontFTFont;
-
-    #[test]
-    fn appending_two_runs_preserves_glyph_count_and_first_corner() {
-        let font = FontFTFont::default();
-        let formatter = FontTextFormatter::default();
-        let first = String8::from_unicode_units(b"a", 1);
-        let second = String8::from_unicode_units(b"b", 1);
-
-        formatter.append(&first, &font).expect("append first run");
-        let after_first = formatter.state.read().corners.clone();
-        assert_eq!(after_first.len(), 1);
-
-        formatter.append(&second, &font).expect("append second run");
-        let after_second = formatter.state.read().corners.clone();
-        assert_eq!(
-            after_second.len(),
-            2,
-            "second append must not re-walk earlier characters (#576)"
-        );
-        assert_eq!(after_second[0], after_first[0]);
-    }
-}
-
 /// `Font_TextFormatter::Iterator`: the non-command symbols of the text with their positions
 /// (filtered symbols keep their position). Example: `FontTextFormatterIterator::new(&formatter, FontTextFormatterIterationFilter::None)`.
 #[derive(Clone, Debug)]
@@ -419,5 +392,32 @@ impl FontTextFormatter {
         }
         rect.top = state.bnd_top;
         rect.bottom = rect.top - state.line_spacing * state.lines_nb as f32;
+    }
+}
+
+#[cfg(test)]
+mod multi_run_append_tests {
+    use super::*;
+    use crate::font::FontFTFont;
+
+    #[test]
+    fn appending_two_runs_preserves_glyph_count_and_first_corner() {
+        let font = FontFTFont::default();
+        let formatter = FontTextFormatter::default();
+        let first = String8::from_unicode_units(b"a", 1);
+        let second = String8::from_unicode_units(b"b", 1);
+
+        formatter.append(&first, &font).expect("append first run");
+        let after_first = formatter.state.read().corners.clone();
+        assert_eq!(after_first.len(), 1);
+
+        formatter.append(&second, &font).expect("append second run");
+        let after_second = formatter.state.read().corners.clone();
+        assert_eq!(
+            after_second.len(),
+            2,
+            "second append must not re-walk earlier characters (#576)"
+        );
+        assert_eq!(after_second[0], after_first[0]);
     }
 }

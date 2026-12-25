@@ -150,11 +150,11 @@ impl CoordinateSweep {
     // The middle sample `mid` against the chord midpoint of `a` and `b`.
     pub(super) fn deflect<P: SamplePoint>(&mut self, a: P, b: P, mid: P) {
         self.widen(mid);
-        for k in 0..P::DIM {
+        for (k, deflection) in self.deflection.iter_mut().enumerate().take(P::DIM) {
             let chord: f64 = 0.5 * (a.coordinate(k) + b.coordinate(k));
             let difference: f64 = (mid.coordinate(k) - chord).abs();
-            if self.deflection[k] < difference {
-                self.deflection[k] = difference;
+            if *deflection < difference {
+                *deflection = difference;
             }
         }
     }

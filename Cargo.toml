@@ -34,7 +34,7 @@ opt-level = 1
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.98.1"
+rust-version = "1.101.0"
 license = "GPL-2.0-only"
 # Copied into every .crate, so each released source package carries the GPL text (#176).
 license-file = "LICENSE-GPL"

@@ -63,9 +63,9 @@ pub(super) fn parse_placement(text: &str) -> Result<Placement, Failure> {
     let mut placement = Placement::IDENTITY;
     let mut words = text.split_whitespace();
     for column in 0..4 {
-        for row in 0..3 {
+        for row in &mut placement.rows {
             let value = words.next().and_then(|word| word.parse::<f64>().ok());
-            placement.rows[row][column] = value.filter(|v| v.is_finite()).ok_or_else(bad)?;
+            row[column] = value.filter(|v| v.is_finite()).ok_or_else(bad)?;
         }
     }
     if words.next().is_some() {

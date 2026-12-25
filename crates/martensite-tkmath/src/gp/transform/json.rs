@@ -59,7 +59,11 @@ impl Transform3 {
         }
         for row in 0..3 {
             for column in 0..4 {
-                output.set_value(row, column, self.coefficient(row + 1, column + 1).cast());
+                output.set_value(
+                    row,
+                    column,
+                    ElementCast::cast(self.coefficient(row + 1, column + 1)),
+                );
             }
         }
         for column in 0..3 {
