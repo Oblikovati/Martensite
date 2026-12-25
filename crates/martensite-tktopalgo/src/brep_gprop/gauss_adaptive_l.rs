@@ -163,14 +163,16 @@ impl AdaptiveRun<'_, '_> {
         Ok(())
     }
 
-    /// The absolute error the boundary may keep. Behavior 2 floors it at the face's area
-    /// scale: a boundary whose own contributions nearly cancel or vanish cannot meet a
-    /// target relative to them, and its error changes the face only absolutely (#700).
+    /// The absolute error the boundary may keep. Behavior 2 floors it at the binary64
+    /// roundoff of the face's area scale: a boundary whose own contributions nearly cancel
+    /// or vanish cannot resolve an error below that, which changes no face area (#700).
+    /// The floor does not loosen the relative target of any boundary with a real mass.
     fn boundary_budget(&self) -> f64 {
         if !self.strict_refinement {
             return self.state.eps_l;
         }
-        let floor = 0.9 * 0.1 * self.input.epsilon * self.input.face_mass_scale;
+        // tol:roundoff — sixteen ulps of the face scale bound the summation roundoff.
+        let floor = 16. * f64::EPSILON * self.input.face_mass_scale;
         self.state.eps_l.max(floor)
     }
 
