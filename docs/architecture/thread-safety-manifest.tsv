@@ -3670,6 +3670,7 @@ martensite-tkmath	SeparationSense	shareable	immutable value or Send + Sync handl
 martensite-tkmath	SeparationWork	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	SetResult	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	Shape	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkmath	SharedBSplineCache	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	SharedCache	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	Shifted	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	SideSeparation	shareable	immutable value or Send + Sync handle/builder contract
