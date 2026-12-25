@@ -129,7 +129,8 @@ fn parallel_faces_too_far_apart_are_declined_by_name() {
     );
 }
 
-mod in_a_solid {
+/// Face-face blends put into solids, and the solid fixtures the other face-blend tests share.
+pub mod in_a_solid {
     use super::*;
     use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
     use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
@@ -145,7 +146,8 @@ mod in_a_solid {
     use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape;
     use martensite_tktopalgo::brep_check::BRepCheckAnalyzer;
 
-    fn cuboid(a: (f64, f64, f64), b: (f64, f64, f64)) -> Shape {
+    /// The box between the corners `a` and `b`.
+    pub fn cuboid(a: (f64, f64, f64), b: (f64, f64, f64)) -> Shape {
         BRepPrimAPIMakeBox::from_points(Point3::new(a.0, a.1, a.2), Point3::new(b.0, b.1, b.2))
             .unwrap()
             .shape()
@@ -153,7 +155,8 @@ mod in_a_solid {
             .clone()
     }
 
-    fn volume(s: &Shape) -> f64 {
+    /// The volume of `s`.
+    pub fn volume(s: &Shape) -> f64 {
         let mut p = GProps::new();
         BRepGProp::volume_properties(s, &mut p, false, false, false).unwrap();
         p.mass()
@@ -161,7 +164,7 @@ mod in_a_solid {
 
     /// The largest planar face of `s` whose plane passes through `p` with the normal
     /// `n` (a coplanar face can be split by the booleans that make the solid).
-    fn face_at(s: &Shape, p: Point3, n: (f64, f64, f64)) -> Face {
+    pub fn face_at(s: &Shape, p: Point3, n: (f64, f64, f64)) -> Face {
         let mut best: Option<(f64, Face)> = None;
         let mut ex = Explorer::new(s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
         while ex.more() {
@@ -203,7 +206,8 @@ mod in_a_solid {
             .to_shape()
     }
 
-    fn valid(s: &Shape) -> bool {
+    /// Whether `s` passes BRepCheck.
+    pub fn valid(s: &Shape) -> bool {
         BRepCheckAnalyzer::new(s, true, false, false)
             .unwrap()
             .is_valid()
@@ -259,31 +263,8 @@ mod in_a_solid {
         assert!((got - removed).abs() < 1e-3, "{got} vs {removed}");
     }
 
-    #[test]
-    fn a_face_not_of_revolution_about_the_other_axis_is_declined_by_name() {
-        // The boss of radius 5 and a plane tilted from the normal of its axis: the blend
-        // sections change around the guide, so the region is not a revolution.
-        let s = plate_groove_boss();
-        let boss = largest_of(&s, SurfaceType::Cylinder);
-        let (sn, cs) = martensite_cmath::sincos(0.2);
-        let tilted = plane_face(
-            Point3::new(0., 0., 0.),
-            Direction3::new(sn, 0., cs).unwrap(),
-            Direction3::Y,
-            (-20., 20., -20., 20.),
-        );
-        let error =
-            BRepFilletAPIMakeFaceBlend::new(&s, &tilted, &boss, R, FaceBlendOptions::default())
-                .err()
-                .unwrap();
-        assert!(
-            format!("{error:?}").contains(FACE_BLEND_DECLINE),
-            "{error:?}"
-        );
-    }
-
     /// A cylinder of radius `r` about Z from `z0` to `z1`.
-    fn z_cylinder(r: f64, z0: f64, z1: f64) -> Shape {
+    pub fn z_cylinder(r: f64, z0: f64, z1: f64) -> Shape {
         let frame =
             martensite_tkmath::gp::Axis2::new(Point3::new(0., 0., z0), Direction3::Z).unwrap();
         martensite_tkprim::brep_prim_api::BRepPrimAPIMakeCylinder::with_axes(frame, r, z1 - z0)
@@ -313,7 +294,7 @@ mod in_a_solid {
     }
 
     /// The largest face of `s` of type `kind`: a plane at z = 0 or a cylinder of radius 5.
-    fn largest_of(s: &Shape, kind: SurfaceType) -> Face {
+    pub fn largest_of(s: &Shape, kind: SurfaceType) -> Face {
         let mut best: Option<(f64, Face)> = None;
         let mut ex = Explorer::new(s, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
         while ex.more() {

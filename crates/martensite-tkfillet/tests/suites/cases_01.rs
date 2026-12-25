@@ -46,6 +46,8 @@ pub mod encoderegularity_a6;
 pub mod encoderegularity_a7;
 #[path = "../face_blend_698.rs"]
 pub mod face_blend_698;
+#[path = "../face_blend_tilted_698.rs"]
+pub mod face_blend_tilted_698;
 #[path = "../fillet_contour_regressions.rs"]
 pub mod fillet_contour_regressions;
 #[path = "../general_fuse_blend_assembly.rs"]

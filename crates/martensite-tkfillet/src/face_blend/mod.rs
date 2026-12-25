@@ -2,9 +2,14 @@
 //! edge. Its guide is the intersection of the two faces offset by the radius; the
 //! sections, the walking and the approximation are the ones of the edge blend, so every
 //! section law applies.
+mod boundary;
 mod guide;
-mod revolution;
+mod prism;
+#[cfg(test)]
+mod prism_tests;
+mod region;
 mod solid;
+mod trace;
 mod walk;
 
 pub use solid::{BRepFilletAPIMakeFaceBlend, BallSide};
