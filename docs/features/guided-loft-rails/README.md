@@ -36,8 +36,13 @@ the idea to any number of rails and has one pipeline for all of them:
 5. Every ring is cut at the same breakpoints (the section vertices and the rails). Each
    piece is a cubic B-spline at uniform parameters, so all rings have the same knots.
    A piece that is straight on every section stays straight.
-6. `BRepOffsetAPIThruSections` (smooth, solid) skins the rings. The result is checked
-   with `BRepCheckAnalyzer`, and `BRepGProp` gives its volume.
+6. Each piece becomes one bicubic B-spline face that interpolates the piece samples of
+   every ring (`GeomAPI_PointsToBSplineSurface`, iso-parametric, C2). Neighbouring
+   faces interpolate the same boundary column, so they share their edges exactly. The
+   caps are planar faces on the end iso-curves. Sewing, `MakeSolid` and
+   `orient_closed_solid` close the solid. `BRepCheckAnalyzer` checks it and
+   `BRepGProp` gives its volume. A piece wider than half a ring is cut in two, so no
+   face closes on itself.
 7. The distance from each rail to the shell is sampled three times between consecutive
    rings and is reported as `RailDistance` (a sampled estimate). If it is more than the
    rail tolerance, the ring density doubles (4, 8, 16, 32 per span). After the last
@@ -58,17 +63,32 @@ the idea to any number of rails and has one pipeline for all of them:
 | --- | --- | --- |
 | Square to square, one straight taper rail | 112/3 | 37.333341 |
 | Same, two rails on opposite corners | 112/3 | 37.3333333332 |
-| Circle r=1 to r=2, one straight rail | 28 pi / 3 = 29.321531 | 29.321516 |
+| Circle r=1 to r=2, one straight rail | 28 pi / 3 = 29.321531 | 29.321536 |
 | Arc-and-line "D" prism, one rail | 2 pi = 6.283185 | 6.283185 |
-| Issue #697 bulge rail through (3, 3, 2) | > 16, touches the rail | 92.797, rail distance 3.2e-5 |
+| Issue #697 bulge rail through (3, 3, 2) | > 16, touches the rail | 92.7967, rail distance 3.4e-15 at 4 rings/span |
+
+## Convergence
+
+The first version skinned the rings with ThruSections (`GeomFill_AppSurf`). It
+approximates by least squares and did not converge monotonically: for the #697 rail the
+distance was 1.9e-2, 4.7e-2, 1.8e-3 and 3.2e-5 at 4, 8, 16 and 32 rings per span. The
+interpolating skin goes through every ring exactly. Its error between rings falls with
+the ring spacing.
+
+| Rings per span | Circular-arc rail (radius 2.5) | #697 rail (cubic through 3 points) |
+| --- | --- | --- |
+| 2 | 5.3e-2 | — |
+| 4 | 6.6e-4 | 3.4e-15 |
+| 8 | 1.9e-5 | — |
+| 16 | 4.5e-6 | — |
+| 32 | 7.9e-8 | — |
+
+The #697 rail is one cubic, so the bicubic skin reproduces it exactly at the first
+density (4 rings per span). `the_rail_distance_does_not_grow_when_the_ring_count_doubles`
+checks the arc column of the table.
 
 ## Limits
 
-- The ThruSections approximation does not converge monotonically at low ring densities.
-  For the #697 bulge rail the distance is 1.9e-2, 4.7e-2, 1.8e-3 and 3.2e-5 at 4, 8, 16
-  and 32 rings per span. The measured distance, not the density, decides if the result
-  is accepted. A direct interpolating skin would remove the extra densities. It is
-  future work.
 - With one rail, the section scales about its centroid path. A rail cannot only shear
   (translate) the section.
 - The sections must be planar. Rails must not pass through a ring centre.

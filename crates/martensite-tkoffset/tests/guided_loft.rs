@@ -84,6 +84,26 @@ fn d_section(name: &str, z: f64) -> LoftSectionStation {
     LoftSectionStation::new(name, maker.wire().unwrap())
 }
 
+/// The circular-arc rail in the diagonal plane x = y from (1, 1, 0) to (1, 1, 4) that
+/// bulges 1 along the diagonal at z = 2 (radius 2.5): a rail no cubic reproduces.
+fn arc_rail(name: &str) -> LoftGuideRail {
+    let diagonal = Direction3::new(1.0, 1.0, 0.0).unwrap();
+    let normal = Direction3::new(1.0, -1.0, 0.0).unwrap();
+    let shift = -1.5 / 2.0_f64.sqrt();
+    let centre = Point3::new(1.0 + shift, 1.0 + shift, 2.0);
+    let axis = Axis2::with_x_direction(centre, normal, diagonal).unwrap();
+    let circle = Circle3::new(axis, 2.5).unwrap();
+    let (low, high) = (
+        martensite_cmath::atan2(-2.0, 1.5),
+        martensite_cmath::atan2(2.0, 1.5),
+    );
+    let edge = BRepBuilderAPIMakeEdge::from_circ_params(circle, low, high)
+        .unwrap()
+        .edge()
+        .unwrap();
+    LoftGuideRail::new(name, edge)
+}
+
 fn loft(sections: &[LoftSectionStation], rails: &[LoftGuideRail]) -> GuidedLoftResult {
     build_guided_loft(sections, rails, &options())
         .expect("loft call")
@@ -344,10 +364,7 @@ fn a_warped_section_is_declined() {
 #[test]
 fn an_unreachable_rail_tolerance_is_declined_with_the_measured_distance() {
     let sections = [square("bottom", 1.0, 0.0), square("top", 1.0, 4.0)];
-    let rail = spline_rail(
-        "bulge",
-        &[(1.0, 1.0, 0.0), (3.0, 3.0, 2.0), (1.0, 1.0, 4.0)],
-    );
+    let rail = arc_rail("arc");
     let found = build_guided_loft(
         &sections,
         &[rail],
