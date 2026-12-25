@@ -2,6 +2,8 @@
 pub mod bfuseblend_a1;
 #[path = "../blend_section_laws_698.rs"]
 pub mod blend_section_laws_698;
+#[path = "../face_blend_698.rs"]
+pub mod face_blend_698;
 #[path = "../blend_simple_b1.rs"]
 pub mod blend_simple_b1;
 #[path = "../blend_simple_b2.rs"]

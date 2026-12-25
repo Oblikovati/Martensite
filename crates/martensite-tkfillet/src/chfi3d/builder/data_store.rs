@@ -104,7 +104,9 @@ fn face_adaptor(
 
 /// The surface of the approximation, its U knots reparametrized on the width of its V
 /// knots.
-fn approx_surface(approx: &BRepBlendAppSurface) -> Result<Handle<GeomBSplineSurface>, Failure> {
+pub(crate) fn approx_surface(
+    approx: &BRepBlendAppSurface,
+) -> Result<Handle<GeomBSplineSurface>, Failure> {
     let ku = approx.surf_u_knots()?;
     let kv = approx.surf_v_knots()?;
     let larg = kv[kv.upper()] - kv[kv.lower()];
@@ -173,7 +175,7 @@ fn extended_surface(
 }
 
 /// The pcurve of a side of the fillet on its face, from the approximation.
-fn face_pcurve(
+pub(crate) fn face_pcurve(
     approx: &BRepBlendAppSurface,
     index: i32,
 ) -> Result<Handle<dyn Geom2dCurve>, Failure> {
