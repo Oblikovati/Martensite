@@ -34,7 +34,10 @@ fn tilted_plate_groove_boss() -> Shape {
         .shape()
         .to_shape();
     let boss = z_cylinder(BOSS, -4., 10.);
-    BRepAlgoAPIFuse::from_shapes(&holed, &boss).unwrap().shape().to_shape()
+    BRepAlgoAPIFuse::from_shapes(&holed, &boss)
+        .unwrap()
+        .shape()
+        .to_shape()
 }
 
 /// The corner between a plate of normal (sin, 0, cos) of a tilt through the origin and a
@@ -62,7 +65,10 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
-    (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum::<f64>().sqrt()
+    (0..3)
+        .map(|i| (a[i] - b[i]) * (a[i] - b[i]))
+        .sum::<f64>()
+        .sqrt()
 }
 
 /// The point at angle `psi` on the edge of the set of ball centers: the circle of
@@ -86,11 +92,7 @@ fn distance_to_center_edge(k: Corner, p: [f64; 3]) -> f64 {
     let g = 0.5 * (5f64.sqrt() - 1.);
     for _ in 0..24 {
         let (x1, x2) = (b - g * (b - a), a + g * (b - a));
-        if f(x1) < f(x2) {
-            b = x2
-        } else {
-            a = x1
-        }
+        if f(x1) < f(x2) { b = x2 } else { a = x1 }
     }
     f(0.5 * (a + b))
 }
@@ -130,7 +132,11 @@ fn height(k: Corner, rho: f64, phi: f64) -> f64 {
     let (mut lo, mut hi) = (z0, z0 + 4. * R / k.cos);
     for _ in 0..48 {
         let mid = 0.5 * (lo + hi);
-        if in_region(k, at(mid)) { lo = mid } else { hi = mid }
+        if in_region(k, at(mid)) {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     lo - z0
 }
@@ -141,7 +147,9 @@ fn gauss_legendre() -> Vec<(f64, f64)> {
     let n = 16;
     (1..=n)
         .map(|i| {
-            let mut x = martensite_cmath::cos(std::f64::consts::PI * (f64::from(i) - 0.25) / (f64::from(n) + 0.5));
+            let mut x = martensite_cmath::cos(
+                std::f64::consts::PI * (f64::from(i) - 0.25) / (f64::from(n) + 0.5),
+            );
             let mut dp = 0.;
             for _ in 0..100 {
                 let (mut p0, mut p1) = (1., x);
@@ -187,7 +195,8 @@ fn tilted_plate_and_boss_gain_the_rolling_ball_region() {
     let n = Corner::new(TILT).normal();
     let plate = face_at(&s, Point3::default(), (n[0], n[1], n[2]));
     let boss = largest_of(&s, SurfaceType::Cylinder);
-    let made = BRepFilletAPIMakeFaceBlend::new(&s, &plate, &boss, R, FaceBlendOptions::default()).unwrap();
+    let made =
+        BRepFilletAPIMakeFaceBlend::new(&s, &plate, &boss, R, FaceBlendOptions::default()).unwrap();
     assert!(valid(made.shape()));
     let expected = region_volume(Corner::new(TILT), ANGLE_STEPS);
     let got = volume(made.shape()) - volume(&s);
