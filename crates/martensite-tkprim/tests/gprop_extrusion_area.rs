@@ -22,6 +22,10 @@ use martensite_tktopalgo::brep_builder_api::{
 use martensite_tktopalgo::brep_gprop::BRepGProp;
 use std::f64::consts::PI;
 
+fn sq(x: f64) -> f64 {
+    x * x
+}
+
 const HEIGHT: f64 = 6.;
 /// The control polygon of the brep-bench `spline-boss-rim` bean.
 const BEAN: [(f64, f64); 8] = [
@@ -55,7 +59,7 @@ fn ellipse_perimeter(a: f64, b: f64) -> f64 {
 fn ellipse_perimeter_series_matches_the_circle_and_a_known_value() {
     assert!((ellipse_perimeter(5., 5.) - 10. * PI).abs() < 1e-13);
     // Ramanujan's second approximation is good to ~1e-10 relative for b/a = 0.6.
-    let h: f64 = (4.0_f64 / 16.).powi(2);
+    let h: f64 = sq(4.0_f64 / 16.);
     let ramanujan = PI * 16. * (1. + 3. * h / (10. + (4. - 3. * h).sqrt()));
     assert!((ellipse_perimeter(10., 6.) - ramanujan).abs() < 1e-8 * ramanujan);
 }
@@ -65,7 +69,7 @@ fn ellipse_perimeter_series_matches_the_circle_and_a_known_value() {
 fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
     (1..=n)
         .map(|i| {
-            let mut z = (PI * (i as f64 - 0.25) / (n as f64 + 0.5)).cos();
+            let mut z = martensite_cmath::cos(PI * (i as f64 - 0.25) / (n as f64 + 0.5));
             let mut slope = 1.;
             for _ in 0..100 {
                 let (p, dp) = legendre(n, z);
@@ -89,7 +93,7 @@ fn legendre(n: usize, z: f64) -> (f64, f64) {
 #[test]
 fn gauss_legendre_integrates_degree_2n_minus_1_exactly() {
     let rule = gauss_legendre(5);
-    let integral: f64 = rule.iter().map(|(x, w)| w * x.powi(8)).sum();
+    let integral: f64 = rule.iter().map(|(x, w)| w * sq(sq(sq(*x)))).sum();
     assert!((integral - 2. / 9.).abs() < 1e-14);
 }
 
@@ -101,7 +105,7 @@ fn segment_poles(i: usize) -> [(f64, f64); 4] {
 /// The derivative of a uniform cubic B-spline segment at `t` in [0, 1].
 fn segment_derivative(poles: &[(f64, f64); 4], t: f64) -> (f64, f64) {
     let basis = [
-        -0.5 * (1. - t).powi(2),
+        -0.5 * sq(1. - t),
         0.5 * (3. * t * t - 4. * t),
         0.5 * (-3. * t * t + 2. * t + 1.),
         0.5 * t * t,
@@ -123,7 +127,7 @@ fn bean_length() -> f64 {
             let mid = (2 * piece + 1) as f64 * half;
             for (x, w) in &rule {
                 let (dx, dy) = segment_derivative(&poles, mid + half * x);
-                length += w * half * dx.hypot(dy);
+                length += w * half * (dx * dx + dy * dy).sqrt();
             }
         }
     }
@@ -191,7 +195,7 @@ fn extrusion_side_area(shape: &Shape, eps: Option<f64>) -> f64 {
         {
             area += face_area(&face.into_shape(), eps);
         }
-        explorer.next();
+        explorer.next().unwrap();
     }
     area
 }
