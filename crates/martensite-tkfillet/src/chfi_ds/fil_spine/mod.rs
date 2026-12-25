@@ -4,6 +4,7 @@ mod radius;
 
 use super::spine::{SpineData, SpineObject};
 use super::{ElSpine, errors::domain_error};
+use crate::blend_func::SectionLaw;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkgeomalgo::law::LawFunction;
@@ -29,6 +30,8 @@ pub struct FilSpine {
     spine: SpineData,
     par_and_rad: Vec<Xy>,
     laws: Vec<Handle<dyn LawFunction>>,
+    /// The section law of the contour (#698).
+    section_law: SectionLaw,
 }
 impl_transient!(FilSpine, "ChFiDSFilSpine", dyn SpineObject, interfaces: [dyn SpineObject]);
 
@@ -55,7 +58,20 @@ impl FilSpine {
             spine,
             par_and_rad: Vec::new(),
             laws: Vec::new(),
+            section_law: SectionLaw::Circular,
         }
+    }
+
+    /// The section law of the contour (#698), circular by default;
+    /// `spine.section_law().is_circular()`.
+    pub fn section_law(&self) -> SectionLaw {
+        self.section_law
+    }
+
+    /// Sets the section law of the contour (#698);
+    /// `spine.set_section_law(SectionLaw::CurvatureContinuous)`.
+    pub fn set_section_law(&mut self, law: SectionLaw) {
+        self.section_law = law;
     }
 
     /// The `(abscissa, radius)` pairs, sorted by abscissa (the native private `parandrad`);

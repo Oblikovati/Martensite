@@ -1,6 +1,7 @@
 //! The contours of the fillet builder and their radii: constant, by edge, by vertex,
 //! by `(parameter, radius)` pairs or by laws; and the simulation of a contour.
 use super::{ChFi3dFilBuilder, not_fillet_spine};
+use crate::blend_func::SectionLaw;
 use crate::chfi_ds::{CircSection, FilSpine, SpineHandle, Stripe, lock, shared};
 use crate::chfi3d::builder::ChFi3dBuilderOps;
 use martensite_tkbrep::topods::{Edge, Face, Vertex};
@@ -9,6 +10,11 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkmath::gp::Xy;
+
+/// Standard_OutOfRange for the contour index `ic` outside `1..=nb`.
+fn contour_out_of_range(ic: i32, nb: i32) -> Failure {
+    Failure::out_of_range(&format!("contour {ic}, expected 1..={nb}"))
+}
 
 impl ChFi3dFilBuilder {
     /// The fillet spine of the contour `ic` when `ic <= NbElements()`, edited by `f`
@@ -76,6 +82,23 @@ impl ChFi3dFilBuilder {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// The section law of the contour `ic` (#698); Standard_OutOfRange naming `ic`
+    /// when there is no such contour; `b.set_section_law(SectionLaw::CurvatureContinuous, 1)?`.
+    pub fn set_section_law(&mut self, law: SectionLaw, ic: i32) -> Result<(), Failure> {
+        self.with_fil_spine(ic, |f| {
+            f.set_section_law(law);
+            Ok(())
+        })?
+        .ok_or_else(|| contour_out_of_range(ic, self.base.nb_elements()))
+    }
+
+    /// The section law of the contour `ic` (#698); Standard_OutOfRange naming `ic`
+    /// when there is no such contour; `b.section_law(1)?`.
+    pub fn section_law(&self, ic: i32) -> Result<SectionLaw, Failure> {
+        self.with_fil_spine(ic, |f| Ok(f.section_law()))?
+            .ok_or_else(|| contour_out_of_range(ic, self.base.nb_elements()))
     }
 
     /// `IsConstant(IC)`: the radius of the contour is constant (false out of range);

@@ -196,3 +196,11 @@ fn polymorphic_handle_dispatches_to_the_fillet_reset() {
     assert_eq!(lock(&handle).el_spines().len(), 0);
     assert!(el_spine(0.0, 1.0).get().unwrap().first_parameter().unwrap() == 0.0);
 }
+
+#[test]
+fn section_law_defaults_to_circular_and_is_kept() {
+    let mut spine = FilSpine::new();
+    assert!(spine.section_law().is_circular());
+    spine.set_section_law(SectionLaw::CurvatureContinuous);
+    assert_eq!(spine.section_law(), SectionLaw::CurvatureContinuous);
+}

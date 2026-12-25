@@ -1,5 +1,6 @@
 //! `BRepFilletAPIMakeFillet`: the fillets of the edges of a shape, as a
 //! `BRepBuilderAPIMakeShape` over `ChFi3dFilBuilder`.
+use crate::blend_func::SectionLaw;
 use crate::chfi_ds::ErrorStatus;
 use crate::chfi3d::{ChFi3dFilBuilder, FilletShape};
 use martensite_tkbrep::topods::{Edge, Shape, Vertex};
@@ -244,6 +245,36 @@ impl BRepFilletAPIMakeFillet {
     /// `GetFilletShape()`.
     pub fn get_fillet_shape(&self) -> FilletShape {
         self.my_builder.get_fillet_shape()
+    }
+
+    /// The section law of the contour `ic` (#698): circular, conic of fullness `rho`,
+    /// or curvature continuous (G2) to both faces; Standard_OutOfRange naming `ic`
+    /// when there is no such contour.
+    ///
+    /// ```
+    /// use martensite_tkfillet::blend_func::{ConicRho, SectionLaw};
+    /// use martensite_tkfillet::brep_fillet_api::BRepFilletAPIMakeFillet;
+    /// use martensite_tkfillet::chfi3d::FilletShape;
+    /// use martensite_tkbrep::{topexp::Explorer, topods};
+    /// use martensite_tkg3d::top_abs::ShapeEnum;
+    /// use martensite_tkprim::brep_prim_api::BRepPrimAPIMakeBox;
+    /// use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape;
+    /// let solid = BRepPrimAPIMakeBox::from_sizes(20., 20., 20.)?.shape()?.clone();
+    /// let edges = Explorer::new(&solid, ShapeEnum::Edge, ShapeEnum::Shape)?;
+    /// let mut api = BRepFilletAPIMakeFillet::new(&solid, FilletShape::Rational)?;
+    /// api.add_with_radius(5., &topods::edge(edges.current())?)?;
+    /// api.set_section_law(SectionLaw::Conic(ConicRho::new(0.5)?), 1)?;
+    /// assert!(!api.section_law(1)?.is_circular());
+    /// assert!(api.set_section_law(SectionLaw::CurvatureContinuous, 2).is_err());
+    /// # Ok::<(), martensite_tkernel::standard::Failure>(())
+    /// ```
+    pub fn set_section_law(&mut self, law: SectionLaw, ic: i32) -> Result<(), Failure> {
+        self.my_builder.set_section_law(law, ic)
+    }
+
+    /// The section law of the contour `ic` (#698); `api.section_law(1)?`.
+    pub fn section_law(&self, ic: i32) -> Result<SectionLaw, Failure> {
+        self.my_builder.section_law(ic)
     }
 
     /// `NbSurfaces()`: the number of surfaces of the data structure.

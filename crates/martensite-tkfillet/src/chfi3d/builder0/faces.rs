@@ -87,8 +87,9 @@ pub fn kparticular(
     s2: &BRepAdaptorSurface,
 ) -> Result<bool, Failure> {
     let mut guard = lock(spine);
+    // The particular cases build circular sections only (#698).
     if let Some(fs) = guard.as_fil_spine()
-        && !fs.is_constant_on_edge(ie)?
+        && (!fs.is_constant_on_edge(ie)? || !fs.section_law().is_circular())
     {
         return Ok(false);
     }

@@ -1,8 +1,8 @@
 //! The surface of a corner of three fillets: on the face of the pivot and the fillet of
 //! the pivot, a torus, a sphere, a fillet walked along a spine joining the two
 //! neighbours, or a filling.
-use super::ChFi3dFilBuilder;
 use super::three_corner::{SpineEnd, ThreeCorner, general};
+use super::{ChFi3dFilBuilder, stripes_circular};
 use crate::blend::{BlendFuncInv, BlendFunction};
 use crate::blend_func::{ConstRad, ConstRadInv, EvolRad, EvolRadInv};
 use crate::brep_blend::{SharedAppFunction, WalkingDomain};
@@ -163,7 +163,10 @@ impl ChFi3dFilBuilder {
         let (gfac, gsurf) = (general(&cs.fac), cs.surf.upcast());
         let ofac = tc.face[tc.pivot].orientation();
         let mut done = false;
-        if tc.c1toric {
+        if !stripes_circular(&tc.cd)? {
+            // A non-circular section law (#698): only the filling joins its boundaries.
+            tc.filling = true;
+        } else if tc.c1toric {
             done = ChFiKPartComputeData::compute_corner_torus(
                 &mut self.base.ds,
                 &data.coin,

@@ -36,7 +36,8 @@ fn toric_rotule(
         let sp = spine_of(st)?;
         let g = lock(&sp);
         match g.as_fil_spine() {
-            Some(f) if f.is_constant() => Ok(Some(f.radius()?)),
+            // The torus joins circular sections only (#698).
+            Some(f) if f.is_constant() && f.section_law().is_circular() => Ok(Some(f.radius()?)),
             _ => Ok(None),
         }
     };

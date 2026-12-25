@@ -18,9 +18,10 @@ mod two_corner_diff;
 mod two_corner_fill;
 mod two_corner_write;
 
+use super::builder::spine_of;
 use super::builder::{ChFi3dBuilder, ChFi3dBuilderOps, RstCall, SurfCall, SurfOut};
 use super::fillet_shape::FilletShape;
-use crate::blend_func::SectionShape;
+use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw, SectionShape};
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
@@ -73,6 +74,40 @@ pub(crate) fn constant_radius(spine: &SpineHandle, message: &str) -> Result<Opti
         return Ok(Some(fsp.radius()?));
     }
     Ok(None)
+}
+
+/// The section law of the contour of `spine` (#698); circular for a chamfer spine;
+/// `section_law_of(&spine)`.
+pub(crate) fn section_law_of(spine: &SpineHandle) -> SectionLaw {
+    lock(spine)
+        .as_fil_spine()
+        .map_or(SectionLaw::Circular, FilSpine::section_law)
+}
+
+/// A named decline when the contour of `spine` has a non-circular section law and
+/// `operation` builds circular sections only (#698); `require_circular_law(&spine, "x")?`.
+pub(crate) fn require_circular_law(spine: &SpineHandle, operation: &str) -> Result<(), Failure> {
+    let law = section_law_of(spine);
+    if law.is_circular() {
+        return Ok(());
+    }
+    Err(Failure::with_message(
+        SECTION_LAW_DECLINE,
+        &format!(
+            "{operation}: section law {law:?} is not supported, expected SectionLaw::Circular"
+        ),
+    ))
+}
+
+/// Whether the contours of all `stripes` have circular sections, the only ones the
+/// closed-form corners (torus, sphere) and the rolling-ball corner walk join (#698).
+pub(crate) fn stripes_circular(stripes: &[StripeHandle]) -> Result<bool, Failure> {
+    for st in stripes {
+        if !section_law_of(&spine_of(st)?).is_circular() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 impl ChFi3dFilBuilder {
