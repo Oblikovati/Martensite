@@ -21,7 +21,11 @@ const SIDE: f64 = 20.;
 const RADIUS: f64 = 5.;
 
 fn cube() -> Shape {
-    BRepPrimAPIMakeBox::from_sizes(SIDE, SIDE, SIDE).unwrap().shape().unwrap().clone()
+    BRepPrimAPIMakeBox::from_sizes(SIDE, SIDE, SIDE)
+        .unwrap()
+        .shape()
+        .unwrap()
+        .clone()
 }
 
 fn all_of(s: &Shape, kind: ShapeEnum) -> Vec<Shape> {
@@ -68,7 +72,10 @@ fn blended(setback: Option<f64>) -> Result<Shape, Failure> {
     }
     api.build(&ProgressRange::default())?;
     if !api.is_done() {
-        return Err(Failure::new(&format!("blend not done, {} faulty vertices", api.nb_faulty_vertices())));
+        return Err(Failure::new(&format!(
+            "blend not done, {} faulty vertices",
+            api.nb_faulty_vertices()
+        )));
     }
     Ok(api.shape()?.clone())
 }
@@ -80,7 +87,10 @@ fn volume(s: &Shape) -> f64 {
 }
 
 fn valid(s: &Shape) -> bool {
-    BRepCheckAnalyzer::new(s, true, false, false).unwrap().is_valid().unwrap()
+    BRepCheckAnalyzer::new(s, true, false, false)
+        .unwrap()
+        .is_valid()
+        .unwrap()
 }
 
 /// The faces of `s` with the surface type `kind`, as restricted adaptors.
@@ -100,12 +110,24 @@ fn normal_at(a: &BRepAdaptorSurface, u: f64, v: f64) -> martensite_tkmath::gp::V
 
 /// The end section of each cylindrical blend nearest to the corner, sampled at its middle:
 /// the point, the blend normal there, and its distance from the corner along the axis.
-fn blend_ends(s: &Shape) -> Vec<(martensite_tkmath::gp::Point3, martensite_tkmath::gp::Vector3, f64)> {
+fn blend_ends(
+    s: &Shape,
+) -> Vec<(
+    martensite_tkmath::gp::Point3,
+    martensite_tkmath::gp::Vector3,
+    f64,
+)> {
     let mut out = Vec::new();
     for a in faces_of_type(s, |t| t == SurfaceType::Cylinder) {
         let axis = a.cylinder().unwrap().axis().direction();
-        let (u0, u1) = (a.first_u_parameter().unwrap(), a.last_u_parameter().unwrap());
-        let (v0, v1) = (a.first_v_parameter().unwrap(), a.last_v_parameter().unwrap());
+        let (u0, u1) = (
+            a.first_u_parameter().unwrap(),
+            a.last_u_parameter().unwrap(),
+        );
+        let (v0, v1) = (
+            a.first_v_parameter().unwrap(),
+            a.last_v_parameter().unwrap(),
+        );
         let um = 0.5 * (u0 + u1);
         let along = |v: f64| {
             let p = a.value(um, v).unwrap();
@@ -124,18 +146,31 @@ fn setback_corner_is_valid_tangent_and_bounded_by_closed_forms() {
     assert!(valid(&s));
     let ends = blend_ends(&s);
     assert_eq!(ends.len(), 3);
-    assert!(ends.iter().all(|e| (e.2 - setback).abs() < 1e-6), "{:?}", ends.iter().map(|e| e.2).collect::<Vec<_>>());
+    assert!(
+        ends.iter().all(|e| (e.2 - setback).abs() < 1e-6),
+        "{:?}",
+        ends.iter().map(|e| e.2).collect::<Vec<_>>()
+    );
     // The patch meets each blend end tangentially.
-    let patches = faces_of_type(&s, |t| t != SurfaceType::Cylinder && t != SurfaceType::Plane);
+    let patches = faces_of_type(&s, |t| {
+        t != SurfaceType::Cylinder && t != SurfaceType::Plane
+    });
     assert_eq!(patches.len(), 1);
     let base = martensite_tkbrep::brep::BRepTool::surface(&patches[0].face()).unwrap();
     for (p, n, _) in &ends {
-        let (u, v) = martensite_tkgeomalgo::geom_api::ProjectPointOnSurf::with_surface(*p, &base, martensite_tkgeombase::extrema::ExtAlgo::Grad)
-            .unwrap()
-            .lower_distance_parameters()
-            .unwrap();
+        let (u, v) = martensite_tkgeomalgo::geom_api::ProjectPointOnSurf::with_surface(
+            *p,
+            &base,
+            martensite_tkgeombase::extrema::ExtAlgo::Grad,
+        )
+        .unwrap()
+        .lower_distance_parameters()
+        .unwrap();
         let m = normal_at(&patches[0], u, v);
-        assert!(m.crossed(*n).magnitude() < 2e-2, "normals {n:?} {m:?} at {p:?}");
+        assert!(
+            m.crossed(*n).magnitude() < 2e-2,
+            "normals {n:?} {m:?} at {p:?}"
+        );
     }
     // Beyond the corner cube each blend removes the exact complement of its quarter
     // cylinder; inside the cube the patch removes more than nothing and less than it.
@@ -143,7 +178,11 @@ fn setback_corner_is_valid_tangent_and_bounded_by_closed_forms() {
     let v0 = martensite_cmath::powi(SIDE, 3) - along;
     let got = volume(&s);
     let cube = martensite_cmath::powi(setback, 3);
-    assert!(got < v0 && got > v0 - cube, "{got} not in ({}, {v0})", v0 - cube);
+    assert!(
+        got < v0 && got > v0 - cube,
+        "{got} not in ({}, {v0})",
+        v0 - cube
+    );
 }
 
 #[test]
