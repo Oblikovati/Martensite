@@ -1,6 +1,7 @@
 //! Tools shared by the mesh file formats.
 //!
 //! Integer-backed mesh exchange settings retain explicit and unrecognized values.
+mod body_faces;
 mod caf_reader;
 mod caf_reader_attributes;
 mod caf_reader_fill;
@@ -10,6 +11,7 @@ mod edge_iterator;
 mod face_iterator;
 mod material_map;
 mod material_map_files;
+mod mesh_weld;
 mod name_format;
 mod names;
 mod node_attributes;
@@ -20,6 +22,7 @@ mod triangulation_reader;
 mod triangulation_source;
 mod vertex_iterator;
 
+pub use body_faces::{RwMeshBodyFace, RwMeshMaterialRanker, rw_mesh_bodies_of};
 pub use caf_reader::{
     RWMESH_CAF_READER_STATUS_EX_NONE, RWMESH_CAF_READER_STATUS_EX_PARTIAL, RwMeshCafDocumentTools,
     RwMeshCafReader, RwMeshCafReaderBase, RwMeshInputStream,
@@ -32,6 +35,7 @@ pub use material_map::{
     RwMeshMaterialMap, RwMeshMaterialMapBase, RwMeshStyleHashPolicy, RwMeshStyleKey,
     add_material_to,
 };
+pub use mesh_weld::{RwMeshWeld, RwMeshWeldedMesh, RwMeshWriteError};
 pub use name_format::RwMeshNameFormat;
 pub use names::RwMesh;
 pub use node_attributes::RwMeshNodeAttributes;

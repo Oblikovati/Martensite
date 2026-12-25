@@ -1,14 +1,15 @@
 //! The content of a 3MF model to write, collected from the leaf nodes of a document.
-use super::body_faces::{BodyFace, bodies_of};
 use super::material_table::{ExportMaterial, MaterialTable};
-use super::mesh_weld::{MeshWeld, WeldedMesh};
 use super::model_unit::ModelUnit;
-use super::send_warning;
+use super::{send_warning, write_error};
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tklcaf::tdf::TdfTool;
 use martensite_tkmath::toploc::Location;
-use martensite_tkrwmesh::rw_mesh::RwMeshCoordinateSystemConverter;
+use martensite_tkrwmesh::rw_mesh::{
+    RwMeshBodyFace, RwMeshCoordinateSystemConverter, RwMeshWeld, RwMeshWeldedMesh,
+    rw_mesh_bodies_of,
+};
 use martensite_tkxcaf::xcaf_prs::{XCAFPrsDocumentNode, XCAFPrsStyle};
 use std::collections::HashMap;
 
@@ -121,15 +122,17 @@ impl ExportCollector {
         node: &XCAFPrsDocumentNode,
         name: &str,
     ) -> Result<Vec<usize>, Failure> {
-        let bodies = bodies_of(&node.ref_label, &node.style, &mut self.table)?;
+        let table = &mut self.table;
+        let mut ranker = |name: &str, color| table.add(name, color);
+        let bodies = rw_mesh_bodies_of(&node.ref_label, &node.style, &mut ranker)?;
         let first = self.objects.len();
         for (index, faces) in bodies.iter().enumerate() {
             self.add_body(faces, body_name(name, index, bodies.len()))?;
         }
         Ok((first..self.objects.len()).collect())
     }
-    fn add_body(&mut self, faces: &[BodyFace], name: String) -> Result<(), Failure> {
-        let mut weld = MeshWeld::new(&self.converter);
+    fn add_body(&mut self, faces: &[RwMeshBodyFace], name: String) -> Result<(), Failure> {
+        let mut weld = RwMeshWeld::new(&self.converter, write_error);
         faces.iter().try_for_each(|face| weld.add_face(face))?;
         report_unmeshed(&name, weld.unmeshed_faces(), faces.len());
         let mesh = weld.finish();
@@ -149,7 +152,7 @@ impl ExportCollector {
         Ok(())
     }
     /// The format needs a default material when a triangle has one, so all triangles get one.
-    fn triangle_materials(&mut self, mesh: &WeldedMesh) -> Vec<u32> {
+    fn triangle_materials(&mut self, mesh: &RwMeshWeldedMesh) -> Vec<u32> {
         if mesh.materials.iter().all(Option::is_none) {
             return Vec::new();
         }
@@ -190,7 +193,7 @@ fn report_unmeshed(name: &str, unmeshed: usize, faces: usize) {
     }
 }
 
-fn report_mesh(name: &str, mesh: &WeldedMesh, is_closed: bool) {
+fn report_mesh(name: &str, mesh: &RwMeshWeldedMesh, is_closed: bool) {
     if !is_closed {
         send_warning(&format!(
             "body '{name}' is not a closed manifold mesh; it is written with type surface"
