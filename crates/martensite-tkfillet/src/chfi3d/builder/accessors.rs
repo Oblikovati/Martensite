@@ -92,10 +92,12 @@ impl ChFi3dBuilder {
         self.fleche = fleche;
     }
 
-    /// `SetContinuity(InternalContinuity, AngularTolerance)`;
-    /// `b.set_continuity(Continuity::C1, 1e-2)`.
+    /// `SetContinuity(InternalContinuity, AngularTolerance)`; a geometric continuity
+    /// is kept as the parametric one that implies it (G1 as C1, G2 as C2), because the
+    /// sweep approximation knows only C0, C1 and C2 and failed every walked blend on
+    /// G1 or G2 (#698); `b.set_continuity(Continuity::C1, 1e-2)`.
     pub fn set_continuity(&mut self, internal_continuity: Continuity, angular_tolerance: f64) {
-        self.my_conti = internal_continuity;
+        self.my_conti = parametric_continuity(internal_continuity);
         self.tolappangle = angular_tolerance;
     }
 
@@ -396,4 +398,27 @@ fn null_stripe(what: &str) -> Failure {
         "Standard_NullObject",
         &format!("ChFi3dBuilder::{what}: null handle"),
     )
+}
+
+/// The parametric continuity the sweep approximation builds for `conti`: G1 as C1 and G2
+/// as C2, which imply them; the others as given; `parametric_continuity(G2) == C2`.
+fn parametric_continuity(conti: Continuity) -> Continuity {
+    match conti {
+        Continuity::G1 => Continuity::C1,
+        Continuity::G2 => Continuity::C2,
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod continuity_tests {
+    use super::*;
+
+    #[test]
+    fn geometric_continuity_maps_to_the_parametric_one_that_implies_it() {
+        assert_eq!(parametric_continuity(Continuity::G1), Continuity::C1);
+        assert_eq!(parametric_continuity(Continuity::G2), Continuity::C2);
+        assert_eq!(parametric_continuity(Continuity::C0), Continuity::C0);
+        assert_eq!(parametric_continuity(Continuity::C2), Continuity::C2);
+    }
 }
