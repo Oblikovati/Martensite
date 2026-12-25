@@ -33,5 +33,19 @@ which approach the new value. The ten `removefeatures` baselines on the ANC101 i
 (C6 to D6, G2) each go up by 1. Behavior 1 measured one face of that input as 290.034;
 behavior 2 gives 291.051 at epsilon 1e-4 and at epsilon 1e-10.
 
+Four public IGES files have one extrusion face each, and their baselines change. A mesh
+at deflection 0.005 gives the new value, not the old one:
+
+| File | Behavior 1 | Behavior 2 (1e-5 and 1e-9) | Mesh, deflection 0.005 |
+| --- | --- | --- | --- |
+| PRO20358-X28 | 9967.073 | 8831.861 | 8831.631 |
+| PRO20538-V15 | 1376.910 | 1177.860 | 1177.892 |
+| PRO20358-W10 | 43503.462 | 43502.299 | 43502.257 |
+| PRO20358-W11 | 15104.295 | 15104.059 | 15104.106 |
+
+The faulty offset of the known case `bugs_modalg_4::bug8842_5` cannot be integrated to its
+target (estimate 4e11). The IGES case harness now prints this refusal and reports NaN, which
+keeps the known area error, and does not panic.
+
 There is no surface-type branch, retry, mesh fallback or wider tolerance. The
 volume integrator is not changed.
