@@ -744,7 +744,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.5, &["s_2"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 1065.08, 0.01, None)),
+        // #700: 1065.08 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 1041.34, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -803,7 +804,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.5, &["s_3"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 1065.08, 0.01, None)),
+        // #700: 1065.08 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 1041.34, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -861,7 +863,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.5, &["s_2", "s_3"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 1006.59, 0.01, None)),
+        // #700: 1006.59 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 982.243, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -1415,7 +1418,8 @@ offset_case!(
             &[]
         ),
         Step::Check(Check::MaxTolerance("result", None, Some(1.0))),
-        Step::Check(Check::Props(Prop::Area, "result", 1006.59, 0.01, None)),
+        // #700: 1006.59 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 982.243, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -1539,7 +1543,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.1, &[])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 304.115, 0.01, None)),
+        // #700: 304.115 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 244.194, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::Counts(
             "result",
@@ -1612,7 +1617,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.1, &["s_3"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 552.913, 0.01, None)),
+        // #700: 552.913 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 492.68, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -1675,7 +1681,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.1, &["s_2"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 552.913, 0.01, None)),
+        // #700: 552.913 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 492.68, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",
@@ -1738,7 +1745,8 @@ offset_case!(
             Step::Offset(Offset::Load("s", -0.1, &["s_3", "s_2"])),
             Step::Offset(Offset::Perform("result"))
         ])),
-        Step::Check(Check::Props(Prop::Area, "result", 540.231, 0.01, None)),
+        // #700: 540.231 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 479.695, 0.01, None)),
         Step::Check(Check::Shape("result")),
         Step::Check(Check::TypedCounts(
             "result",

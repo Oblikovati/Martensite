@@ -22,10 +22,18 @@ Behavior 2 gets these rules for the inner U integral and the boundaries:
    relative target that is not attainable on a vanishing inner integral must not make
    refinement fail.
 
-3. The boundary budget has the floor `16 ulp x |M_box|`, the binary64 roundoff of the face
-   area. The budget of a boundary is relative to its own mass. That mass can be almost zero
-   when its contributions cancel or vanish, and an error below roundoff cannot be resolved (dataset cases
-   `bfuse_complex::C8` and `bopcommon_complex::H7`).
+3. The boundary budget has the floor `0.1 eps A`. `A` is the fixed-order area of the
+   trimmed face along its boundary, or the box area for a natural face. A boundary budget
+   relative to the boundary's own mass fails when that mass cancels or vanishes, and only
+   the boundary's absolute error changes the face (`bfuse_complex::C8`,
+   `bopcommon_complex::H7`, `draft_angle_i2/i5`, `tolblend_simple_b7/c2`, `simple_t5`).
+4. The outer V spans of a natural face start at the `CN` breaks of the surface in V, and
+   do not use the U bounds that `VKnots` gives for non-quadrics.
+5. A line pcurve starts its spans where it crosses a `CN` break of the surface in U or V.
+   The pipe face of `bug31631` crosses many V knots of its surface along one straight
+   boundary.
+
+All changed baselines, with their independent evidence, are in [baselines.md](baselines.md).
 
 The `bcut_complex::E3` baseline for the area of `space2` changes from 123.107 to 126.644.
 Meshes of the face at deflections 0.05, 0.01 and 0.003 give 126.470, 126.537 and 126.551,

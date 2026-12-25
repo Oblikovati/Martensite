@@ -120,7 +120,8 @@ offset_case!(
         Step::More(More::SurfaceOfFace("ss", "spine_1")),
         Step::Extra(Extra::OffsetSurface("o1", "ss", 2.0)),
         Step::More(More::Face("res", "o1", None)),
-        Step::Check(Check::Props(Prop::Area, "res", 245.495, 0.01, None)),
+        // #700: 245.495 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "res", 241.61, 0.01, None)),
     ]
 );
 

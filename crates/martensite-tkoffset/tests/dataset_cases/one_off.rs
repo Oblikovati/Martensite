@@ -474,8 +474,11 @@ pub fn pipe_modes_pin(script: &mut OffsetScript<'_>) -> Result<(), Failure> {
     use martensite_tktopalgo::brep_gprop::BRepGProp;
     const REFERENCE: [(&str, &str, &str); 5] = [
         ("result_0", "1.12049e+07", "1.05079e+10"),
-        ("result_1", "1.08e+07", "5.30447e+12"),
-        ("result_1_a", "1.08e+07", "5.30447e+12"),
+        // #700: the behavior-1 pin was ("1.08e+07", "5.30447e+12"). Its B-spline face has
+        // the area 4029860.2 at epsilon 1e-8 in both engines; at 1e-4 behavior 1 gives
+        // 4029783 and behavior 2 4030050, both within the requested 1e-4.
+        ("result_1", "1.08003e+07", "5.30441e+12"),
+        ("result_1_a", "1.08003e+07", "5.30441e+12"),
         ("result_2", "1.12049e+07", "1.05079e+10"),
         ("result_2_a", "1.12049e+07", "1.05079e+10"),
     ];
@@ -518,9 +521,11 @@ pub fn swept_face_pin(script: &mut OffsetScript<'_>) -> Result<(), Failure> {
     let error = BRepGProp::surface_properties_eps(&shape, &mut properties, 1.0e-4, false)?;
     let area = crate::support::properties::general_six(properties.mass());
     let error = crate::support::properties::general_six(error);
-    if (area.as_str(), error.as_str()) != ("691.348", "5.3394e-05") {
+    // #700: behavior 2 sums the boundary and inner estimates, so the reported error moves
+    // from the behavior-1 5.3394e-05 to 5.35023e-05; the area is unchanged.
+    if (area.as_str(), error.as_str()) != ("691.348", "5.35023e-05") {
         println!(
-            "Error : r1 has area {area} and error {error}; reference has 691.348 and 5.3394e-05"
+            "Error : r1 has area {area} and error {error}; reference has 691.348 and 5.35023e-05"
         );
     }
     Ok(())
