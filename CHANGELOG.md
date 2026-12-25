@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Changed the guided loft API of `martensite-tkoffset`: `LoftSectionStation` now holds a closed planar wire of lines and curves (`LoftSectionStation::polygon` keeps the corner form), `LoftGuideRail` holds a rail curve (`LoftGuideRail::through_points` interpolates points), and `build_guided_loft` takes `GuidedLoftOptions` with a gap tolerance and a rail-to-surface tolerance. The result reports the measured distance of each rail to the surface in `rail_distances`, and new named declines cover rails that miss, cross or reverse across the sections (#697).
+
+### Fixed
+
+- Fixed `build_guided_loft`, which ignored the shape of the guide rails: a rail that bulged between two sections gave the same straight prism. The surface now passes through every rail, with one, two or more rails and two or more sections, and the loft declines by name when a rail stays farther away than the tolerance. The surface is an interpolating bicubic skin of the rings, so the rail distance falls steadily as the ring count grows (#697).
+
 ## [0.18.6] - 2026-12-23
 
 ### Added
