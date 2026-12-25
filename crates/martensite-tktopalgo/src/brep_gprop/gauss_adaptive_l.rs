@@ -68,7 +68,7 @@ impl AdaptiveRun<'_, '_> {
             let (_, _, v1, v2) = self.input.bounds;
             return Ok(Some(Boundary {
                 rules: GaussRules::new(order)?,
-                knots: knots_of(surface.sv_int_subs()?, |k| surface.v_knots(k))?,
+                knots: self.natural_v_knots(surface)?,
                 range: (v1, v2),
             }));
         }
@@ -76,13 +76,29 @@ impl AdaptiveRun<'_, '_> {
             return Ok(None);
         }
         let rules = GaussRules::new(surface.l_int_order(self.input.epsilon)?)?;
-        let knots = knots_of(surface.l_int_subs()?, |k| surface.l_knots(k))?;
+        let mut knots = knots_of(surface.l_int_subs()?, |k| surface.l_knots(k))?;
         let range = (surface.first_parameter()?, surface.last_parameter()?);
+        if self.strict_refinement {
+            knots = super::gauss_adaptive_breaks::boundary_knots(surface, &knots, range)?;
+        }
         Ok(Some(Boundary {
             rules,
             knots,
             range,
         }))
+    }
+
+    /// The V knots of a natural face. Behavior 1 reads `VKnots`, which gives the U bounds for
+    /// a surface other than a quadric, as natively; behavior 2 starts the V spans at the
+    /// `CN` continuity breaks of the surface instead (#700).
+    fn natural_v_knots(&self, surface: &BRepGPropFace) -> Result<Vec<f64>, Failure> {
+        let native = knots_of(surface.sv_int_subs()?, |k| surface.v_knots(k))?;
+        if !self.strict_refinement {
+            return Ok(native);
+        }
+        let (_, _, v1, v2) = self.input.bounds;
+        let breaks = super::gauss_adaptive_u::continuity_breaks(surface, false)?;
+        Ok(super::gauss_adaptive_u::merged_knots(&[v1, v2], &breaks))
     }
 
     /// The do-while loop over the L intervals of one boundary (bisecting the interval of
@@ -163,16 +179,15 @@ impl AdaptiveRun<'_, '_> {
         Ok(())
     }
 
-    /// The absolute error the boundary may keep. Behavior 2 floors it at the binary64
-    /// roundoff of the face's area scale: a boundary whose own contributions nearly cancel
-    /// or vanish cannot resolve an error below that, which changes no face area (#700).
-    /// The floor does not loosen the relative target of any boundary with a real mass.
+    /// The absolute error the boundary may keep. Behavior 2 floors it at a tenth of the
+    /// target times the fixed-order area of the face: a boundary whose own contributions
+    /// cancel or vanish cannot meet a target relative to them, and only its absolute
+    /// error changes the face area (#700). The reported error still sums every estimate.
     fn boundary_budget(&self) -> f64 {
         if !self.strict_refinement {
             return self.state.eps_l;
         }
-        // tol:roundoff — sixteen ulps of the face scale bound the summation roundoff.
-        let floor = 16. * f64::EPSILON * self.input.face_mass_scale;
+        let floor = 0.1 * self.input.epsilon * self.input.face_mass_scale;
         self.state.eps_l.max(floor)
     }
 

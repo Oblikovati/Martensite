@@ -14,6 +14,7 @@ mod face_boundary;
 mod face_orders;
 mod gauss;
 mod gauss_adaptive;
+mod gauss_adaptive_breaks;
 mod gauss_adaptive_l;
 mod gauss_adaptive_u;
 mod gauss_fixed;

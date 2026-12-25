@@ -13,29 +13,65 @@ use martensite_tkmath::geom_abs::Shape;
 ///
 /// `prepare_inner_integral(&tool, &mut input)?;`
 pub(super) fn prepare_inner_integral(
-    surface: &BRepGPropFace,
+    surface: &mut BRepGPropFace,
     input: &mut AdaptiveInput<'_>,
 ) -> Result<(), Failure> {
-    let breaks = continuity_breaks(surface)?;
+    let breaks = continuity_breaks(surface, true)?;
     input.u_knots = merged_knots(&input.u_knots, &breaks);
-    input.face_mass_scale = box_area(surface, input.location)?;
-    input.u_mass_scale = inner_mass_scale(input.face_mass_scale, surface)?;
+    let box_mass = box_area(surface, input.location)?;
+    input.u_mass_scale = inner_mass_scale(box_mass, surface)?;
+    input.face_mass_scale = face_area_estimate(surface, input.location)?.unwrap_or(box_mass);
     Ok(())
 }
 
-/// The U bounds of the intervals on which the surface is `CN`. A Gauss rule converges at
-/// its order only on a smooth integrand, so a span that crosses a break (a B-spline knot,
-/// also of the basis curve of an extrusion or revolution) must start split there (#700).
-fn continuity_breaks(surface: &BRepGPropFace) -> Result<Vec<f64>, Failure> {
-    let count = surface.surface.nb_u_intervals(Shape::CN)?;
+/// The fixed-order area of the trimmed face along its boundary, `None` for a natural face
+/// or when the estimate is not a finite positive area. It scales the boundary budget: a
+/// boundary is judged by what its error does to the face, not to its own, possibly
+/// cancelling, contributions (#700).
+///
+/// `let estimate = face_area_estimate(&mut tool, Point3::new(0., 0., 0.))?;`
+fn face_area_estimate(
+    surface: &mut BRepGPropFace,
+    location: martensite_tkmath::gp::Point3,
+) -> Result<Option<f64>, Failure> {
+    let face = surface.get_face();
+    if face.nb_children() == 0 {
+        return Ok(None);
+    }
+    let mut domain = super::domain::BRepGPropDomain::new();
+    domain.init_face(&face)?;
+    let mut out = GaussProps::default();
+    BRepGPropGauss::new(GaussType::Sinert).compute_domain_surface(
+        surface,
+        &mut domain,
+        location,
+        &mut out,
+    )?;
+    let area = out.mass.abs();
+    Ok((area.is_finite() && area > 0.0).then_some(area))
+}
+
+/// The U (or V) bounds of the intervals on which the surface is `CN`. A Gauss rule
+/// converges at its order only on a smooth integrand, so a span that crosses a break (a
+/// B-spline knot, also of the basis curve of an extrusion or revolution) must start split
+/// there (#700).
+pub(super) fn continuity_breaks(surface: &BRepGPropFace, in_u: bool) -> Result<Vec<f64>, Failure> {
+    let adaptor = &surface.surface;
+    let count = match in_u {
+        true => adaptor.nb_u_intervals(Shape::CN)?,
+        false => adaptor.nb_v_intervals(Shape::CN)?,
+    };
     let mut bounds: Array1<'static, f64> = Array1::with_bounds(1, count + 1)
         .map_err(|error| error.into_failure("BRepGProp_Gauss continuity breaks"))?;
-    surface.surface.u_intervals(&mut bounds, Shape::CN)?;
+    match in_u {
+        true => adaptor.u_intervals(&mut bounds, Shape::CN)?,
+        false => adaptor.v_intervals(&mut bounds, Shape::CN)?,
+    }
     Ok(bounds.iter().copied().collect())
 }
 
 /// The ascending union of two knot sequences, without repeated values.
-fn merged_knots(first: &[f64], second: &[f64]) -> Vec<f64> {
+pub(super) fn merged_knots(first: &[f64], second: &[f64]) -> Vec<f64> {
     let mut knots: Vec<f64> = first.iter().chain(second).copied().collect();
     knots.sort_by(f64::total_cmp);
     knots.dedup();

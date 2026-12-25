@@ -195,7 +195,7 @@ pub(super) struct AdaptiveInput<'a> {
     /// relative); see `inner_mass_scale` (#700).
     pub(super) u_mass_scale: f64,
     /// The absolute area scale of the face for the boundary budget (0 keeps it relative
-    /// to the boundary's own mass); see `box_area` (#700).
+    /// to the boundary's own mass); see `face_area_estimate` (#700).
     pub(super) face_mass_scale: f64,
 }
 
