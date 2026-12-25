@@ -16,6 +16,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed, because the sweep approximation knows only C0, C1 and C2. These values now mean `C1` and `C2`, which imply them (#701).
 - Fixed `build_guided_loft`, which ignored the shape of the guide rails: a rail that bulged between two sections gave the same straight prism. The surface now passes through every rail, with one, two or more rails and two or more sections, and the loft declines by name when a rail stays farther away than the tolerance. The surface is an interpolating bicubic skin of the rings, so the rail distance falls steadily as the ring count grows (#697).
 
 ## [0.18.6] - 2026-12-23
