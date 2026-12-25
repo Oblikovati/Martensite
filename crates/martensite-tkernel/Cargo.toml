@@ -50,10 +50,10 @@ winsafe = { version = "=0.0.29", default-features = false, features = ["kernel",
 windows-sys = { version = "=0.61.2", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Kernel", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "=0.3.107"
-wasm-bindgen = "=0.2.130"
-wasm-bindgen-futures = "=0.4.80"
-web-sys = { version = "=0.3.107", features = [
+js-sys = "=0.3.108"
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "=0.4.81"
+web-sys = { version = "=0.3.108", features = [
     "Blob",
     "BlobPropertyBag",
     "DedicatedWorkerGlobalScope",
