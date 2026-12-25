@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 # The pure Rust deflate backend gives the same bytes on every platform (#679).
-flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
 martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 martensite-tkg3d = { path = "../martensite-tkg3d", version = "0.4.2" }
