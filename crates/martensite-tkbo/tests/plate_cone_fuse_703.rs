@@ -99,14 +99,11 @@ fn revolved_spandrel(r0: f64, alpha: f64, radius: f64) -> Shape {
     .unwrap();
     let circle: Handle<dyn GeomCurve> =
         Handle::new(GeomCircle::new(arc_axes, radius).unwrap()).into_upcast();
-    let e_arc = BRepBuilderAPIMakeEdge::from_curve_params(
-        &circle,
-        -std::f64::consts::FRAC_PI_2,
-        -alpha,
-    )
-    .unwrap()
-    .edge()
-    .unwrap();
+    let e_arc =
+        BRepBuilderAPIMakeEdge::from_curve_params(&circle, -std::f64::consts::FRAC_PI_2, -alpha)
+            .unwrap()
+            .edge()
+            .unwrap();
     let e_cone = BRepBuilderAPIMakeEdge::from_points(p_cone, p_corner)
         .unwrap()
         .edge()
@@ -133,7 +130,11 @@ fn revolved_spandrel(r0: f64, alpha: f64, radius: f64) -> Shape {
     let solids: Vec<Shape> = Explorer::new(&revolved, ShapeEnum::Solid, ShapeEnum::Shape)
         .unwrap()
         .collect();
-    assert_eq!(solids.len(), 1, "expected MakeRevol to build a closed solid");
+    assert_eq!(
+        solids.len(),
+        1,
+        "expected MakeRevol to build a closed solid"
+    );
     solids[0].clone()
 }
 
@@ -154,42 +155,26 @@ fn make_shared_band(
 ) -> Face {
     let pi = std::f64::consts::PI;
     let builder = BRepBuilder::default();
-    let mut e_bottom = BRepBuilderAPIMakeEdge::from_pcurve_params(
-        &uv_line(0., v0, 1., 0.),
-        surf,
-        0.,
-        pi,
-    )
-    .unwrap()
-    .edge()
-    .unwrap();
-    let mut e_top = BRepBuilderAPIMakeEdge::from_pcurve_params(
-        &uv_line(0., v1, 1., 0.),
-        surf,
-        0.,
-        pi,
-    )
-    .unwrap()
-    .edge()
-    .unwrap();
-    let e_right = BRepBuilderAPIMakeEdge::from_pcurve_params(
-        &uv_line(pi, v0, 0., 1.),
-        surf,
-        0.,
-        v1 - v0,
-    )
-    .unwrap()
-    .edge()
-    .unwrap();
-    let mut e_left = BRepBuilderAPIMakeEdge::from_pcurve_params(
-        &uv_line(0., v0, 0., 1.),
-        surf,
-        0.,
-        v1 - v0,
-    )
-    .unwrap()
-    .edge()
-    .unwrap();
+    let mut e_bottom =
+        BRepBuilderAPIMakeEdge::from_pcurve_params(&uv_line(0., v0, 1., 0.), surf, 0., pi)
+            .unwrap()
+            .edge()
+            .unwrap();
+    let mut e_top =
+        BRepBuilderAPIMakeEdge::from_pcurve_params(&uv_line(0., v1, 1., 0.), surf, 0., pi)
+            .unwrap()
+            .edge()
+            .unwrap();
+    let e_right =
+        BRepBuilderAPIMakeEdge::from_pcurve_params(&uv_line(pi, v0, 0., 1.), surf, 0., v1 - v0)
+            .unwrap()
+            .edge()
+            .unwrap();
+    let mut e_left =
+        BRepBuilderAPIMakeEdge::from_pcurve_params(&uv_line(0., v0, 0., 1.), surf, 0., v1 - v0)
+            .unwrap()
+            .edge()
+            .unwrap();
     e_top.set_orientation(Orientation::Reversed);
     e_left.set_orientation(Orientation::Reversed);
     if shared_at_v1 {
