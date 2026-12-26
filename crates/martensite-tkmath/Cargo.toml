@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 martensite-cmath = { path = "../martensite-cmath", version = "0.3.6" }
 martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
-num-bigint = { version = "=0.4.6", default-features = false }
+num-bigint = { version = "=0.4.8", default-features = false }
 num-complex = "=0.4.6"
 rustc_apfloat = "=0.2.3"
 

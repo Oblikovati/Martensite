@@ -96,68 +96,116 @@ impl ShapeCustomRestrictionParameters {
 
     restriction_flag!(
         /// the maximal degree; `parameters.g_max_degree()`.
-        g_max_degree, set_g_max_degree, g_max_degree, i32
+        g_max_degree,
+        set_g_max_degree,
+        g_max_degree,
+        i32
     );
     restriction_flag!(
         /// the maximal number of segments; `parameters.g_max_seg()`.
-        g_max_seg, set_g_max_seg, g_max_seg, i32
+        g_max_seg,
+        set_g_max_seg,
+        g_max_seg,
+        i32
     );
     restriction_flag!(
         /// `ConvertPlane()`; `parameters.convert_plane()`.
-        convert_plane, set_convert_plane, conv_plane, bool
+        convert_plane,
+        set_convert_plane,
+        conv_plane,
+        bool
     );
     restriction_flag!(
         /// `ConvertBezierSurf()`; `parameters.convert_bezier_surf()`.
-        convert_bezier_surf, set_convert_bezier_surf, conv_bezier_surf, bool
+        convert_bezier_surf,
+        set_convert_bezier_surf,
+        conv_bezier_surf,
+        bool
     );
     restriction_flag!(
         /// `ConvertRevolutionSurf()`; `parameters.convert_revolution_surf()`.
-        convert_revolution_surf, set_convert_revolution_surf, conv_revol_surf, bool
+        convert_revolution_surf,
+        set_convert_revolution_surf,
+        conv_revol_surf,
+        bool
     );
     restriction_flag!(
         /// `ConvertExtrusionSurf()`; `parameters.convert_extrusion_surf()`.
-        convert_extrusion_surf, set_convert_extrusion_surf, conv_extr_surf, bool
+        convert_extrusion_surf,
+        set_convert_extrusion_surf,
+        conv_extr_surf,
+        bool
     );
     restriction_flag!(
         /// `ConvertOffsetSurf()`; `parameters.convert_offset_surf()`.
-        convert_offset_surf, set_convert_offset_surf, conv_offset_surf, bool
+        convert_offset_surf,
+        set_convert_offset_surf,
+        conv_offset_surf,
+        bool
     );
     restriction_flag!(
         /// Read or write the toroidal-conversion flag through this cylindrical accessor;
         /// `parameters.convert_cylindrical_surf()`.
-        convert_cylindrical_surf, set_convert_cylindrical_surf, conv_toroidal_surf, bool
+        convert_cylindrical_surf,
+        set_convert_cylindrical_surf,
+        conv_toroidal_surf,
+        bool
     );
     restriction_flag!(
         /// `ConvertConicalSurf()`; `parameters.convert_conical_surf()`.
-        convert_conical_surf, set_convert_conical_surf, conv_conical_surf, bool
+        convert_conical_surf,
+        set_convert_conical_surf,
+        conv_conical_surf,
+        bool
     );
     restriction_flag!(
         /// Read or write the cylindrical-conversion flag through this toroidal accessor;
         /// `parameters.convert_toroidal_surf()`.
-        convert_toroidal_surf, set_convert_toroidal_surf, conv_cylindrical_surf, bool
+        convert_toroidal_surf,
+        set_convert_toroidal_surf,
+        conv_cylindrical_surf,
+        bool
     );
     restriction_flag!(
         /// `ConvertSphericalSurf()`; `parameters.convert_spherical_surf()`.
-        convert_spherical_surf, set_convert_spherical_surf, conv_spherical_surf, bool
+        convert_spherical_surf,
+        set_convert_spherical_surf,
+        conv_spherical_surf,
+        bool
     );
     restriction_flag!(
         /// `SegmentSurfaceMode()`; `parameters.segment_surface_mode()`.
-        segment_surface_mode, set_segment_surface_mode, segment_surface_mode, bool
+        segment_surface_mode,
+        set_segment_surface_mode,
+        segment_surface_mode,
+        bool
     );
     restriction_flag!(
         /// `ConvertCurve3d()`; `parameters.convert_curve3d()`.
-        convert_curve3d, set_convert_curve3d, conv_curve3d, bool
+        convert_curve3d,
+        set_convert_curve3d,
+        conv_curve3d,
+        bool
     );
     restriction_flag!(
         /// `ConvertOffsetCurv3d()`; `parameters.convert_offset_curv3d()`.
-        convert_offset_curv3d, set_convert_offset_curv3d, conv_offset_curv3d, bool
+        convert_offset_curv3d,
+        set_convert_offset_curv3d,
+        conv_offset_curv3d,
+        bool
     );
     restriction_flag!(
         /// `ConvertCurve2d()`; `parameters.convert_curve2d()`.
-        convert_curve2d, set_convert_curve2d, conv_curve2d, bool
+        convert_curve2d,
+        set_convert_curve2d,
+        conv_curve2d,
+        bool
     );
     restriction_flag!(
         /// `ConvertOffsetCurv2d()`; `parameters.convert_offset_curv2d()`.
-        convert_offset_curv2d, set_convert_offset_curv2d, conv_offset_curv2d, bool
+        convert_offset_curv2d,
+        set_convert_offset_curv2d,
+        conv_offset_curv2d,
+        bool
     );
 }

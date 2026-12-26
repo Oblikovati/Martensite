@@ -42,25 +42,50 @@ macro_rules! bisector_class {
 bisector_class!(
     /// GccInt_BCirc: a circle as the bisecting locus of two circles or points;
     /// `BCirc::new(circle).circle()`.
-    BCirc, "GccInt_BCirc", Circle2, cir, Cir, circle
+    BCirc,
+    "GccInt_BCirc",
+    Circle2,
+    cir,
+    Cir,
+    circle
 );
 bisector_class!(
     /// GccInt_BElips: an ellipse as the bisecting locus of two circles;
     /// `BElips::new(ellipse).ellipse()`.
-    BElips, "GccInt_BElips", Ellipse2, eli, Ell, ellipse
+    BElips,
+    "GccInt_BElips",
+    Ellipse2,
+    eli,
+    Ell,
+    ellipse
 );
 bisector_class!(
     /// GccInt_BHyper: a hyperbola as the bisecting locus of two circles;
     /// `BHyper::new(hyperbola).hyperbola()`.
-    BHyper, "GccInt_BHyper", Hyperbola2, hyp, Hpr, hyperbola
+    BHyper,
+    "GccInt_BHyper",
+    Hyperbola2,
+    hyp,
+    Hpr,
+    hyperbola
 );
 bisector_class!(
     /// GccInt_BLine: a line as the bisecting locus of two lines or points;
     /// `BLine::new(line).line()`.
-    BLine, "GccInt_BLine", Line2, lin, Lin, line
+    BLine,
+    "GccInt_BLine",
+    Line2,
+    lin,
+    Lin,
+    line
 );
 bisector_class!(
     /// GccInt_BParab: a parabola as the bisecting locus of a line and a point or
     /// a circle; `BParab::new(parabola).parabola()`.
-    BParab, "GccInt_BParab", Parabola2, par, Par, parabola
+    BParab,
+    "GccInt_BParab",
+    Parabola2,
+    par,
+    Par,
+    parabola
 );

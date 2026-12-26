@@ -4,7 +4,7 @@
 //! embedded NUL bytes are allowed and kept wherever the
 //! member copies by explicit length, and dropped wherever it copies a C string.
 
-type AsciiBytes = smallvec::SmallVec<[u8; 16]>;
+type AsciiBytes = smallvec::SmallVec<u8, 16>;
 
 /// An owned C-compatible byte string; `AsciiString::new("hello").as_bytes() == b"hello"`.
 #[derive(Debug, Default)]
@@ -32,7 +32,7 @@ impl AsciiString {
             return Self::default();
         }
         let mut terminated = AsciiBytes::with_capacity(storage::padded_byte_capacity(bytes.len()));
-        terminated.extend_from_slice(bytes);
+        terminated.extend_from_slice_copy(bytes);
         terminated.push(0);
         Self { terminated }
     }
@@ -73,13 +73,13 @@ impl AsciiString {
         }
         if self.terminated.is_empty() {
             self.terminated.reserve(bytes.len() + 1);
-            self.terminated.extend_from_slice(bytes);
+            self.terminated.extend_from_slice_copy(bytes);
             self.terminated.push(0);
             return;
         }
         self.terminated.pop();
         self.terminated.reserve(bytes.len() + 1);
-        self.terminated.extend_from_slice(bytes);
+        self.terminated.extend_from_slice_copy(bytes);
         self.terminated.push(0);
     }
     /// Inserts raw bytes at a zero-based offset that the caller already validated.
@@ -88,7 +88,7 @@ impl AsciiString {
             return;
         }
         self.ensure_owned_terminator();
-        self.terminated.insert_from_slice(offset, bytes);
+        self.terminated.insert_from_slice_copy(offset, bytes);
     }
     /// Sets the length, keeping the terminator, after the caller validated `length <= len()`.
     fn set_length(&mut self, length: usize) {

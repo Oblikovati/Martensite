@@ -196,10 +196,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(WASM_TOOLCHAIN_PATH);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, "[toolchain]\nchannel = \"nightly-2026-09-25\"\n").unwrap();
+        fs::write(&file, "[toolchain]\nchannel = \"nightly-2026-12-24\"\n").unwrap();
         assert_eq!(
             pinned_wasm_channel(dir.path()).unwrap(),
-            "nightly-2026-09-25"
+            "nightly-2026-12-24"
         );
     }
 
@@ -208,7 +208,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(WASM_TOOLCHAIN_PATH);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, "[toolchain]\nchannel = \"nightly-2026-09-25\"\n").unwrap();
+        fs::write(&file, "[toolchain]\nchannel = \"nightly-2026-12-24\"\n").unwrap();
         let runner = RecordingRunner::default().with_stdout(
             "git rev-parse --show-toplevel",
             dir.path().to_str().unwrap(),
@@ -217,7 +217,7 @@ mod tests {
         let cmds = runner.commands();
         assert!(cmds.iter().any(|c| {
             c.starts_with(
-                "cargo +nightly-2026-09-25 check --locked --target wasm32-unknown-unknown",
+                "cargo +nightly-2026-12-24 check --locked --target wasm32-unknown-unknown",
             ) && c.contains("--exclude martensite-vulkan")
         }));
     }
@@ -229,7 +229,7 @@ mod tests {
         fs::create_dir_all(toolchain.parent().unwrap()).unwrap();
         fs::write(
             &toolchain,
-            "[toolchain]\nchannel = \"nightly-2026-09-25\"\n",
+            "[toolchain]\nchannel = \"nightly-2026-12-24\"\n",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join(WASM_TESTS_PATH)).unwrap();
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(fs::read_to_string(seeded).unwrap(), "locked");
         let commands = runner.commands();
         assert!(commands.iter().any(|command| {
-            command.starts_with("cargo +nightly-2026-09-25 test --target wasm32-unknown-unknown")
+            command.starts_with("cargo +nightly-2026-12-24 test --target wasm32-unknown-unknown")
         }));
     }
 

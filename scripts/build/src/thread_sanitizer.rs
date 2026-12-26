@@ -4,7 +4,7 @@ use crate::error::BuildResult;
 use crate::process::CommandSpec;
 use std::path::Path;
 
-const NIGHTLY: &str = "+nightly-2026-09-25";
+const NIGHTLY: &str = "+nightly-2026-12-24";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
 const SMOKE: &str = "scripts/build/tests/fixtures/thread_sanitizer_startup/Cargo.toml";
 

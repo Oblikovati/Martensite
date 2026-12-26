@@ -4,8 +4,8 @@ fn math_root_trig_special_case_pi_root_check() {
     assert!(aResult.is_done());
 
     let mut aFoundPi: bool = false;
-    for i in 0..aResult.nb_roots {
-        if (aResult.roots[i] - PI).abs() < THE_TOL {
+    for &root in aResult.roots.iter().take(aResult.nb_roots) {
+        if (root - PI).abs() < THE_TOL {
             aFoundPi = true;
             break;
         }

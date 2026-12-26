@@ -134,10 +134,10 @@ impl GenExtCS<'_> {
         let mut su: f64 = min_tuv[2];
         for sui in 0..=self.usample as usize {
             let mut sv: f64 = min_tuv[3];
-            for svi in 0..=self.vsample as usize {
+            for surf_pnt in self.surf_pnts[sui].iter().take(self.vsample as usize + 1) {
                 let mut cu2: f64 = min_tuv[1];
                 for curv_pnt in &curv_pnts {
-                    let sq_dist: f64 = self.surf_pnts[sui][svi].square_distance(curv_pnt);
+                    let sq_dist: f64 = surf_pnt.square_distance(curv_pnt);
                     seeding.offer(&[cu2, su, sv], sq_dist)?;
                     cu2 += step_cu;
                 }

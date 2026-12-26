@@ -7,10 +7,9 @@ use martensite_tkernel::message::{Message, ProgressRange, ProgressScope};
 use martensite_tkernel::ncollection::IndexedDataMap;
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient};
 use martensite_tkernel::tcollection::AsciiString;
-use martensite_tklcaf::tdf::TdfLabel;
 use martensite_tklcaf::tdoc_std::TDocStdDocument;
 use martensite_tkrwmesh::rw_mesh::{RwMesh, RwMeshCoordinateSystemConverter};
-use martensite_tkxcaf::xcaf_doc::{XCAFDocDocumentTool, XCAFDocShapeTool};
+use martensite_tkxcaf::xcaf_doc::XCAFDocDocumentTool;
 use martensite_tkxcaf::xcaf_prs::{
     XCAF_PRS_DOCUMENT_EXPLORER_FLAGS_ONLY_LEAF_NODES, XCAFPrsDocumentExplorer, XCAFPrsStyle,
 };
@@ -98,19 +97,6 @@ fn node_name(explorer: &XCAFPrsDocumentExplorer) -> Result<String, Failure> {
     Ok(String::new())
 }
 
-fn free_shapes(document: &Handle<TDocStdDocument>) -> Result<Vec<TdfLabel>, Failure> {
-    let live = document.get().ok_or_else(|| {
-        Failure::with_type(
-            "Standard_NullObject",
-            "Rw3mfCafWriter: expected a document",
-            "",
-        )
-    })?;
-    let tool = XCAFDocDocumentTool::shape_tool(&live.main()?)?;
-    tool.get()
-        .map_or(Ok(Vec::new()), XCAFDocShapeTool::get_free_shapes)
-}
-
 /// The unit of a document in meters; without one, the given unit, or the millimeter.
 fn document_unit(document: &Handle<TDocStdDocument>, otherwise: f64) -> Result<f64, Failure> {
     let mut unit = 1.0;
@@ -194,7 +180,7 @@ impl Rw3mfCafWriter {
         file_info: &IndexedDataMap<AsciiString, AsciiString>,
         scope: &ProgressScope<'_>,
     ) -> Result<Option<ExportModel>, Failure> {
-        let roots = free_shapes(document)?;
+        let roots = RwMesh::free_shapes(document)?;
         let (converter, unit) = self.document_converter(document)?;
         let mut collector = ExportCollector::new(converter);
         let flags = XCAF_PRS_DOCUMENT_EXPLORER_FLAGS_ONLY_LEAF_NODES;
@@ -220,5 +206,26 @@ impl Rw3mfCafWriter {
         let unit = ModelUnit::from_meters(output.unwrap_or(input)).unwrap_or_default();
         converter.set_output_length_unit(unit.meters());
         Ok((converter, unit))
+    }
+}
+
+impl martensite_tkrwmesh::rw_mesh::de_mesh::RwMeshCafWriter for Rw3mfCafWriter {
+    fn write_stream(
+        &self,
+        stream: &mut dyn Write,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        Rw3mfCafWriter::write_stream(self, stream, document, file_info, progress)
+    }
+    fn write_file(
+        &self,
+        file: &AsciiString,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        Rw3mfCafWriter::write_file(self, file, document, file_info, progress)
     }
 }

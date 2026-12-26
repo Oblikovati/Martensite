@@ -19,7 +19,7 @@ martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 martensite-tkg2d = { path = "../martensite-tkg2d", version = "0.4.2" }
 
 [dev-dependencies]
-flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
 [[test]]
 name = "toolkit"

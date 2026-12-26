@@ -104,13 +104,9 @@ impl CurveTessellator for BRepMeshCurveTessellator {
 fn accepts_unbounded_surface(
     surface: &dyn martensite_tkg3d::adaptor3d::Adaptor3dSurface,
 ) -> Result<bool, Failure> {
-    if !matches!(
+    Ok(!matches!(
         surface.get_type()?,
         SurfaceType::BSplineSurface | SurfaceType::BezierSurface | SurfaceType::OtherSurface
     ) || surface.is_u_periodic()?
-        || surface.is_v_periodic()?
-    {
-        return Ok(true);
-    }
-    Ok(false)
+        || surface.is_v_periodic()?)
 }

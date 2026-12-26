@@ -25,10 +25,7 @@ impl FunctionSetRoot {
         let repair: bool = (self.run.objective / self.run.previous_minimum > 0.005
             && self.run.objective >= self.run.old_objective)
             || self.run.objective >= self.run.previous_minimum;
-        if repair && !self.repair_boundary(function) {
-            return false;
-        }
-        true
+        !(repair && !self.repair_boundary(function))
     }
     fn boundary_trial(&mut self, function: &mut impl FunctionSetWithDerivatives) -> bool {
         self.run.descent += 1;

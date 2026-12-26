@@ -7,8 +7,7 @@ fn math_poly_laguerre_quintic_five_distinct_roots() {
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots, 5);
 
-    for i in 0..aResult.nb_roots {
-        let aVal: f64 = aResult.roots[i];
+    for &aVal in aResult.roots.iter().take(aResult.nb_roots) {
         assert!(
             is_expected_integer_root(aVal, 5),
             "Root {aVal} not expected"
@@ -25,8 +24,7 @@ fn math_poly_laguerre_sextic_six_distinct_roots() {
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots, 6);
 
-    for i in 0..aResult.nb_roots {
-        let aVal: f64 = aResult.roots[i];
+    for &aVal in aResult.roots.iter().take(aResult.nb_roots) {
         assert!(
             is_expected_integer_root(aVal, 6),
             "Root {aVal} not expected"
@@ -45,9 +43,9 @@ fn math_poly_laguerre_laguerre_sextic_all_roots() {
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots, 6);
 
-    for i in 0..aResult.nb_roots {
+    for (i, &root) in aResult.roots.iter().enumerate().take(aResult.nb_roots) {
         let aExpected: f64 = (i + 1) as f64;
-        near(aResult.roots[i], aExpected, THE_TOL);
+        near(root, aExpected, THE_TOL);
     }
 }
 
@@ -101,9 +99,9 @@ fn math_poly_laguerre_octic_eight_distinct_roots() {
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots, 8); // Eight real roots: 1, 2, 3, 4, 5, 6, 7, 8
 
-    for i in 0..aResult.nb_roots {
+    for (i, &root) in aResult.roots.iter().enumerate().take(aResult.nb_roots) {
         let aExpected: f64 = (i + 1) as f64;
-        near(aResult.roots[i], aExpected, 1.0e-6);
+        near(root, aExpected, 1.0e-6);
     }
 }
 
@@ -119,9 +117,9 @@ fn math_poly_laguerre_quintic_simple_roots() {
     assert_eq!(aResult.nb_roots, 5);
 
     // Check roots are 1, 2, 3, 4, 5
-    for i in 0..aResult.nb_roots {
+    for (i, &root) in aResult.roots.iter().enumerate().take(aResult.nb_roots) {
         let aExpected: f64 = (i + 1) as f64;
-        near(aResult.roots[i], aExpected, THE_TOL);
+        near(root, aExpected, THE_TOL);
     }
 }
 
@@ -154,8 +152,8 @@ fn math_poly_laguerre_laguerre_verify_roots() {
     assert_eq!(aResult.nb_roots, 6);
 
     // Verify each real root
-    for i in 0..aResult.nb_roots {
-        let aVal: f64 = EvaluatePoly(&aCoeffs, 6, aResult.roots[i]);
+    for &root in aResult.roots.iter().take(aResult.nb_roots) {
+        let aVal: f64 = EvaluatePoly(&aCoeffs, 6, root);
         near(aVal, 0.0, 1.0e-6);
     }
 }
@@ -185,9 +183,9 @@ fn math_poly_laguerre_laguerre_degree10() {
     assert_eq!(aResult.nb_roots, 10);
 
     // Verify roots are 1, 2, ..., 10
-    for i in 0..aResult.nb_roots {
+    for (i, &root) in aResult.roots.iter().enumerate().take(aResult.nb_roots) {
         let aExpected: f64 = (i + 1) as f64;
-        near(aResult.roots[i], aExpected, 1.0e-6);
+        near(root, aExpected, 1.0e-6);
     }
 }
 

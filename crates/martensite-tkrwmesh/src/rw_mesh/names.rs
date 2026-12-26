@@ -4,6 +4,8 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::{AsciiString, ExtendedString};
 use martensite_tklcaf::tdata_std::{TDataStdGenericExtString, TDataStdName};
 use martensite_tklcaf::tdf::{TdfLabel, TdfTool};
+use martensite_tklcaf::tdoc_std::TDocStdDocument;
+use martensite_tkxcaf::xcaf_doc::{XCAFDocDocumentTool, XCAFDocShapeTool};
 
 /// The name tools of mesh formats; `RwMesh::read_name_attribute(&label)?`.
 pub struct RwMesh;
@@ -35,6 +37,16 @@ fn first_non_empty(first: &TdfLabel, second: &TdfLabel) -> Result<AsciiString, F
 }
 
 impl RwMesh {
+    /// The labels of the free shapes of a document, which mesh writers export;
+    /// `RwMesh::free_shapes(&document)?`.
+    pub fn free_shapes(document: &Handle<TDocStdDocument>) -> Result<Vec<TdfLabel>, Failure> {
+        let live = document.get().ok_or_else(|| {
+            Failure::with_type("Standard_NullObject", "RwMesh: expected a document", "")
+        })?;
+        let tool = XCAFDocDocumentTool::shape_tool(&live.main()?)?;
+        tool.get()
+            .map_or(Ok(Vec::new()), XCAFDocShapeTool::get_free_shapes)
+    }
     /// The name on a label, empty without one; `RwMesh::read_name_attribute(&label)?`.
     pub fn read_name_attribute(label: &TdfLabel) -> Result<AsciiString, Failure> {
         let mut name: Handle<TDataStdName> = Handle::default();

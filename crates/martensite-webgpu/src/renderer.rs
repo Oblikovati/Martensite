@@ -1295,6 +1295,7 @@ impl RenderDeviceBackend for WebGpuRenderer {
             format: wgpu::TextureFormat::R32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let mut encoder = dev
             .device

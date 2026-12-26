@@ -1,10 +1,8 @@
 //! Reading and writing 3MF packages: a ZIP archive with one XML model of triangle meshes.
-mod body_faces;
 mod caf_reader;
 mod caf_writer;
 mod export_model;
 mod material_table;
-mod mesh_weld;
 mod model_parser;
 mod model_unit;
 mod model_xml;

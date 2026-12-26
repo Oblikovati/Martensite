@@ -8,8 +8,7 @@ fn check_pure_imaginary_pair(aCoeffs: &[f64], magnitude: f64) {
     assert_eq!(aResult.complex_multiplicities[0], 1);
     assert_eq!(aResult.complex_multiplicities[1], 1);
     assert_eq!(aResult.complex_roots[1], aResult.complex_roots[0].conj());
-    for anIndex in 0..aResult.nb_complex_roots {
-        let aRoot: Complex = aResult.complex_roots[anIndex];
+    for &aRoot in aResult.complex_roots.iter().take(aResult.nb_complex_roots) {
         near(aRoot.real(), 0.0, THE_TOL);
         near(aRoot.imag().abs(), magnitude, THE_TOL);
         assert!(
@@ -43,8 +42,7 @@ fn math_poly_laguerre_repeated_complex_conjugates_report_multiplicity() {
     assert_eq!(aResult.complex_multiplicities[0], 2);
     assert_eq!(aResult.complex_multiplicities[1], 2);
     assert_eq!(aResult.complex_roots[1], aResult.complex_roots[0].conj());
-    for anIndex in 0..aResult.nb_complex_roots {
-        let aRoot: Complex = aResult.complex_roots[anIndex];
+    for &aRoot in aResult.complex_roots.iter().take(aResult.nb_complex_roots) {
         near(aRoot.real(), 0.0, THE_TOL);
         near(aRoot.imag().abs(), 1.0, 1.0e-8);
         assert!(
@@ -107,8 +105,8 @@ fn math_poly_laguerre_globally_scaled_equation() {
     let aResult: PolyResult = solve(&aCoeffs, 5);
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots, 5);
-    for anIndex in 0..aResult.nb_roots {
-        near(aResult.roots[anIndex], (anIndex + 1) as f64, 1.0e-8);
+    for (anIndex, &root) in aResult.roots.iter().enumerate().take(aResult.nb_roots) {
+        near(root, (anIndex + 1) as f64, 1.0e-8);
     }
 }
 

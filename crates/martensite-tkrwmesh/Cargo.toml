@@ -19,6 +19,7 @@ martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 martensite-tkg3d = { path = "../martensite-tkg3d", version = "0.4.2" }
 martensite-tkbrep = { path = "../martensite-tkbrep", version = "0.4.2" }
 martensite-tklcaf = { path = "../martensite-tklcaf", version = "0.4.2" }
+martensite-tkde = { path = "../martensite-tkde", version = "0.10.2" }
 martensite-tkservice = { path = "../martensite-tkservice", version = "0.6.2" }
 martensite-tkxcaf = { path = "../martensite-tkxcaf", version = "0.11.1" }
 

@@ -386,8 +386,8 @@ impl IntPatchImpPrmIntersection {
             if deb.is_none() && fin.is_none() {
                 continue;
             }
-            for k in j + 1..nblines {
-                let wlin2: Handle<IntPatchWLine> = self.slin[k].cast();
+            for slin in self.slin.iter().take(nblines).skip(j + 1) {
+                let wlin2: Handle<IntPatchWLine> = slin.cast();
                 let w2: &IntPatchWLine = wlin2.get().expect("walking line");
                 for first in [true, false] {
                     if let Some((ptbis, ind2)) = tangent_end(w2, first)? {

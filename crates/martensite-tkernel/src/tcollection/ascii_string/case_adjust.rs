@@ -92,8 +92,11 @@ impl AsciiString {
         }
         self.ensure_owned_terminator();
         let length = self.len();
-        self.terminated
-            .insert_many(length, std::iter::repeat_n(filler, padding));
+        // smallvec 2 removed insert_many; an empty-range splice inserts in place.
+        drop(
+            self.terminated
+                .splice(length..length, std::iter::repeat_n(filler, padding)),
+        );
         Ok(())
     }
     /// Pads on the left with `filler` up to `width`; `text.right_justify(8, b' ')?`.
@@ -107,8 +110,10 @@ impl AsciiString {
             return Ok(());
         }
         self.ensure_owned_terminator();
-        self.terminated
-            .insert_many(0, std::iter::repeat_n(filler, padding));
+        drop(
+            self.terminated
+                .splice(0..0, std::iter::repeat_n(filler, padding)),
+        );
         Ok(())
     }
     /// Pads both sides up to `width`, the odd filler going left;

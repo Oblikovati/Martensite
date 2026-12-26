@@ -12,7 +12,10 @@ step_case_name_member!(
     StepElementCurveElementFreedomMember,
     "StepElementCurveElementFreedomMember",
     StepDataSelectNamed,
-    ["ENUMERATED_CURVE_ELEMENT_FREEDOM", "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"]
+    [
+        "ENUMERATED_CURVE_ELEMENT_FREEDOM",
+        "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"
+    ]
 );
 
 step_case_name_member!(
@@ -20,7 +23,10 @@ step_case_name_member!(
     StepElementCurveElementPurposeMember,
     "StepElementCurveElementPurposeMember",
     StepDataSelectNamed,
-    ["ENUMERATED_CURVE_ELEMENT_PURPOSE", "APPLICATION_DEFINED_ELEMENT_PURPOSE"]
+    [
+        "ENUMERATED_CURVE_ELEMENT_PURPOSE",
+        "APPLICATION_DEFINED_ELEMENT_PURPOSE"
+    ]
 );
 
 step_case_name_member!(
@@ -28,7 +34,10 @@ step_case_name_member!(
     StepElementSurfaceElementPurposeMember,
     "StepElementSurfaceElementPurposeMember",
     StepDataSelectNamed,
-    ["ENUMERATED_SURFACE_ELEMENT_PURPOSE", "APPLICATION_DEFINED_ELEMENT_PURPOSE"]
+    [
+        "ENUMERATED_SURFACE_ELEMENT_PURPOSE",
+        "APPLICATION_DEFINED_ELEMENT_PURPOSE"
+    ]
 );
 
 step_case_name_member!(
@@ -36,7 +45,10 @@ step_case_name_member!(
     StepElementVolumeElementPurposeMember,
     "StepElementVolumeElementPurposeMember",
     StepDataSelectNamed,
-    ["ENUMERATED_VOLUME_ELEMENT_PURPOSE", "APPLICATION_DEFINED_ELEMENT_PURPOSE"]
+    [
+        "ENUMERATED_VOLUME_ELEMENT_PURPOSE",
+        "APPLICATION_DEFINED_ELEMENT_PURPOSE"
+    ]
 );
 
 step_case_name_member!(
@@ -70,7 +82,10 @@ step_immediate_select!(
     /// Curve element freedom.
     StepElementCurveElementFreedom,
     StepElementCurveElementFreedomMember,
-    ["ENUMERATED_CURVE_ELEMENT_FREEDOM", "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"]
+    [
+        "ENUMERATED_CURVE_ELEMENT_FREEDOM",
+        "APPLICATION_DEFINED_DEGREE_OF_FREEDOM"
+    ]
 );
 
 impl StepElementCurveElementFreedom {

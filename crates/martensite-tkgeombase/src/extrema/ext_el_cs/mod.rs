@@ -90,14 +90,22 @@ impl ExtElCS {
     }
     cs_constructor!(
         /// `ExtElCS(Lin, Cone)`: NotImplemented.
-        line_cone, perform_line_cone, Line3, Cone3);
+        line_cone,
+        perform_line_cone,
+        Line3,
+        Cone3
+    );
     /// `Perform(Lin, Cone)`: NotImplemented, the state unchanged.
     pub fn perform_line_cone(&mut self, _line: &Line3, _cone: &Cone3) -> Result<(), Failure> {
         Err(not_implemented("Extrema_ExtElCS::Perform(gp_Lin, gp_Cone)"))
     }
     cs_constructor!(
         /// `ExtElCS(Lin, Torus)`: NotImplemented.
-        line_torus, perform_line_torus, Line3, Torus3);
+        line_torus,
+        perform_line_torus,
+        Line3,
+        Torus3
+    );
     /// `Perform(Lin, Torus)`: NotImplemented, the state unchanged.
     pub fn perform_line_torus(&mut self, _line: &Line3, _torus: &Torus3) -> Result<(), Failure> {
         Err(not_implemented(
@@ -106,7 +114,11 @@ impl ExtElCS {
     }
     cs_constructor!(
         /// `ExtElCS(Circ, Cone)`: NotImplemented.
-        circle_cone, perform_circle_cone, Circle3, Cone3);
+        circle_cone,
+        perform_circle_cone,
+        Circle3,
+        Cone3
+    );
     /// `Perform(Circ, Cone)`: NotImplemented, the state unchanged.
     pub fn perform_circle_cone(&mut self, _circle: &Circle3, _cone: &Cone3) -> Result<(), Failure> {
         Err(not_implemented(
@@ -115,7 +127,11 @@ impl ExtElCS {
     }
     cs_constructor!(
         /// `ExtElCS(Circ, Torus)`: NotImplemented.
-        circle_torus, perform_circle_torus, Circle3, Torus3);
+        circle_torus,
+        perform_circle_torus,
+        Circle3,
+        Torus3
+    );
     /// `Perform(Circ, Torus)`: NotImplemented, the state unchanged.
     pub fn perform_circle_torus(
         &mut self,

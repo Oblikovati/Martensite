@@ -17,9 +17,9 @@ fn math_root_trig_negative_bounds_basic() {
     assert!(aResult.is_done());
 
     assert!(aResult.nb_roots >= 1);
-    for i in 0..aResult.nb_roots {
-        assert!(aResult.roots[i] >= -PI - THE_TOL);
-        assert!(aResult.roots[i] <= THE_TOL);
+    for &root in aResult.roots.iter().take(aResult.nb_roots) {
+        assert!(root >= -PI - THE_TOL);
+        assert!(root <= THE_TOL);
     }
 }
 

@@ -1,12 +1,12 @@
 !*****************************************************************************
-!Configuration Node  Vendor: Martensite Format: 3MF
+!Configuration Node  Vendor: Martensite Format: @NAME@
 !
 !Common parameters:
 !
 !
-!Coordinate system of the document; a 3MF file is always Zup
+!Coordinate system of the document; @SYSTEM_NOTE@
 !Default value: 0(Zup). Available values: 0(Zup), 1(Yup)
-provider.3MF.Martensite.system.cs :	 {{SystemCS}}
+provider.@FORMAT@.Martensite.system.cs :	 {{SystemCS}}
 !
 !
 !Read parameters:
@@ -14,12 +14,12 @@ provider.3MF.Martensite.system.cs :	 {{SystemCS}}
 !
 !Root folder for generating root labels names
 !Default value: (empty). Available values: <path>
-provider.3MF.Martensite.read.root.prefix :	 {{ReadRootPrefix}}
+provider.@FORMAT@.Martensite.read.root.prefix :	 {{ReadRootPrefix}}
 !
 !
 !Memory usage limit(MiB)
 !Default value: -1(no limit). Available values: -1(no limit), any positive value
-provider.3MF.Martensite.read.memory.limit.mib :	 {{ReadMemoryLimitMiB}}
+provider.@FORMAT@.Martensite.read.memory.limit.mib :	 {{ReadMemoryLimitMiB}}
 !
 !
 !Write parameters:
@@ -27,11 +27,11 @@ provider.3MF.Martensite.read.memory.limit.mib :	 {{ReadMemoryLimitMiB}}
 !
 !Description of the exported model
 !Default value: (empty). Available values: <string>
-provider.3MF.Martensite.write.comment :	 {{WriteComment}}
+provider.@FORMAT@.Martensite.write.comment :	 {{WriteComment}}
 !
 !
 !Designer of the exported model
 !Default value: (empty). Available values: <string>
-provider.3MF.Martensite.write.author :	 {{WriteAuthor}}
+provider.@FORMAT@.Martensite.write.author :	 {{WriteAuthor}}
 !
 !*****************************************************************************
