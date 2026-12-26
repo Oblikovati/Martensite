@@ -208,3 +208,24 @@ impl Rw3mfCafWriter {
         Ok((converter, unit))
     }
 }
+
+impl martensite_tkrwmesh::rw_mesh::de_mesh::RwMeshCafWriter for Rw3mfCafWriter {
+    fn write_stream(
+        &self,
+        stream: &mut dyn Write,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        Rw3mfCafWriter::write_stream(self, stream, document, file_info, progress)
+    }
+    fn write_file(
+        &self,
+        file: &AsciiString,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        Rw3mfCafWriter::write_file(self, file, document, file_info, progress)
+    }
+}
