@@ -4,6 +4,7 @@
 pub(crate) mod builder;
 mod builder0;
 mod ch_builder;
+pub(crate) mod convex_polyhedron;
 mod fil_builder;
 pub use builder::{
     BlendSide, ChFi3dBuilder, ChFi3dBuilderOps, RstCall, RstRef, SurfCall, SurfOut, WalkSettings,

@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added an exact morphological shrink-and-expand `(P ⊖ B_R) ⊕ B_R` fast path in `martensite-tkfillet` (`chfi3d::convex_polyhedron`) for constant-radius circular rounding of all edges of a strictly convex polyhedron solid, producing exact analytic planar, cylindrical, and spherical faces (including 4+-edge apex vertices and corners where small faces vanish into exact topology transitions) and declining radii larger than the polyhedron inradius with `ChFi3d_ConvexRoundDecline` (#699).
+
 ### Fixed
 
 - Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).

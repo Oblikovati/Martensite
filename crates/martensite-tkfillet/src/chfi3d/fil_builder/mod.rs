@@ -23,6 +23,7 @@ use super::fillet_shape::FilletShape;
 use crate::blend_func::SectionShape;
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
+use martensite_tkbool::top_ope_brep_ds::{TopOpeBRepDSDataStructure, TopOpeBRepDSHDataStructure};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Shape, Vertex};
 use martensite_tkernel::standard::{Failure, Handle};
@@ -121,6 +122,27 @@ impl ChFi3dFilBuilder {
     /// `Compute()`: the fillets of all the contours, the corners and the result;
     /// `b.compute()?`.
     pub fn compute(&mut self) -> Result<(), Failure> {
+        if !self.base.my_list_stripe.is_empty() {
+            self.base.update_tolesp()?;
+            match super::convex_polyhedron::try_compute_convex_polyhedron(self) {
+                Ok(Some(result)) => {
+                    self.base.reset()?;
+                    self.base.my_ds = Handle::new(TopOpeBRepDSHDataStructure::new());
+                    self.base.ds = TopOpeBRepDSDataStructure::new();
+                    self.base.ds_moved = true;
+                    self.base.my_shape_result = result;
+                    self.base.done = true;
+                    self.base.hasresult = false;
+                    return Ok(());
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    self.base.done = false;
+                    self.base.hasresult = false;
+                    return Err(err);
+                }
+            }
+        }
         (self as &mut dyn ChFi3dBuilderOps).compute()
     }
 }

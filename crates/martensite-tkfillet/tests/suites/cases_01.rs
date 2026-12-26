@@ -26,6 +26,8 @@ pub mod buildevol_b1;
 pub mod buildevol_b2;
 #[path = "../buildevol_b3.rs"]
 pub mod buildevol_b3;
+#[path = "../convex_polyhedron_699.rs"]
+pub mod convex_polyhedron_699;
 #[path = "../encoderegularity_a1.rs"]
 pub mod encoderegularity_a1;
 #[path = "../encoderegularity_a2.rs"]
