@@ -100,7 +100,8 @@ blend_case!(
         Step::Place(Place::Scale(&["s"], [0.0, 0.0, 0.0, 10.0])),
         Step::Topo(Topo::Explode("s", "E")),
         Step::Fillet(Fillet::Blend("result", "s", &[(10.0, "s_3")])),
-        Step::Check(Check::Props(Prop::Area, "result", 79953.8, 0.01)),
+        // #700: 79953.8 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 77931.6, 0.01)),
     ]
 );
 
@@ -137,7 +138,8 @@ blend_case!(
         Step::Place(Place::Scale(&["s"], [0.0, 0.0, 0.0, 10.0])),
         Step::Topo(Topo::Explode("s", "E")),
         Step::Fillet(Fillet::Blend("result", "s", &[(10.0, "s_1")])),
-        Step::Check(Check::Props(Prop::Area, "result", 51928.1, 0.01)),
+        // #700: 51928.1 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 51078.3, 0.01)),
     ]
 );
 

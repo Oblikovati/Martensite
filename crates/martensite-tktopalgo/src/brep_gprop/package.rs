@@ -137,7 +137,9 @@ impl BRepGProp {
 
     /// `SurfaceProperties(S, SProps, SkipShared, UseTriangulation)`: `props` becomes a
     /// framework at the located origin holding the areas of the faces (adaptive
-    /// integration with relative error `1e-5`; meshes when asked or when a face has no surface);
+    /// integration with relative error `1e-5`, numerical behavior 2 of #407 and #700;
+    /// meshes when asked or when a face has no surface). Exhausted refinement is
+    /// `StdFail_NotDone`, not a value;
     /// `BRepGProp::surface_properties(&shape, &mut props, false, false)?`.
     pub fn surface_properties(
         shape: &Shape,
@@ -150,15 +152,16 @@ impl BRepGProp {
             shape,
             props,
             1e-5,
-            (skip_shared, use_triangulation, false),
+            (skip_shared, use_triangulation, true),
             &mut SurfaceObservations::default(),
         )?;
         Ok(())
     }
 
     /// `SurfaceProperties(S, SProps, Eps, SkipShared)`: the adaptive integration of
-    /// each face with the relative error `eps` (non-adaptive above 0.001); the largest
-    /// error reached; `BRepGProp::surface_properties_eps(&shape, &mut props, 1e-6, false)?`.
+    /// each face with the relative error `eps` (non-adaptive above 0.001; numerical
+    /// behavior 2 of #407 and #700, so exhausted refinement is `StdFail_NotDone`); the
+    /// sum of the estimated face errors over each face area, largest over the faces; `BRepGProp::surface_properties_eps(&shape, &mut props, 1e-6, false)?`.
     pub fn surface_properties_eps(
         shape: &Shape,
         props: &mut GProps,
@@ -170,7 +173,7 @@ impl BRepGProp {
             shape,
             props,
             eps,
-            (skip_shared, false, false),
+            (skip_shared, false, true),
             &mut SurfaceObservations::default(),
         )
     }
