@@ -14,6 +14,8 @@ pub mod blend_simple_b4;
 pub mod blend_simple_b5;
 #[path = "../boolean_history_a7.rs"]
 pub mod boolean_history_a7;
+#[path = "../brep_bench_conic_g2_extrusion_699.rs"]
+pub mod brep_bench_conic_g2_extrusion_699;
 #[path = "../buildevol_a1.rs"]
 pub mod buildevol_a1;
 #[path = "../buildevol_a4.rs"]
