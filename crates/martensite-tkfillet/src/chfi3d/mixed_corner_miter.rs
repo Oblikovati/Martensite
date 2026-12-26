@@ -384,6 +384,7 @@ pub(super) fn run_stage2(
     contours: &[Stage2Contour],
 ) -> Result<Shape, Failure> {
     let mut stage2 = ChFi3dFilBuilder::new(s1, builder.get_fillet_shape(), builder.base.angular)?;
+    stage2.set_section_mode(super::FilletSectionMode::RollingBall);
     stage2.base.set_params(
         builder.base.angular,
         builder.base.tolesp,

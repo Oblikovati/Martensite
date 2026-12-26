@@ -181,13 +181,24 @@ impl ChFi3dBuilder {
     ) -> Result<bool, Failure> {
         let (the_func, degmax, segmax): (Handle<dyn SweepFunction>, i32, i32) = match kind {
             LineFunction::Surfaces => (
-                Handle::new(BRepBlendAppFunc::new(lin, func, self.tolapp3d, 1.0e-5)?).into_upcast(),
+                Handle::new(BRepBlendAppFunc::new(
+                    lin,
+                    func,
+                    self.tolapp3d,
+                    self.tolapp2d,
+                )?)
+                .into_upcast(),
                 20,
                 5000,
             ),
             LineFunction::SurfRst => (
-                Handle::new(BRepBlendAppFuncRst::new(lin, func, self.tolapp3d, 1.0e-5)?)
-                    .into_upcast(),
+                Handle::new(BRepBlendAppFuncRst::new(
+                    lin,
+                    func,
+                    self.tolapp3d,
+                    self.tolapp2d,
+                )?)
+                .into_upcast(),
                 11,
                 50,
             ),
@@ -196,7 +207,7 @@ impl ChFi3dBuilder {
                     lin,
                     func,
                     self.tolapp3d,
-                    1.0e-5,
+                    self.tolapp2d,
                 )?)
                 .into_upcast(),
                 11,
@@ -209,7 +220,7 @@ impl ChFi3dBuilder {
         };
         let options = AppSurfaceOptions {
             tol3d: self.tolapp3d,
-            tol2d: 1.0e-5,
+            tol2d: self.tolapp2d,
             tol_angular: self.tolappangle,
             continuity: self.my_conti,
             degmax,

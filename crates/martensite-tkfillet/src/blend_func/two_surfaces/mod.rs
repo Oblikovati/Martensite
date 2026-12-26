@@ -2,6 +2,7 @@
 //! positioning on both surfaces, the equations and their derivatives, the solution test,
 //! the sections and the queries. Where the two native classes differ, the code branches
 //! on [`Radii`], so each keeps its own operation order.
+pub(super) mod canal;
 mod compute;
 mod equations;
 mod law_sections;
@@ -117,6 +118,19 @@ impl Radii {
             Self::Evolutive { ray, .. } => ray.abs(),
         }
     }
+
+    /// Whether the radius evolves along the guide (`BlendFuncEvolRad`).
+    pub(crate) fn is_evolutive(&self) -> bool {
+        matches!(self, Self::Evolutive { .. })
+    }
+
+    /// Sign of the radius law (`-1.0` when an evolutive law evaluates negative, else `1.0`).
+    pub(crate) fn radius_sign(&self) -> f64 {
+        match *self {
+            Self::Evolutive { ray, .. } if ray < 0.0 => -1.0,
+            _ => 1.0,
+        }
+    }
 }
 
 /// The state both fillet functions keep: surfaces, cached point and parameter, the
@@ -146,6 +160,9 @@ pub(crate) struct TwoSurfaceCore {
     /// The section law (#698); circular by default.
     pub law: SectionLaw,
     pub tconv: ParameterisationType,
+    /// Use exact 3D surface normals (and canal characteristic circles for evolutive radii)
+    /// instead of normals projected into the guide normal plane.
+    pub rolling_ball: bool,
 }
 
 impl TwoSurfaceCore {
@@ -181,7 +198,13 @@ impl TwoSurfaceCore {
             shape: SectionShape::Rational,
             law: SectionLaw::Circular,
             tconv: ParameterisationType::TgtThetaOver2,
+            rolling_ball: false,
         })
+    }
+
+    /// Whether this function is in 3D rolling-ball canal mode (evolutive radius).
+    pub(crate) fn is_rolling_evolutive(&self, radii: Radii) -> bool {
+        self.rolling_ball && radii.is_evolutive()
     }
 
     /// The tangent query of a class: StandardDomainError with `message` on a tangency

@@ -1,6 +1,7 @@
 //! The second-derivative section of the fillet functions.
 use super::super::SectionShape;
 use super::super::section_solve::solve_second_derivatives;
+use super::canal::{oriented_const_normal_d0, oriented_const_normal_d2};
 use super::sections::{put_2d, put_2d_at, radius_derivatives, values4};
 use super::{NormalDerivatives, Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
@@ -12,13 +13,13 @@ use martensite_tkmath::math::Vector;
 
 /// The derivatives along the guide of the section data at second order.
 #[derive(Clone, Copy, Default)]
-struct SecondOrderTangents {
-    dnorm1w: Vector3,
-    dnorm2w: Vector3,
-    d2norm1w: Vector3,
-    d2norm2w: Vector3,
-    dtg1: Vector3,
-    dtg2: Vector3,
+pub(super) struct SecondOrderTangents {
+    pub dnorm1w: Vector3,
+    pub dnorm2w: Vector3,
+    pub d2norm1w: Vector3,
+    pub d2norm2w: Vector3,
+    pub dtg1: Vector3,
+    pub dtg2: Vector3,
 }
 
 /// `temp.SetLinearForm(s1 s1, d2u, 2 s1 s2, d2uv, s2 s2, d2v)`.
@@ -78,7 +79,11 @@ impl TwoSurfaceCore {
 
     /// The tangents and normal derivatives from the solutions `sol` (first order) and
     /// `secmember` (second order); sets `tg1` and `tg2`.
-    fn second_order_tangents(&mut self, sol: [f64; 4], secmember: [f64; 4]) -> SecondOrderTangents {
+    pub(super) fn second_order_tangents(
+        &mut self,
+        sol: [f64; 4],
+        secmember: [f64; 4],
+    ) -> SecondOrderTangents {
         let (j1, j2, n1, n2) = (self.s1.jet, self.s2.jet, self.s1.normal, self.s2.normal);
         self.tg1.set_linear_form(sol[0], j1.d1u, sol[1], j1.d1v);
         self.tg2.set_linear_form(sol[2], j2.d1u, sol[3], j2.d1v);
@@ -126,7 +131,11 @@ impl TwoSurfaceCore {
     }
 
     /// `dtgc`: the second derivative of the center along the guide.
-    fn center_second_derivative(radii: Radii, t: &SecondOrderTangents, ns1: Vector3) -> Vector3 {
+    pub(super) fn center_second_derivative(
+        radii: Radii,
+        t: &SecondOrderTangents,
+        ns1: Vector3,
+    ) -> Vector3 {
         let mut dtgc = Vector3::default();
         match radii {
             Radii::Constant { ray1, .. } => dtgc.set_scaled_sum(ray1, t.d2norm1w, t.dtg1),
@@ -156,7 +165,6 @@ impl TwoSurfaceCore {
     ) -> Result<bool, Failure> {
         let frame = self.circle_frame(radii);
         let (mut ns1, mut ns2) = (frame.ns1, frame.ns2);
-        let (mut np, mut dnp, mut d2np) = (self.plane.nplan, self.plane.dnplan, self.plane.d2nplan);
         let mut t = derivatives.unwrap_or_default();
         let (mut tgc, mut dtgc) = (Vector3::default(), Vector3::default());
         if derivatives.is_some() {
@@ -175,11 +183,6 @@ impl TwoSurfaceCore {
             t.dnorm2w.reverse();
             t.d2norm2w.reverse();
         }
-        if self.choix % 2 != 0 {
-            np.reverse();
-            dnp.reverse();
-            d2np.reverse();
-        }
         let SweepD2 {
             d1,
             d2_poles,
@@ -187,11 +190,32 @@ impl TwoSurfaceCore {
             ..
         } = out;
         if derivatives.is_none() {
-            // As natively, the fallback circle uses the field nplan, not the oriented np.
-            let circle = self.circle_d0(&frame, [ns1, ns2, self.plane.nplan], radii);
+            let fallback_np = if self.rolling_ball {
+                let np_ref = self.reference_plane_normal();
+                oriented_const_normal_d0(ns1, ns2, np_ref, np_ref)
+            } else {
+                // As natively, the fallback circle uses the field nplan, not the oriented np.
+                self.plane.nplan
+            };
+            let circle = self.circle_d0(&frame, [ns1, ns2, fallback_np], radii);
             self.write_section_d0(&circle, d1.poles, d1.weights)?;
             return Ok(false);
         }
+        let (np, dnp, d2np) = if self.rolling_ball {
+            let np_ref = self.reference_plane_normal();
+            oriented_const_normal_d2(
+                ns1, t.dnorm1w, t.d2norm1w, ns2, t.dnorm2w, t.d2norm2w, np_ref, tgc,
+            )
+        } else {
+            let (mut np, mut dnp, mut d2np) =
+                (self.plane.nplan, self.plane.dnplan, self.plane.d2nplan);
+            if self.choix % 2 != 0 {
+                np.reverse();
+                dnp.reverse();
+                d2np.reverse();
+            }
+            (np, dnp, d2np)
+        };
         let (d_rayon, d2_rayon) = radius_derivatives(radii);
         let circle = self.circle_d0(&frame, [ns1, ns2, np], radii);
         let c1 = CircleD1 {

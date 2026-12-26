@@ -3,7 +3,7 @@ use super::{FilSpine, not_constant};
 use martensite_tkbrep::topods::{Edge, Vertex};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkgeomalgo::law::{LawComposite, LawFunction};
+use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkmath::gp::{Xy, resolution};
 
 impl FilSpine {
@@ -21,6 +21,8 @@ impl FilSpine {
     pub fn unset_radius_on_edge(&mut self, edge: &Edge) -> Result<(), Failure> {
         self.spine.set_split_done(false);
         let index = self.spine.index_of_edge(edge);
+        self.edge_laws
+            .retain(|(edge_index, _)| *edge_index != index);
         let first = self.spine.first_parameter_of(index)?;
         let last = self.spine.last_parameter_of(index)?;
         let (mut i_first, mut i_last) = (0, 0);
@@ -63,6 +65,8 @@ impl FilSpine {
     /// `spine.set_radius(2.0)?`.
     pub fn set_radius(&mut self, radius: f64) -> Result<(), Failure> {
         self.par_and_rad.clear();
+        self.spine_law = None;
+        self.edge_laws.clear();
         let first = Xy::new(self.spine.first_parameter(), radius);
         let last = Xy::new(self.spine.last_parameter()?, radius);
         self.set_radius_at(first, 0)?;
@@ -108,21 +112,35 @@ impl FilSpine {
         false
     }
 
-    /// `SetRadius(C, IinC)`: natively the law `C` is put into a composite that is then
-    /// dropped, so only the split flag and the pairs are reset (the law is lost, a native
-    /// quirk kept as is); `spine.set_radius_law(&law, 0)`.
-    pub fn set_radius_law(&mut self, law: &Handle<dyn LawFunction>, _index_in_curve: i32) {
+    /// `SetRadius(C, IinC)`: stores the caller-supplied radius law `law` on the spine
+    /// (spine-wide when `index_in_curve == 0`, per-edge when `index_in_curve > 0`);
+    /// `spine.set_radius_law(&law, 0)`.
+    pub fn set_radius_law(&mut self, law: &Handle<dyn LawFunction>, index_in_curve: i32) {
         self.spine.set_split_done(false);
-        let discarded = LawComposite::new();
-        discarded.change_laws(|laws| {
-            laws.append(law.clone());
-        });
-        self.par_and_rad.clear();
+        if index_in_curve == 0 {
+            self.spine_law = Some(law.clone());
+            self.edge_laws.clear();
+            self.par_and_rad.clear();
+            return;
+        }
+        self.spine_law = None;
+        if let Some((_, existing)) = self
+            .edge_laws
+            .iter_mut()
+            .find(|(edge_index, _)| *edge_index == index_in_curve)
+        {
+            *existing = law.clone();
+        } else {
+            self.edge_laws.push((index_in_curve, law.clone()));
+        }
     }
 
     /// `IsConstant()`: whether every radius is within Precision::Confusion() of the first
-    /// (false without radius); `spine.is_constant()`.
+    /// (false without radius or when a custom radius law is set); `spine.is_constant()`.
     pub fn is_constant(&self) -> bool {
+        if self.spine_law.is_some() || !self.edge_laws.is_empty() {
+            return false;
+        }
         let Some(first) = self.par_and_rad.first() else {
             return false;
         };
@@ -134,6 +152,9 @@ impl FilSpine {
     /// `IsConstant(IE)`: whether the radius is constant along the `index`-th edge;
     /// `spine.is_constant_on_edge(1)?`.
     pub fn is_constant_on_edge(&self, index: i32) -> Result<bool, Failure> {
+        if self.spine_law.is_some() || self.edge_law(index).is_some() {
+            return Ok(false);
+        }
         Ok(self.edge_radius(index)?.is_some())
     }
 

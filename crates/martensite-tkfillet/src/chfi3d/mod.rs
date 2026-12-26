@@ -18,7 +18,7 @@ mod mixed_corner_miter;
 pub use mixed_corner::{MIXED_CORNER_DECLINE, MixedCornerOrder};
 mod concave_side;
 mod fillet_shape;
-pub use fillet_shape::FilletShape;
+pub use fillet_shape::{FilletSectionMode, FilletShape};
 mod connection;
 mod hatching;
 mod search_sing;

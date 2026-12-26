@@ -1,5 +1,5 @@
 //! The simulation of the fillets: their circular sections without the surfaces.
-use super::{ChFi3dFilBuilder, fil_spine};
+use super::{ChFi3dFilBuilder, FilletSectionMode, fil_spine};
 use crate::blend::BlendPoint;
 use crate::blend_func::{ConstRad, ConstRadInv, EvolRad, EvolRadInv};
 use crate::brep_blend::BRepBlendLineHandle;
@@ -203,11 +203,14 @@ impl ChFi3dFilBuilder {
         };
         let mut lin = None;
         let secs = if let Some(rad) = radius {
+            let rolling = self.section_mode == FilletSectionMode::RollingBall;
             let mut func = ConstRad::new(&s1, &s2, &guide)?;
             let mut finv = ConstRadInv::new(&s1, &s2, &guide);
             func.set_radius(rad, call.choix);
             finv.set_radius(rad, call.choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
+            finv.set_rolling_ball(rolling);
             self.base.done =
                 self.base
                     .simul_data(&ccall, None, (&mut func, &mut finv), 4, out, &mut lin)?;
@@ -218,11 +221,14 @@ impl ChFi3dFilBuilder {
             surface_sections(&lin, |w, uv| func.section_circle(w, uv))?
         } else {
             let law = law_of(call.spine, call.guide)?;
+            let rolling = self.section_mode == FilletSectionMode::RollingBall;
             let mut func = EvolRad::new(&s1, &s2, &guide, &law)?;
             let mut finv = EvolRadInv::new(&s1, &s2, &guide, &law);
             func.set_choix(call.choix);
             finv.set_choix(call.choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
+            finv.set_rolling_ball(rolling);
             self.base.done =
                 self.base
                     .simul_data(&ccall, None, (&mut func, &mut finv), 4, out, &mut lin)?;

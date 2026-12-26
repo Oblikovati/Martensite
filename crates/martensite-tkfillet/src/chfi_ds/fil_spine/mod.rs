@@ -57,6 +57,10 @@ pub struct FilSpine {
     section_law: SectionLaw,
     /// The corner setbacks at the end vertices of the contour (#698).
     setbacks: Vec<(Vertex, SetbackDistance)>,
+    /// Spine-wide caller-supplied radius law (`set_radius_law(law, 0)`).
+    spine_law: Option<Handle<dyn LawFunction>>,
+    /// Per-edge caller-supplied radius laws keyed by 1-based edge index.
+    edge_laws: Vec<(i32, Handle<dyn LawFunction>)>,
 }
 impl_transient!(FilSpine, "ChFiDSFilSpine", dyn SpineObject, interfaces: [dyn SpineObject]);
 
@@ -85,6 +89,8 @@ impl FilSpine {
             laws: Vec::new(),
             section_law: SectionLaw::Circular,
             setbacks: Vec::new(),
+            spine_law: None,
+            edge_laws: Vec::new(),
         }
     }
 
@@ -132,11 +138,32 @@ impl FilSpine {
         &self.laws
     }
 
-    /// The `Reset(false)` completion: the pairs are extended to the bounds of the
-    /// guideline, and a periodic guideline ends with the start radius.
+    /// The spine-wide caller-supplied law, if any.
+    pub(super) fn spine_law(&self) -> Option<&Handle<dyn LawFunction>> {
+        self.spine_law.as_ref()
+    }
+
+    /// The caller-supplied law for the 1-based edge `index`, if any.
+    pub(super) fn edge_law(&self, index: i32) -> Option<&Handle<dyn LawFunction>> {
+        self.edge_laws
+            .iter()
+            .find(|(edge_index, _)| *edge_index == index)
+            .map(|(_, law)| law)
+    }
+
+    /// Whether any per-edge caller-supplied law is stored.
+    pub(super) fn has_edge_laws(&self) -> bool {
+        !self.edge_laws.is_empty()
+    }
+
+    /// The `Reset(false)` completion: the pairs are extended to the unextended bounds
+    /// `[0, L]` of the guideline (never into `extent_one_corner` extensions), and a
+    /// periodic guideline ends with the start radius.
     fn complete_par_and_rad(&mut self) -> Result<(), Failure> {
-        let start = self.spine.first_parameter();
-        let end = self.spine.last_parameter()?;
+        if self.spine_law.is_some() || (self.par_and_rad.is_empty() && !self.edge_laws.is_empty()) {
+            return Ok(());
+        }
+        let (start, end) = self.unextended_bounds()?;
         let (Some(&first), Some(&last)) = (self.par_and_rad.first(), self.par_and_rad.last())
         else {
             return Err(Failure::with_message(
@@ -144,10 +171,10 @@ impl FilSpine {
                 "ChFiDSFilSpine::Reset: no radius is set; expected at least one radius",
             ));
         };
-        if (start - first.x()).abs() > martensite_tkmath::gp::resolution() {
+        if first.x() - start > martensite_tkmath::gp::resolution() {
             self.par_and_rad.insert(0, Xy::new(start, first.y()));
         }
-        if (end - last.x()).abs() > martensite_tkmath::gp::resolution() {
+        if end - last.x() > martensite_tkmath::gp::resolution() {
             self.par_and_rad.push(Xy::new(end, last.y()));
         }
         if self.spine.is_periodic() {
@@ -156,6 +183,19 @@ impl FilSpine {
             self.par_and_rad[tail].set_y(first_radius);
         }
         Ok(())
+    }
+
+    /// Unextended parameter span `[0, last_parameter_of(nb_edges)]`, clamped so spine
+    /// extensions outside `[0, L]` never inject bogus knots into `par_and_rad`.
+    fn unextended_bounds(&self) -> Result<(f64, f64), Failure> {
+        let nb_edges = self.spine.nb_edges();
+        if nb_edges <= 0 {
+            return Ok((self.spine.first_parameter(), self.spine.last_parameter()?));
+        }
+        let natural_end = self.spine.last_parameter_of(nb_edges)?;
+        let start = self.spine.first_parameter().max(0.0);
+        let end = self.spine.last_parameter()?.min(natural_end);
+        Ok((start, end))
     }
 }
 
@@ -174,6 +214,8 @@ impl SpineObject for FilSpine {
         self.laws.clear();
         if all_data {
             self.par_and_rad.clear();
+            self.spine_law = None;
+            self.edge_laws.clear();
             return Ok(());
         }
         self.complete_par_and_rad()

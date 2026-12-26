@@ -3,7 +3,7 @@
 use crate::chfi_ds::errors::domain_error;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkgeomalgo::law::{LawConstant, LawFunction, LawInterpol, LawS};
+use martensite_tkgeomalgo::law::{LawConstant, LawFunction, LawInterpol, LawLinear, LawS};
 use martensite_tkmath::elclib;
 use martensite_tkmath::gp::{Point2, Xy};
 
@@ -58,17 +58,74 @@ pub(super) fn make_laws(
     }
     sort_by_abscissa(&mut points);
     remove_duplicates(&mut points, frame.tol3d);
+    let open_variable = span.start_radius < 0. && span.end_radius < 0.;
+    if open_variable && points.len() == 2 {
+        emit_open_linear_laws(
+            out,
+            points[0],
+            points[1],
+            span,
+            (collected.rad, collected.raf),
+        );
+        return Ok(());
+    }
     if collected.rad < 0. {
         out.push(constant(points[0].y(), span.start, points[0].x()));
     }
     if points.len() > 1 {
-        out.push(interpolated(&points)?);
+        out.push(variable_law(&points, open_variable)?);
     }
     if collected.raf < 0. {
         let last = points[points.len() - 1];
         out.push(constant(last.y(), last.x(), span.end));
     }
     Ok(())
+}
+
+/// Emits a 2-point open linear radius law, extrapolating linearly across spine extensions
+/// wherever the extrapolated radius remains non-negative so rolling-ball fillets meeting
+/// tilted/curved end faces (e.g. a spherical octant) keep the exact linear slope (#699).
+fn emit_open_linear_laws(
+    out: &mut Vec<LawHandle>,
+    p0: Xy,
+    p1: Xy,
+    span: Span,
+    (rad, raf): (f64, f64),
+) {
+    let slope = (p1.y() - p0.y()) / (p1.x() - p0.x());
+    let eval = |u: f64| p0.y() + slope * (u - p0.x());
+    let lin_start = if rad < 0. {
+        if slope > 0. && eval(span.start) < 0. {
+            (p0.x() - p0.y() / slope).clamp(span.start, p0.x())
+        } else {
+            span.start
+        }
+    } else {
+        p0.x()
+    };
+    let lin_end = if raf < 0. {
+        if slope < 0. && eval(span.end) < 0. {
+            (p1.x() - p1.y() / slope).clamp(p1.x(), span.end)
+        } else {
+            span.end
+        }
+    } else {
+        p1.x()
+    };
+    if lin_start > span.start {
+        out.push(constant(0.0, span.start, lin_start));
+    }
+    let law = LawLinear::new();
+    law.set(
+        lin_start,
+        eval(lin_start).max(0.0),
+        lin_end,
+        eval(lin_end).max(0.0),
+    );
+    out.push(Handle::new(law).into_upcast());
+    if lin_end < span.end {
+        out.push(constant(0.0, lin_end, span.end));
+    }
 }
 
 /// The pairs of the span (moved onto its ends when within `tol3d`), the end radii read
@@ -169,8 +226,16 @@ fn remove_duplicates(points: &mut Vec<Xy>, tol3d: f64) {
     }
 }
 
-/// A `LawInterpol` through `points`, with zero end tangents, not periodic.
-fn interpolated(points: &[Xy]) -> Result<LawHandle, Failure> {
+/// Builds the elementary law through `points`:
+/// - `LawLinear` for two points on an open variable span (`add_with_radii(r1, r2, e)`),
+/// - `LawInterpol::set_with_tangents(&tpr, 0., 0., false)` for three or more points
+///   (preserving OCCT's zero-end-slope bell interpolation for multi-point bumps).
+fn variable_law(points: &[Xy], open_variable: bool) -> Result<LawHandle, Failure> {
+    if open_variable && points.len() == 2 {
+        let law = LawLinear::new();
+        law.set(points[0].x(), points[0].y(), points[1].x(), points[1].y());
+        return Ok(Handle::new(law).into_upcast());
+    }
     let mut buffer: Vec<Point2> = points
         .iter()
         .map(|xy| Point2::new(xy.x(), xy.y()))

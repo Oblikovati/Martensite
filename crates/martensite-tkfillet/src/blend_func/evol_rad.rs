@@ -89,6 +89,12 @@ impl EvolRad {
         self.core.law = law;
     }
 
+    /// Enables or disables 3D rolling-ball canal-surface mode (unprojected surface normals
+    /// and sphere-envelope characteristic circles); `function.set_rolling_ball(true)`.
+    pub fn set_rolling_ball(&mut self, enable: bool) {
+        self.core.rolling_ball = enable;
+    }
+
     pub(super) fn radii(&self) -> Radii {
         Radii::Evolutive {
             sg1: self.sg1,
@@ -127,10 +133,11 @@ impl EvolRad {
         if !state.t_ok && !self.position_guide_and_law(scratch, state.t, order, by_param)? {
             return Ok(false);
         }
+        let dns_at_order2 = self.core.rolling_ball;
         if !state.x_ok
             && !self
                 .core
-                .position_surfaces(&mut scratch.d3, x, order, false)?
+                .position_surfaces(&mut scratch.d3, x, order, dns_at_order2)?
         {
             return Ok(false);
         }
@@ -213,7 +220,8 @@ impl EvolRad {
         param: f64,
         uv: [f64; 4],
     ) -> Result<(f64, f64, Circle3), Failure> {
-        self.compute_values(&TwoSurfaceCore::uv_vector(uv)?, 0, true, param)?;
+        let order = if self.core.rolling_ball { 1 } else { 0 };
+        self.compute_values(&TwoSurfaceCore::uv_vector(uv)?, order, true, param)?;
         let CircleSection { pdeb, pfin, circle } = self.core.section_circle_impl(self.radii())?;
         Ok((pdeb, pfin, circle))
     }

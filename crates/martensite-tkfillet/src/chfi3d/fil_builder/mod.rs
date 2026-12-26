@@ -20,7 +20,7 @@ mod two_corner_write;
 
 use super::builder::spine_of;
 use super::builder::{ChFi3dBuilder, ChFi3dBuilderOps, RstCall, SurfCall, SurfOut};
-use super::fillet_shape::FilletShape;
+use super::fillet_shape::{FilletSectionMode, FilletShape};
 use super::mixed_corner::MixedCornerOrder;
 use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw, SectionShape};
 use crate::brep_blend::WalkingDomain;
@@ -52,6 +52,8 @@ pub struct ChFi3dFilBuilder {
     pub(crate) mixed_corner_order: MixedCornerOrder,
     /// Whether the caller explicitly called `set_mixed_corner_order` (#699).
     pub(crate) mixed_corner_order_explicit: bool,
+    /// Cross-section mode for constant- and variable-radius contours (#699).
+    pub(crate) section_mode: FilletSectionMode,
 }
 
 /// StandardConstructionError: the spine of a contour is not a fillet spine.
@@ -125,6 +127,7 @@ impl ChFi3dFilBuilder {
             section_shape: SectionShape::Rational,
             mixed_corner_order: MixedCornerOrder::Decline,
             mixed_corner_order_explicit: false,
+            section_mode: FilletSectionMode::default(),
         };
         b.set_fillet_shape(fshape);
         Ok(b)
@@ -171,6 +174,17 @@ impl ChFi3dFilBuilder {
     /// `b.mixed_corner_order()`.
     pub fn mixed_corner_order(&self) -> MixedCornerOrder {
         self.mixed_corner_order
+    }
+
+    /// Selects the cross-section definition for constant- and variable-radius fillets
+    /// (`NormalSection` or `RollingBall`); `b.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.section_mode = mode;
+    }
+
+    /// Returns the active fillet cross-section mode; `b.section_mode()`.
+    pub fn section_mode(&self) -> FilletSectionMode {
+        self.section_mode
     }
 
     /// `Compute()`: the fillets of all the contours, the corners and the result;

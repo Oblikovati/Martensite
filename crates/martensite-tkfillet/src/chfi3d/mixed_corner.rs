@@ -138,11 +138,11 @@ fn step_ring(
     Ok(Some((e_next, f_next)))
 }
 
+/// Cyclic sequence of edges and adjacent faces around a closed vertex fan.
+type VertexRing = (Vec<Edge>, Vec<Face>);
+
 /// Walks the 6-edge cyclic fan around `v`; returns None when `v` is not a closed 6-fan.
-fn walk_six_ring(
-    builder: &ChFi3dFilBuilder,
-    v: &Vertex,
-) -> Result<Option<(Vec<Edge>, Vec<Face>)>, Failure> {
+fn walk_six_ring(builder: &ChFi3dFilBuilder, v: &Vertex) -> Result<Option<VertexRing>, Failure> {
     if cherche_bords_libres(&builder.base.my_ve_map, v)?.0 {
         return Ok(None);
     }

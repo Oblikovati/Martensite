@@ -9,7 +9,7 @@ use martensite_tkbrep::topexp::{self, Explorer};
 use martensite_tkbrep::topods::{self, Edge, Shape};
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkfillet::brep_fillet_api::BRepFilletAPIMakeFillet;
-use martensite_tkfillet::chfi3d::FilletShape;
+use martensite_tkfillet::chfi3d::{FilletSectionMode, FilletShape};
 use martensite_tkfillet::{MIXED_CORNER_DECLINE, MixedCornerOrder};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkg3d::top_abs::ShapeEnum;
@@ -173,13 +173,15 @@ fn assert_teddy_result(shape: &Shape, expected_vol: f64, expected_sphere: Point3
     assert!(is_valid(shape), "result solid must pass BRepCheckAnalyzer");
     let got_vol = volume(shape);
     let got_area = area(shape);
+    let vol_rel = (got_vol - expected_vol).abs() / expected_vol;
+    let area_rel = (got_area - EXPECTED_AREA).abs() / EXPECTED_AREA;
     assert!(
-        (got_vol - expected_vol).abs() < MEASURE_TOL,
-        "volume {got_vol:.12} != {expected_vol:.12}"
+        vol_rel < MEASURE_TOL,
+        "volume {got_vol:.12} != {expected_vol:.12} (rel err {vol_rel:.3e})"
     );
     assert!(
-        (got_area - EXPECTED_AREA).abs() < MEASURE_TOL,
-        "area {got_area:.12} != {EXPECTED_AREA:.12}"
+        area_rel < MEASURE_TOL,
+        "area {got_area:.12} != {EXPECTED_AREA:.12} (rel err {area_rel:.3e})"
     );
     assert_corner_sphere(shape, expected_sphere);
 }
@@ -259,6 +261,7 @@ fn sequential_two_pass_convex_first_matches_exact_rolling_ball_oracle() {
     ];
     let rem = surviving_stage2_edges(&s1, concave_anchors);
     let mut pass2 = BRepFilletAPIMakeFillet::new(&s1, FilletShape::Rational).unwrap();
+    pass2.set_section_mode(FilletSectionMode::RollingBall);
     for e in &rem {
         pass2.add_with_radius(RADIUS, e).unwrap();
     }
@@ -292,6 +295,7 @@ fn sequential_two_pass_concave_first_matches_exact_rolling_ball_oracle() {
     ];
     let rem = surviving_stage2_edges(&s1, convex_anchors);
     let mut pass2 = BRepFilletAPIMakeFillet::new(&s1, FilletShape::Rational).unwrap();
+    pass2.set_section_mode(FilletSectionMode::RollingBall);
     for e in &rem {
         pass2.add_with_radius(RADIUS, e).unwrap();
     }

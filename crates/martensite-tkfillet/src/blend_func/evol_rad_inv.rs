@@ -54,6 +54,11 @@ impl EvolRadInv {
         (self.sg1, self.sg2) = choice_signs(choix);
     }
 
+    /// Enables or disables true 3D rolling-ball normals; `inverse.set_rolling_ball(true)`.
+    pub fn set_rolling_ball(&mut self, enable: bool) {
+        self.core.rolling_ball = enable;
+    }
+
     fn radius(&self, ray: f64, dray: f64) -> InverseRadius {
         InverseRadius::Evolutive {
             sg1: self.sg1,
