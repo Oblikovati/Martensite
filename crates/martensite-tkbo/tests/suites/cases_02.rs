@@ -32,6 +32,8 @@ pub mod modalg_2_bug2986;
 pub mod modalg_4_bug693_1;
 #[path = "../pave_raw_progress_public.rs"]
 pub mod pave_raw_progress_public;
+#[path = "../plate_cone_fuse_703.rs"]
+pub mod plate_cone_fuse_703;
 #[path = "../preparation_state_contracts.rs"]
 pub mod preparation_state_contracts;
 #[path = "../removefeatures_mass_text.rs"]
