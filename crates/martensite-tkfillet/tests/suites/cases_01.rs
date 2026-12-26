@@ -54,6 +54,8 @@ pub mod face_blend_tilted_698;
 pub mod fillet_contour_regressions;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
+#[path = "../hole_and_tiny_face_699.rs"]
+pub mod hole_and_tiny_face_699;
 #[path = "../issue_4349_hex_cone_seam.rs"]
 pub mod issue_4349_hex_cone_seam;
 #[path = "../issue_663_chfi3d.rs"]
