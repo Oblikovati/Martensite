@@ -41,37 +41,57 @@ impl Prop {
     }
 }
 
-fn measured(kind: Prop, shape: &Shape, epsilon: f64, properties: &mut GProps) -> f64 {
+fn measured(kind: Prop, shape: &Shape, epsilon: f64, properties: &mut GProps) -> Option<f64> {
     let outcome = match kind {
         Prop::Length => BRepGProp::linear_properties(shape, properties, false, false).map(|()| 0.),
         Prop::Area => BRepGProp::surface_properties_eps(shape, properties, epsilon, false),
         Prop::Volume => BRepGProp::volume_properties_eps(shape, properties, epsilon, false, false),
     };
-    outcome.unwrap_or_else(|failure| panic!("{} with epsilon {epsilon}: {failure:?}", kind.word()))
+    match outcome {
+        Ok(reached) => Some(reached),
+        Err(failure) if failure.exception_type() == "StdFail_NotDone" => {
+            unmeasured(kind, &failure);
+            None
+        }
+        Err(failure) => panic!("{} with epsilon {epsilon}: {failure:?}", kind.word()),
+    }
 }
 
-/// `sprops shape [epsilon]` (or the other two): writes the report, returns the properties.
-fn reported(kind: Prop, shape: &Shape, epsilon: Option<f64>) -> GProps {
+/// #700: the adaptive integration refuses a face it cannot bring to its target (on the
+/// faulty offsets of the known cases, a singular integrand) instead of printing a wrong
+/// value. The case's stream gets an error line, and the printed mass is NaN, so no check
+/// can pass on it and an expected value reports the known area error.
+fn unmeasured(kind: Prop, failure: &martensite_tkernel::standard::Failure) {
+    println!(
+        "Error : The {} of result shape is not measurable: {}",
+        kind.word(),
+        failure.message()
+    );
+}
+
+/// `sprops shape [epsilon]` (or the other two): writes the report, returns the properties,
+/// `None` when the integration refused the shape (#700).
+fn reported(kind: Prop, shape: &Shape, epsilon: Option<f64>) -> Option<GProps> {
     let mut properties = GProps::default();
     let reached = measured(
         kind,
         shape,
         epsilon.unwrap_or(FIXED_RULE_EPSILON),
         &mut properties,
-    );
+    )?;
     let printed_error = (epsilon.is_some() && kind != Prop::Length).then_some(reached);
     let principal = properties.principal_properties().unwrap();
     print!(
         "{}",
         property_report(&properties, &principal, printed_error, false).unwrap()
     );
-    properties
+    Some(properties)
 }
 
 /// `sprops shape [epsilon]` (or the other two): writes the report, returns the printed mass.
 /// Example: `let mass = props(Prop::area, &shape, Some(1.0e-4));`.
 pub fn props(kind: Prop, shape: &Shape, epsilon: Option<f64>) -> f64 {
-    printed_mass(reported(kind, shape, epsilon).mass())
+    reported(kind, shape, epsilon).map_or(f64::NAN, |properties| printed_mass(properties.mass()))
 }
 
 /// `checkgravitycenter name -s x y z tol`: `sprops`' report, and its printed centre against the words
@@ -81,7 +101,10 @@ pub fn checkgravitycenter_of_area(name: &str, shape: &Shape, expected: [&str; 3]
     let [ex, ey, ez] = expected;
     println!("checkgravitycenter {name} -s {ex} {ey} {ez} {tolerance}");
     println!("sprops {name} ");
-    let centre = reported(Prop::Area, shape, None).centre_of_mass();
+    let Some(properties) = reported(Prop::Area, shape, None) else {
+        return;
+    };
+    let centre = properties.centre_of_mass();
     let [x, y, z] = [centre.x(), centre.y(), centre.z()].map(general_six);
     let limit: f64 = tolerance.parse().expect("a tolerance");
     let near = [(&x, ex), (&y, ey), (&z, ez)]

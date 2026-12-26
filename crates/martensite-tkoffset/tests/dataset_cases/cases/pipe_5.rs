@@ -655,7 +655,8 @@ offset_case!(
             &[0.0, 0.0, 0.0, 10.0, -30.0, 30.0, 0.0, -70.0, 90.0]
         )),
         Step::Sweep(Sweep::Pipe("result", "w", "profile", 0, false)),
-        Step::Check(Check::Props(Prop::Area, "result", 4352.33, 0.01, None)),
+        // #700: 4352.33 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 4698.81, 0.01, None)),
     ]
 );
 
@@ -878,7 +879,8 @@ offset_case!(
             &[0.0, 0.0, 0.0, 10.0, -30.0, 30.0, 0.0, -70.0, 90.0]
         )),
         Step::Sweep(Sweep::Pipe("result", "w", "profile", 0, false)),
-        Step::Check(Check::Props(Prop::Area, "result", 4702.76, 0.01, None)),
+        // #700: 4702.76 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 4583.14, 0.01, None)),
     ]
 );
 

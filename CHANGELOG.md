@@ -20,6 +20,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 - Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed, because the sweep approximation knows only C0, C1 and C2. These values now mean `C1` and `C2`, which imply them (#701).
 - Fixed `build_guided_loft`, which ignored the shape of the guide rails: a rail that bulged between two sections gave the same straight prism. The surface now passes through every rail, with one, two or more rails and two or more sections, and the loft declines by name when a rail stays farther away than the tolerance. The surface is an interpolating bicubic skin of the rings, so the rail distance falls steadily as the ring count grows (#697).
+- Fixed `BRepGProp::surface_properties` and `surface_properties_eps`, which gave wrong areas for faces on extrusion surfaces with no error estimate: 301.409 in place of 306.324 for an elliptic prism side, and a 5% error on a B-spline prism. They now use the corrected adaptive integration of #407. Its inner spans start at the continuity breaks of the surface, and its inner error budget uses the scale of the face, so the integration is also accurate at poles. The outer spans start where the boundary pcurves cross the surface knots, and the error budget of a boundary uses the area of the face. An integration that cannot reach the requested accuracy now returns `StdFail_NotDone` and no value. Volumes do not change (#700).
 
 ### Security
 

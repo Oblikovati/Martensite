@@ -99,7 +99,8 @@ blend_case!(
         Step::Fillet(Fillet::MakeEvolved("result", "s")),
         Step::Fillet(Fillet::UpdateEvolved("s_3", &[[0.0, 10.0], [1.0, 20.0], [2.0, 10.0]])),
         Step::Fillet(Fillet::BuildEvolved),
-        Step::Check(Check::Props(Prop::Area, "result", 78977.9, 0.01)),
+        // #700: 78977.9 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 76961.4, 0.01)),
     ]
 );
 
@@ -161,7 +162,8 @@ blend_case!(
         Step::Fillet(Fillet::MakeEvolved("result", "s")),
         Step::Fillet(Fillet::UpdateEvolved("s_1", &[[0.0, 20.0], [1.0, 10.0], [2.0, 20.0]])),
         Step::Fillet(Fillet::BuildEvolved),
-        Step::Check(Check::Props(Prop::Area, "result", 50306.6, 0.01)),
+        // #700: 50306.6 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 49504., 0.01)),
     ]
 );
 

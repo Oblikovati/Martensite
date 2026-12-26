@@ -18,7 +18,8 @@ pub fn M1(s: &mut FeatScript<'_>) {
     copy(s, "base_7", "funtil");
     featprism(s, "base", "cont", "cont", [0.0, 0.0, 1.0], 1, 1);
     featperform_until(s, Kas::Prism, "result", "funtil");
-    checkprops(s, "result", Prop::Area, Expected::Mass(1135.18));
+    // #700: 1135.18 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+    checkprops(s, "result", Prop::Area, Expected::Mass(1147.87));
 }
 
 pub fn M2(s: &mut FeatScript<'_>) {

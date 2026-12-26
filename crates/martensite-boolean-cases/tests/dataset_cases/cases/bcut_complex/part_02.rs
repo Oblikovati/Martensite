@@ -53,7 +53,10 @@ pub fn E3(s: &mut dyn Session) {
     // Beyond the script: checks an earlier test of this case made.
     printed_mass(s, "revol1", Prop::Area, "0.74513");
     kind_is(s, "revol1", ShapeEnum::Solid);
-    printed_mass(s, "space2", Prop::Area, "123.107");
+    // #700: 123.107 was the behavior-1 area, whose B-spline inner integral was never
+    // refined. Meshes of bsurf2 at deflections 0.05, 0.01 and 0.003 give 126.470, 126.537
+    // and 126.551, rising to the behavior-2 value; at epsilon 1e-9 it is 126.64386.
+    printed_mass(s, "space2", Prop::Area, "126.644");
     kind_is(s, "space2", ShapeEnum::Solid);
     view_mass_is_nonzero(s, "result");
 }

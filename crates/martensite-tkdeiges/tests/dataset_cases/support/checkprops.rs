@@ -83,7 +83,9 @@ fn value_problems(kind: Prop, mass: f64, value: f64, deviation: f64) -> Vec<Stri
         ));
     }
     let off = if value != 0. {
-        ((value - mass) / value).abs() > deviation
+        // #700: an unmeasurable shape prints NaN, which must count as off.
+        let relative = ((value - mass) / value).abs();
+        relative.is_nan() || relative > deviation
     } else {
         mass != 0.
     };
@@ -137,6 +139,14 @@ fn bound_mass(session: &dyn Session, name: &str, epsilon: Option<f64>) -> f64 {
         .shape(name)
         .unwrap_or_else(|| panic!("checkprops {name}: expected a bound shape"));
     props(Prop::Length, shape, epsilon)
+}
+
+#[test]
+fn an_unmeasurable_mass_is_off_its_expected_value() {
+    assert_eq!(
+        value_problems(Prop::Area, f64::NAN, 3542.24, 0.01),
+        ["Error : The area of result shape is nan, expected 3542.24"]
+    );
 }
 
 #[test]
