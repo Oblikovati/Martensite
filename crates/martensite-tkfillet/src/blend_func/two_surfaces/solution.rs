@@ -2,6 +2,7 @@
 //! and the angle bookkeeping of the approximation.
 use super::super::linalg::vget;
 use super::super::normal_terms::EPS;
+use super::canal::{canal_circle_d0, oriented_const_normal_d0};
 use super::{Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::native::std_min;
@@ -20,13 +21,14 @@ pub(crate) fn project_normal(nplan: Vector3, ns: Vector3) -> Vector3 {
     out
 }
 
-/// The angle from `ns1` to `ns2` around `np` in `]-pi/2, 3pi/2]`, `Sina` negated for an
-/// odd choice (the plane normal is reversed then).
-pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32) -> f64 {
+/// The angle from `ns1` to `ns2` around an already-oriented plane normal `np`, in
+/// `]-pi/2, 3pi/2]`.
+pub(super) fn section_angle_oriented(ns1: Vector3, ns2: Vector3, np: Vector3) -> f64 {
     let mut cosa = ns1.dot(ns2);
     let mut sina = np.dot(ns1.crossed(ns2));
-    if choix % 2 != 0 {
-        sina = -sina; // nplan is changed in -nplan
+    if cosa < -1. {
+        cosa = -1.;
+        sina = 0.;
     }
     if cosa > 1. {
         cosa = 1.;
@@ -38,6 +40,13 @@ pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32)
         angle = if cosa > 0. { -angle } else { 2. * PI - angle };
     }
     angle
+}
+
+/// The angle from `ns1` to `ns2` around `np` in `]-pi/2, 3pi/2]`, `Sina` negated for an
+/// odd choice (the plane normal is reversed then).
+pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32) -> f64 {
+    let oriented_np = if choix % 2 != 0 { -np } else { np };
+    section_angle_oriented(ns1, ns2, oriented_np)
 }
 
 impl TwoSurfaceCore {
@@ -61,8 +70,32 @@ impl TwoSurfaceCore {
         self.tg22d = Vector2::new(s[2], s[3]);
     }
 
-    /// The angle of the current section (ns1, ns2 projected and oriented by the radii).
+    /// The angle of the current section (projected in normal-section mode; 3D rolling-ball
+    /// or characteristic canal circle in rolling-ball mode).
     pub(crate) fn current_angle(&self, radii: Radii) -> f64 {
+        if self.rolling_ball {
+            if radii.is_evolutive() && !self.istangent {
+                let mut dnorm1w = Vector3::default();
+                dnorm1w.set_linear_form_offset(
+                    self.tg12d.x(),
+                    self.s1.normal.dndu,
+                    self.tg12d.y(),
+                    self.s1.normal.dndv,
+                    self.s1.normal.dnw,
+                );
+                let frame = self.circle_frame(radii);
+                let tgc = self.center_derivative(radii, dnorm1w, frame.ns1);
+                if let Ok(c) = canal_circle_d0(&self.canal_inputs_d0(radii, tgc)) {
+                    return section_angle_oriented(c.ns1, c.ns2, c.nplan);
+                }
+            }
+            let frame = self.circle_frame(radii);
+            let u1 = Self::orient_ball_vector(radii, false, frame.ns1);
+            let u2 = Self::orient_ball_vector(radii, true, frame.ns2);
+            let np_ref = self.reference_plane_normal();
+            let np = oriented_const_normal_d0(u1, u2, np_ref, np_ref);
+            return section_angle_oriented(u1, u2, np);
+        }
         let np = self.plane.nplan;
         let mut ns1 = project_normal(np, self.s1.nsurf);
         let mut ns2 = project_normal(np, self.s2.nsurf);

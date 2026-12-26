@@ -3,6 +3,7 @@
 use super::super::guide::GuideScratch;
 use super::super::linalg::{mset, point_from, vset};
 use super::super::normal_terms::Projection;
+use super::super::true_normal::{SurfaceNormal, TrueNormal};
 use super::{Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::gp::{Point3, Vector3, Xyz};
@@ -35,11 +36,17 @@ pub(super) fn center(pts1: Point3, ray1: f64, ns1: Vector3) -> Point3 {
 }
 
 impl TwoSurfaceCore {
-    pub(super) fn projections(&self) -> (Projection, Projection) {
+    pub(super) fn surface_normals(&self) -> (SurfaceNormal, SurfaceNormal) {
+        if self.rolling_ball {
+            return (
+                SurfaceNormal::True(TrueNormal::new(self.s1.nsurf)),
+                SurfaceNormal::True(TrueNormal::new(self.s2.nsurf)),
+            );
+        }
         let nplan = self.plane.nplan;
         (
-            Projection::new(nplan, self.s1.nsurf),
-            Projection::new(nplan, self.s2.nsurf),
+            SurfaceNormal::Projected(Projection::new(nplan, self.s1.nsurf)),
+            SurfaceNormal::Projected(Projection::new(nplan, self.s2.nsurf)),
         )
     }
 
@@ -49,7 +56,7 @@ impl TwoSurfaceCore {
         guide: &GuideScratch,
         radii: Radii,
     ) -> Result<(), Failure> {
-        let (p1, p2) = self.projections();
+        let (p1, p2) = self.surface_normals();
         let (pts1, pts2, nplan) = (self.s1.pts, self.s2.pts, self.plane.nplan);
         let the_d = -nplan.xyz().dot(guide.ptgui.xyz());
         let e1 = (nplan.x() * (pts1.x() + pts2.x())
@@ -85,7 +92,7 @@ impl TwoSurfaceCore {
         by_param: bool,
         radii: Radii,
     ) -> Result<(), Failure> {
-        let (p1, p2) = self.projections();
+        let (p1, p2) = self.surface_normals();
         let nplan = self.plane.nplan;
         let jets = [self.s1.jet, self.s2.jet];
         for (col, d) in (1..).zip([jets[0].d1u, jets[0].d1v, jets[1].d1u, jets[1].d1v]) {
@@ -115,7 +122,7 @@ impl TwoSurfaceCore {
     fn guide_derivatives(
         &mut self,
         guide: &GuideScratch,
-        (p1, p2): (Projection, Projection),
+        (p1, p2): (SurfaceNormal, SurfaceNormal),
         radii: Radii,
     ) -> Result<(), Failure> {
         let dnplan = self.plane.dnplan;

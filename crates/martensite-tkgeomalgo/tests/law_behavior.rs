@@ -138,6 +138,30 @@ fn composite_lends_its_current_law() {
 }
 
 #[test]
+fn change_elementary_law_updates_funclist_and_survives_trim() {
+    let composite = LawComposite::new();
+    for (a, b, va, vb) in [(0.0, 1.0, 1.0, 1.0), (1.0, 2.0, 1.0, 2.0)] {
+        let piece = LawLinear::new();
+        piece.set(a, va, b, vb);
+        composite.change_laws(|laws| {
+            laws.append(Handle::new(piece).cast());
+        });
+    }
+    let replacement = LawLinear::new();
+    replacement.set(1.0, 1.0, 2.0, 5.0);
+    let replacement_handle: Handle<dyn LawFunction> = Handle::new(replacement).into_upcast();
+    composite
+        .change_elementary_law(1.5, |law| *law = replacement_handle)
+        .unwrap();
+    // Switching away and back must still read the replacement from funclist.
+    assert!((composite.value(0.5).unwrap() - 1.0).abs() < 1e-12);
+    assert!((composite.value(1.5).unwrap() - 3.0).abs() < 1e-12);
+    // Trimming clones funclist, so the trimmed composite must evaluate the replacement.
+    let trimmed = composite.trim(0.0, 2.0, 1e-9).unwrap();
+    assert!((trimmed.value(1.5).unwrap() - 3.0).abs() < 1e-12);
+}
+
+#[test]
 fn interpolate_reports_its_state() {
     let points = Handle::new(HArray1::from_owned(array(&[0.0, 1.0, 0.5, 2.0])));
     let mut inter = LawInterpolate::new(&points, false, 1e-9).unwrap();

@@ -1,8 +1,9 @@
 //! The second derivatives of the fillet equations (the "positioning of order 2" block of
 //! `ComputeValues`): `D2EDX2` and, by parameter, `D2EDXDT`, `D2EDT2`.
 use super::super::linalg::{mset, vset};
-use super::super::normal_terms::{Projection, SurfaceJet};
+use super::super::normal_terms::SurfaceJet;
 use super::super::tensor::Tensor;
+use super::super::true_normal::SurfaceNormal;
 use super::compute::SurfaceScratch;
 use super::equations::{middle_from_guide, set_column, set_tail};
 use super::{NormalDerivatives, Radii, SurfacePoint, TwoSurfaceCore};
@@ -87,7 +88,7 @@ impl TwoSurfaceCore {
             *tensor.change_value(1, j, k)? = nplan.dot(d) / 2.;
             *tensor.change_value(1, k, j)? = nplan.dot(d) / 2.;
         }
-        let (p1, p2) = self.projections();
+        let (p1, p2) = self.surface_normals();
         self.surface_second(&p1, scratch.d3[0], radii.ray1(), false)?;
         self.surface_second(&p2, scratch.d3[1], radii.ray2(), true)?;
         if by_param {
@@ -99,7 +100,7 @@ impl TwoSurfaceCore {
     /// `d2ndu`, `d2nduv`, `d2ndv` of one surface and their `D2EDX2` entries.
     fn surface_second(
         &mut self,
-        projection: &Projection,
+        projection: &SurfaceNormal,
         d3: [Vector3; 4],
         ray: f64,
         second: bool,
@@ -139,7 +140,7 @@ impl TwoSurfaceCore {
     fn parameter_second(
         &mut self,
         scratch: &SurfaceScratch,
-        (p1, p2): (Projection, Projection),
+        (p1, p2): (SurfaceNormal, SurfaceNormal),
         radii: Radii,
     ) -> Result<(), Failure> {
         let (dnplan, d2nplan) = (self.plane.dnplan, self.plane.d2nplan);
@@ -166,7 +167,7 @@ impl TwoSurfaceCore {
     }
 
     /// `D2EDT2(2..4)`.
-    fn guide_second_tail(&self, radii: Radii, (p1, p2): (Projection, Projection)) -> Vector3 {
+    fn guide_second_tail(&self, radii: Radii, (p1, p2): (SurfaceNormal, SurfaceNormal)) -> Vector3 {
         let (n1, n2) = (self.s1.normal, self.s2.normal);
         let (ray1, ray2) = (radii.ray1(), radii.ray2());
         match radii {

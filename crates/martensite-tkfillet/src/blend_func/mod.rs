@@ -31,6 +31,7 @@ mod section_solve;
 mod tensor;
 #[cfg(test)]
 pub(crate) mod test_fixtures;
+pub(crate) mod true_normal;
 pub(crate) mod two_surfaces;
 
 pub use ch_asym::ChAsym;

@@ -1724,6 +1724,7 @@ martensite-tkfillet	SurfRstInverses	shareable	immutable value or Send + Sync han
 martensite-tkfillet	SurfRstWalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Tensor	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	TypeOfConcavity	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	FilletSectionMode	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkingTolerances	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg2d	Adaptor2dCurve2dBase	shareable	immutable value or Send + Sync handle/builder contract

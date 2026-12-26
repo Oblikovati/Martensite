@@ -6,8 +6,13 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added `FilletSectionMode` (`NormalSection` default and `RollingBall`) to `martensite-tkfillet` (`BRepFilletAPIMakeFillet::set_section_mode` and `ChFi3dFilBuilder::set_section_mode`), enabling exact 3D rolling-ball normals and sphere-envelope canal characteristic circles for constant- and variable-radius fillets (#699).
+
 ### Fixed
 
+- Fixed variable-radius fillet accuracy in `martensite-tkgeomalgo` and `martensite-tkfillet`: `LawComposite::change_elementary_law` now locates the matching piece rather than overwriting the active piece, `FilSpine` clamps extrapolated extension parameters to positive radii, 2-point open variable-radius edges use exact `LawLinear` ramps instead of zero-slope cubic Hermite S-curves, per-edge `LawComposite` laws assigned via `set_radius_law` are retained across spine construction, and `data_complete` passes `tolapp2d` consistently to surface approximation (#699).
 - Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).
 
 ## [0.19.0] - 2026-12-26

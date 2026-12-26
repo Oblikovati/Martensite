@@ -1,7 +1,7 @@
 //! `BRepFilletAPIMakeFillet`: the fillets of the edges of a shape, as a
 //! `BRepBuilderAPIMakeShape` over `ChFi3dFilBuilder`.
 use crate::chfi_ds::ErrorStatus;
-use crate::chfi3d::{ChFi3dFilBuilder, FilletShape};
+use crate::chfi3d::{ChFi3dFilBuilder, FilletSectionMode, FilletShape};
 use martensite_tkbrep::topods::{Edge, Shape, Vertex};
 use martensite_tkbrep::toptools::MapOfShape;
 use martensite_tkernel::ncollection::List;
@@ -244,6 +244,18 @@ impl BRepFilletAPIMakeFillet {
     /// `GetFilletShape()`.
     pub fn get_fillet_shape(&self) -> FilletShape {
         self.my_builder.get_fillet_shape()
+    }
+
+    /// Selects the cross-section definition for constant- and variable-radius fillets
+    /// (`NormalSection` or `RollingBall`);
+    /// `api.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.my_builder.set_section_mode(mode);
+    }
+
+    /// Returns the active fillet cross-section mode; `api.section_mode()`.
+    pub fn section_mode(&self) -> FilletSectionMode {
+        self.my_builder.section_mode()
     }
 
     /// `NbSurfaces()`: the number of surfaces of the data structure.

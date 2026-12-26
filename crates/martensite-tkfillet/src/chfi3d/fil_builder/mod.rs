@@ -19,7 +19,7 @@ mod two_corner_fill;
 mod two_corner_write;
 
 use super::builder::{ChFi3dBuilder, ChFi3dBuilderOps, RstCall, SurfCall, SurfOut};
-use super::fillet_shape::FilletShape;
+use super::fillet_shape::{FilletSectionMode, FilletShape};
 use crate::blend_func::SectionShape;
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
@@ -46,6 +46,8 @@ pub struct ChFi3dFilBuilder {
     pub(crate) base: ChFi3dBuilder,
     /// `myShape`: the shape of the sections (BlendFuncSectionShape).
     pub(crate) section_shape: SectionShape,
+    /// Cross-section mode for variable-radius contours.
+    pub(crate) section_mode: FilletSectionMode,
 }
 
 /// StandardConstructionError: the spine of a contour is not a fillet spine.
@@ -83,6 +85,7 @@ impl ChFi3dFilBuilder {
         let mut b = Self {
             base: ChFi3dBuilder::new(s, ta)?,
             section_shape: SectionShape::Rational,
+            section_mode: FilletSectionMode::default(),
         };
         b.set_fillet_shape(fshape);
         Ok(b)
@@ -116,6 +119,17 @@ impl ChFi3dFilBuilder {
             SectionShape::Polynomial => FilletShape::Polynomial,
             _ => FilletShape::Rational,
         }
+    }
+
+    /// Selects the cross-section definition for constant- and variable-radius fillets
+    /// (`NormalSection` or `RollingBall`); `b.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.section_mode = mode;
+    }
+
+    /// Returns the active fillet cross-section mode; `b.section_mode()`.
+    pub fn section_mode(&self) -> FilletSectionMode {
+        self.section_mode
     }
 
     /// `Compute()`: the fillets of all the contours, the corners and the result;

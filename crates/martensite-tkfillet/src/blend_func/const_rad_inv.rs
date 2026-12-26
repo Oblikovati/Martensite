@@ -46,6 +46,11 @@ impl ConstRadInv {
         (self.ray1, self.ray2) = signed_radii(radius, choix);
     }
 
+    /// Enables or disables true 3D rolling-ball normals; `inverse.set_rolling_ball(true)`.
+    pub fn set_rolling_ball(&mut self, enable: bool) {
+        self.core.rolling_ball = enable;
+    }
+
     fn radius(&self) -> InverseRadius {
         InverseRadius::Constant {
             ray1: self.ray1,
@@ -63,10 +68,15 @@ impl ConstRadInv {
         self.core.value(x, f, self.radius())
     }
 
-    /// `Derivatives(X, D)`: the plane-normal derivative comes from `theD` here only.
+    /// `Derivatives(X, D)`: exact plane-normal derivative in rolling-ball mode, else `theD`
+    /// as natively.
     fn try_derivatives(&mut self, x: &Vector<'_>, d: &mut Matrix<'_>) -> Result<bool, Failure> {
-        self.core
-            .derivatives(x, d, self.radius(), PlaneDerivative::FromTheD)
+        let plane = if self.core.rolling_ball {
+            PlaneDerivative::Exact
+        } else {
+            PlaneDerivative::FromTheD
+        };
+        self.core.derivatives(x, d, self.radius(), plane)
     }
 
     fn try_values(

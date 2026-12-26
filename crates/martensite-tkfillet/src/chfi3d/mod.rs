@@ -13,7 +13,7 @@ pub use ch_builder::ChFi3dChBuilder;
 pub use fil_builder::ChFi3dFilBuilder;
 mod concave_side;
 mod fillet_shape;
-pub use fillet_shape::FilletShape;
+pub use fillet_shape::{FilletSectionMode, FilletShape};
 mod connection;
 mod hatching;
 mod search_sing;

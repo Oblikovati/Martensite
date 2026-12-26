@@ -80,3 +80,5 @@ pub mod tolblend_simple_a2;
 pub mod tolblend_simple_a3;
 #[path = "../tolblend_simple_a4.rs"]
 pub mod tolblend_simple_a4;
+#[path = "../variable_radius_699.rs"]
+pub mod variable_radius_699;

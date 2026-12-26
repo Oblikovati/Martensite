@@ -64,6 +64,13 @@ impl ConstRad {
         self.core.shape = shape;
     }
 
+    /// Enables or disables true 3D rolling-ball normals (unprojected surface normals and
+    /// great-circle section planes) instead of guide-projected normals;
+    /// `function.set_rolling_ball(true)`.
+    pub fn set_rolling_ball(&mut self, enable: bool) {
+        self.core.rolling_ball = enable;
+    }
+
     pub(super) fn radii(&self) -> Radii {
         Radii::Constant {
             ray1: self.ray1,

@@ -276,5 +276,9 @@ fn evolving_fillets_on_all_edges_of_a_notched_box_match_the_pinned_kernel() {
     api.build(&ProgressRange::default()).unwrap();
     assert!(api.is_done());
     let result = api.shape().unwrap().clone();
-    assert_native(&result, (4645227081203009814, 4644486768787156139));
+    // Baseline updated for #699: two-point open variable-radius edges (`add_with_radii`)
+    // now build an exact linear ramp (`LawLinear`) rather than a zero-end-slope cubic
+    // Hermite S-curve, increasing volume from 370.5887 to 370.6571 (area 328.5068 ->
+    // 328.5308, BRepCheck-valid).
+    assert_native(&result, (4645228284545217071, 4644487190885397975));
 }

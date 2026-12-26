@@ -1,7 +1,7 @@
 //! The fillets between two faces: the first section and the walking, approximated and
 //! stored, split where the fillet degenerates.
 use super::simul::law_of;
-use super::{ChFi3dFilBuilder, constant_radius};
+use super::{ChFi3dFilBuilder, FilletSectionMode, constant_radius};
 use crate::blend::{BlendFuncInv, BlendFunction};
 use crate::blend_func::{ConstRad, ConstRadInv, EvolRad, EvolRadInv};
 use crate::brep_blend::{BRepBlendWalking, SharedAppFunction, WalkingDomain};
@@ -36,15 +36,18 @@ impl ChFi3dFilBuilder {
         let guide: Handle<dyn Adaptor3dCurve> = hguide.upcast();
         let mut walk = BRepBlendWalking::new(&s1, &s2, i1, i2, hguide);
         let tols = (self.base.tolapp3d, tol_guide);
+        let rolling = self.section_mode == FilletSectionMode::RollingBall;
         if let Some(rad) = radius {
             let mut func = ConstRad::new(&s1, &s2, &guide)?;
             func.set_radius(rad, choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
             walk.perform_first_section(&mut func, par, soldep, tols)
         } else {
             let mut func = EvolRad::new(&s1, &s2, &guide, &law_of(spine, hguide)?)?;
             func.set_choix(choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
             walk.perform_first_section(&mut func, par, soldep, tols)
         }
     }
@@ -81,12 +84,15 @@ impl ChFi3dFilBuilder {
             soldep: call.soldep,
             rec: (call.rec_on_s1, call.rec_on_s2),
         };
+        let rolling = self.section_mode == FilletSectionMode::RollingBall;
         let lin = if let Some(rad) = radius {
             let mut func = ConstRad::new(&s1, &s2, &guide)?;
             let mut finv = ConstRadInv::new(&s1, &s2, &guide);
             func.set_radius(rad, call.choix);
             finv.set_radius(rad, call.choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
+            finv.set_rolling_ball(rolling);
             self.walk_and_store(&data, &ccall, shared(func), &mut finv, out, or)?
         } else {
             let law = law_of(call.spine, call.guide)?;
@@ -95,6 +101,8 @@ impl ChFi3dFilBuilder {
             func.set_choix(call.choix);
             finv.set_choix(call.choix);
             func.set_shape(self.section_shape);
+            func.set_rolling_ball(rolling);
+            finv.set_rolling_ball(rolling);
             self.walk_and_store(&data, &ccall, shared(func), &mut finv, out, or)?
         };
         let Some((lin, maybesingular)) = lin else {
