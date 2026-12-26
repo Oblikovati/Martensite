@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "martensite-tkfillet"
-version = "0.10.0"
+version = "0.10.1"
 description = "Martensite fillets and chamfers: the blend surfaces, their walking functions and the builders."
 edition.workspace = true
 rust-version.workspace = true
@@ -19,9 +19,9 @@ martensite-tkmath = { path = "../martensite-tkmath", version = "0.5.0" }
 martensite-tkg2d = { path = "../martensite-tkg2d", version = "0.5.0" }
 martensite-tkg3d = { path = "../martensite-tkg3d", version = "0.5.0" }
 martensite-tkbrep = { path = "../martensite-tkbrep", version = "0.5.0" }
-martensite-tkbo = { path = "../martensite-tkbo", version = "0.10.0" }
+martensite-tkbo = { path = "../martensite-tkbo", version = "0.10.1" }
 martensite-tkbool = { path = "../martensite-tkbool", version = "0.10.0" }
-martensite-tkgeomalgo = { path = "../martensite-tkgeomalgo", version = "0.5.0" }
+martensite-tkgeomalgo = { path = "../martensite-tkgeomalgo", version = "0.5.1" }
 martensite-tkgeombase = { path = "../martensite-tkgeombase", version = "0.5.0" }
 martensite-tktopalgo = { path = "../martensite-tktopalgo", version = "0.6.0" }
 martensite-tkshhealing = { path = "../martensite-tkshhealing", version = "0.5.0" }

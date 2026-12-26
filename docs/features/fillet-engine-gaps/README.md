@@ -13,9 +13,13 @@ Issue #699 addresses six gaps in `martensite-tkfillet` across six implementation
 
 ## Slice 1: tangency threshold and concave-pivot horn torus
 
-`chfi3d::tangency` tightened the G1 tangency detection threshold so near-tangent edges stay
-classified accurately when forming smooth contours. `chfi3d::fil_builder::two_corner` and
-`two_corner_fill` route concave-pivot two-edge junctions onto the horn torus closed form.
+`chfi3d::tangency` adds `is_tangent_faces_with_angle` so `ChFi3dBuilder::perform_element`
+scopes fillet seed-edge G1 tangency to `angular.min(5e-3)` rad while keeping the legacy
+`0.1` rad threshold in `is_tangent_faces` for offset analysis, chamfer contours, walk
+overflow, and BSpline contour chaining. `chfi3d::fil_builder::two_corner` and
+`two_corner_fill` route equal circular orthogonal concave-pivot two-edge junctions onto the
+horn torus closed form, and non-circular, unequal-radius, or non-orthogonal junctions onto
+constrained filling.
 
 ## Slice 2: variable-radius laws and rolling-ball mode
 
@@ -54,8 +58,10 @@ section. Polyhedra with any vertex of valence 4 or higher decline with
 
 `inradius.rs` computes the exact Chebyshev inradius `r_in = max { r : n_i . x + r <= d_i }`
 using 4-plane active-set enumeration via `martensite_tkmath::math::Gauss` up to 20 faces and
-a 2-phase dual simplex with Bland's rule above 20 faces. Any requested radius at or above
-`r_in` declines with `ChFi3d_ConvexRoundDecline` naming both the offending radius and `r_in`.
+a 2-phase dual simplex with Bland's rule above 20 faces. Any requested radius strictly above
+`r_in` (`R > r_in + eps`) declines with `ChFi3d_ConvexRoundDecline` naming both the offending
+radius and `r_in`, while exact boundary slabs (`|R - r_in| <= eps`) return `Ok(None)` so
+`ChFi3d` handles the 2D core.
 
 ### Shrink, expand, validation, and history
 
@@ -117,7 +123,8 @@ concave edges meet alternately. `MixedCornerOrder` controls resolution:
   (box, regular octahedron, rectangular pyramid, corner-cut block) checked with
   `BRepGProp::volume_properties_eps` and `surface_properties_eps`, per-face `SurfaceType`
   and radius checks, bounded entity tolerances, and history checks.
-- Analytic canal and linear-ramp checks in `tests/variable_radius_699.rs`.
+- Analytic linear-ramp and rolling-ball canal checks in `tests/variable_radius_699.rs`
+  and `tests/rolling_ball_canal_699.rs`.
 - Profile geometry and elliptic setback checks in `tests/profiles_asymmetric_699.rs`.
 - Hole-crossing and swallowed-face regression solids in `tests/hole_and_tiny_face_699.rs`.
 - Alternating 6-edge saddle order and decline tests in `tests/teddy_bear_699.rs`.
