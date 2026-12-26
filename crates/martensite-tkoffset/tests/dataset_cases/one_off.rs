@@ -472,20 +472,27 @@ pub fn pipe_modes_pin(script: &mut OffsetScript<'_>) -> Result<(), Failure> {
     use crate::support::properties::general_six;
     use martensite_tkgeombase::gprop::GProps;
     use martensite_tktopalgo::brep_gprop::BRepGProp;
+    const PIN_EPSILON: f64 = 1.0e-8;
     const REFERENCE: [(&str, &str, &str); 5] = [
-        // #700: Ixy of result_0 moves by 1e-5 relative, inside the 1e-4 target.
+        // #700: behavior-1 pins were measured at 1e-4. At 1e-8 result_0's Ixy is 1.05078e+10.
         ("result_0", "1.12049e+07", "1.05078e+10"),
-        // #700: the behavior-1 pin was ("1.08e+07", "5.30447e+12"). Its B-spline face has
-        // the area 4029860.2 at epsilon 1e-8 in both engines; at 1e-4 behavior 1 gives
-        // 4029783 and behavior 2 4030050, both within the requested 1e-4.
-        ("result_1", "1.08003e+07", "5.30441e+12"),
-        ("result_1_a", "1.08003e+07", "5.30441e+12"),
-        ("result_2", "1.12049e+07", "1.05079e+10"),
-        ("result_2_a", "1.12049e+07", "1.05079e+10"),
+        // #700: the behavior-1 pin at 1e-4 was ("1.08e+07", "5.30447e+12"). Its B-spline face
+        // has the area 4029860.2 at 1e-8 in both engines.
+        ("result_1", "1.08003e+07", "5.30443e+12"),
+        ("result_1_a", "1.08003e+07", "5.30443e+12"),
+        ("result_2", "1.12049e+07", "1.05078e+10"),
+        ("result_2_a", "1.12049e+07", "1.05078e+10"),
     ];
     for (name, area, inertia) in REFERENCE {
         let mut properties = GProps::default();
-        BRepGProp::surface_properties_eps(&script.shape(name), &mut properties, 1.0e-4, false)?;
+        // #700: measured at 1e-8, where both engines agree; a six-digit pin at 1e-4 moves with
+        // every change of the adaptive engine inside its target.
+        BRepGProp::surface_properties_eps(
+            &script.shape(name),
+            &mut properties,
+            PIN_EPSILON,
+            false,
+        )?;
         let found = (
             general_six(properties.mass()),
             general_six(properties.matrix_of_inertia().value(1, 2)?),

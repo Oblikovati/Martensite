@@ -55,10 +55,10 @@ the meshes.
 | IGES PRO20538-V15 | 1376.910 | 1177.860 | meshes 1175.937, 1178.706, 1177.892 |
 | IGES PRO20358-W10 | 43503.462 | 43502.299 | mesh 43502.257 at deflection 0.005 |
 | IGES PRO20358-W11 | 15104.295 | 15104.059 | mesh 15104.106 at deflection 0.005 |
-| `bugs_modalg_4::bug77_2`, `result_1` | 1.08e+07 | 1.08003e+07 | its B-spline face is 4029860.2 at 1e-8 in both engines; at 1e-4 behavior 1 gives 4029783 and behavior 2 gives 4030050, both within the 1e-4 target |
+| `bugs_modalg_4::bug77_2`, `result_0`..`result_2_a` | pinned at 1e-4 | pinned at 1e-8 | its B-spline face is 4029860.2 at 1e-8 in both engines; at 1e-4 a six-digit pin moved with every engine change inside the target, so the pin now measures at 1e-8 (`result_1` becomes 1.08003e+07, Ixy 5.30443e+12) |
 | `bugs_modalg_7::bug32447_4`, `r1` | 691.348, error 5.3394e-05 | 690.522, error 1.08269e-07 | behavior 1 at 1e-6 gives 690.518; behavior 2 at 1e-10 gives 690.5221 |
-| `bugs_modalg_4::bug77_2`, `result_0` Ixy | 1.05079e+10 | 1.05078e+10 | a change of 1e-5 relative, inside the 1e-4 target |
 | `bugs_modalg_5::bug23706_3` | 1.67216 | 57.547 | see below |
+| IGES bug23591_VZ-387 | 167435.704 | 167468.608 | an independent Green integration over the pcurve loop, with fixed composite Gauss rules split at the pcurve knots and at the surface-knot crossings, gives 167468.608153 at 4, 8 and 16 sub-steps per span; the pcurves stay inside the face bounds, so no clamping is involved |
 
 ## The folded rim of bug23706_3
 
