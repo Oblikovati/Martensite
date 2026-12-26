@@ -4,6 +4,7 @@
 pub(crate) mod builder;
 mod builder0;
 mod ch_builder;
+pub(crate) mod convex_polyhedron;
 mod fil_builder;
 pub use builder::{
     BlendSide, ChFi3dBuilder, ChFi3dBuilderOps, RstCall, RstRef, SurfCall, SurfOut, WalkSettings,
@@ -13,9 +14,14 @@ pub use ch_builder::ChFi3dChBuilder;
 pub use fil_builder::ChFi3dFilBuilder;
 mod setback;
 pub use setback::SETBACK_DECLINE;
+mod mixed_corner;
+mod mixed_corner_miter;
+pub use mixed_corner::{MIXED_CORNER_DECLINE, MixedCornerOrder};
 mod concave_side;
 mod fillet_shape;
-pub use fillet_shape::FilletShape;
+pub use fillet_shape::{
+    CANAL_ENVELOPE_DECLINE, FilletSectionMode, FilletShape, ROLLING_BALL_DECLINE,
+};
 mod connection;
 mod hatching;
 mod search_sing;
@@ -28,7 +34,7 @@ mod orientation;
 pub use orientation::{next_side, next_side_on_face, same_side};
 
 mod tangency;
-pub use tangency::is_tangent_faces;
+pub use tangency::{is_tangent_faces, is_tangent_faces_with_angle};
 
 mod public_compute;
 pub use public_compute::compute_builder;

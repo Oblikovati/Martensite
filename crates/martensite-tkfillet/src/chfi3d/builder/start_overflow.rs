@@ -35,8 +35,9 @@ struct KeepEdgeCandidate {
     dist2: f64,
 }
 
-/// Collects sharp (non-G1) boundary edges of `f_ov` (other than `cured`) cut by `plane`,
-/// sorted by squared distance from the intersection point to `papp`.
+/// Collects sharp (non-G1) boundary edges of `f_ov` (other than `cured` and any edge
+/// belonging to another filleted contour) cut by `plane`, sorted by squared distance
+/// from the intersection point to `papp`.
 fn sharp_boundary_candidates(
     f_ov: &Face,
     cured: &Edge,
@@ -44,13 +45,14 @@ fn sharp_boundary_candidates(
     papp: Point3,
     ef_map: &crate::chfi_ds::Map,
     tol3d: f64,
+    is_filleted: impl Fn(&Edge) -> Result<bool, Failure>,
 ) -> Result<Vec<KeepEdgeCandidate>, Failure> {
     let mut out = Vec::new();
     let mut ex = Explorer::new(f_ov.as_ref(), ShapeEnum::Edge, ShapeEnum::Shape)?;
     while ex.more() {
         let ecur = topods::edge(ex.current())?;
         ex.next()?;
-        if ecur.is_same(cured) {
+        if ecur.is_same(cured) || is_filleted(&ecur)? {
             continue;
         }
         let hc = Handle::new(BRepAdaptorCurve::with_edge(&ecur)?);
@@ -131,6 +133,7 @@ impl dyn ChFi3dBuilderOps + '_ {
             papp,
             &self.base().my_ef_map,
             self.base().tolapp3d,
+            |edge| Ok(self.base().contains(edge)? != 0),
         )?;
         let hs_keep = Handle::new(BRepAdaptorSurface::with_face(f_keep, true)?);
         let keep_it = if ons == 1 { its.1 } else { its.0 };

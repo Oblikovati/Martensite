@@ -81,8 +81,9 @@ fn assert_same_result(s: &Shape, faces: [&Face; 2], radius: f64, side: BallSide)
         side,
         ..FaceBlendOptions::default()
     };
+    let tol3d = options.tol3d;
     let blend = FaceBlend::compute(faces[0], faces[1], radius, options).unwrap();
-    let tol = blend.tolerance.max(options.tol3d);
+    let tol = blend.tolerance.max(tol3d);
     let pair = FacePair::new(faces).unwrap();
     let fast = prism::constant_section_region(&blend, &pair)
         .unwrap()

@@ -3,7 +3,7 @@
 use crate::chfi_ds::errors::domain_error;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkgeomalgo::law::{LawConstant, LawFunction, LawInterpol, LawS};
+use martensite_tkgeomalgo::law::{LawConstant, LawFunction, LawInterpol, LawLinear, LawS};
 use martensite_tkmath::elclib;
 use martensite_tkmath::gp::{Point2, Xy};
 
@@ -58,17 +58,89 @@ pub(super) fn make_laws(
     }
     sort_by_abscissa(&mut points);
     remove_duplicates(&mut points, frame.tol3d);
+    let open_variable = span.start_radius < 0. && span.end_radius < 0.;
+    if open_variable && are_collinear(&points) {
+        emit_open_linear_laws(
+            out,
+            points[0],
+            points[points.len() - 1],
+            span,
+            (collected.rad, collected.raf),
+        );
+        return Ok(());
+    }
     if collected.rad < 0. {
         out.push(constant(points[0].y(), span.start, points[0].x()));
     }
     if points.len() > 1 {
-        out.push(interpolated(&points)?);
+        out.push(variable_law(&points)?);
     }
     if collected.raf < 0. {
         let last = points[points.len() - 1];
         out.push(constant(last.y(), last.x(), span.end));
     }
     Ok(())
+}
+
+/// Whether `points` has at least two control points and all interior points lie on the
+/// line joining the first and last within `1e-9 * max_scale`.
+fn are_collinear(points: &[Xy]) -> bool {
+    if points.len() < 2 {
+        return false;
+    }
+    let (p0, p1) = (points[0], points[points.len() - 1]);
+    let du = p1.x() - p0.x();
+    if du <= 0.0 {
+        return false;
+    }
+    let slope = (p1.y() - p0.y()) / du;
+    let max_scale = points
+        .iter()
+        .map(|p| p.y().abs())
+        .fold(1.0_f64, f64::max)
+        .max((slope * du).abs());
+    let tol = 1.0e-9 * max_scale;
+    points[1..points.len() - 1]
+        .iter()
+        .all(|p| ((p.y() - p0.y()) - slope * (p.x() - p0.x())).abs() <= tol)
+}
+
+/// Clamps linear extrapolation at an open spine end so the extrapolated radius stays >= 0.
+fn linear_end_bound(pt: Xy, target: f64, slope: f64, extrapolate: bool) -> f64 {
+    if !extrapolate {
+        return pt.x();
+    }
+    let val = pt.y() + slope * (target - pt.x());
+    if val >= 0.0 || slope == 0.0 {
+        return target;
+    }
+    let root = pt.x() - pt.y() / slope;
+    root.clamp(target.min(pt.x()), target.max(pt.x()))
+}
+
+/// Emits an open linear radius law across collinear control points, extrapolating linearly
+/// across spine extensions while the radius remains non-negative so rolling-ball fillets
+/// meeting tilted/curved end faces (e.g. a spherical octant) keep the exact slope (#699).
+fn emit_open_linear_laws(
+    out: &mut Vec<LawHandle>,
+    p0: Xy,
+    p1: Xy,
+    span: Span,
+    (rad, raf): (f64, f64),
+) {
+    let slope = (p1.y() - p0.y()) / (p1.x() - p0.x());
+    let eval = |u: f64| (p0.y() + slope * (u - p0.x())).max(0.0);
+    let lin_start = linear_end_bound(p0, span.start, slope, rad < 0.0);
+    let lin_end = linear_end_bound(p1, span.end, slope, raf < 0.0);
+    if lin_start > span.start {
+        out.push(constant(0.0, span.start, lin_start));
+    }
+    let law = LawLinear::new();
+    law.set(lin_start, eval(lin_start), lin_end, eval(lin_end));
+    out.push(Handle::new(law).into_upcast());
+    if lin_end < span.end {
+        out.push(constant(0.0, lin_end, span.end));
+    }
 }
 
 /// The pairs of the span (moved onto its ends when within `tol3d`), the end radii read
@@ -169,8 +241,9 @@ fn remove_duplicates(points: &mut Vec<Xy>, tol3d: f64) {
     }
 }
 
-/// A `LawInterpol` through `points`, with zero end tangents, not periodic.
-fn interpolated(points: &[Xy]) -> Result<LawHandle, Failure> {
+/// Builds the elementary `LawInterpol` with zero end slopes through non-collinear
+/// control points (preserving OCCT's bell interpolation for multi-point bumps).
+fn variable_law(points: &[Xy]) -> Result<LawHandle, Failure> {
     let mut buffer: Vec<Point2> = points
         .iter()
         .map(|xy| Point2::new(xy.x(), xy.y()))

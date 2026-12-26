@@ -5,6 +5,8 @@ use super::super::law_poles::{law_degree, law_weights};
 use super::super::linalg::{vector, vget, vset, widen};
 use super::super::package::{SectionCounts, get_minimal_weights, get_shape, live_surface};
 use super::super::section_law::SectionLaw;
+use super::super::true_normal::TrueNormal;
+use super::canal::oriented_const_normal_d0;
 use super::equations::center;
 use super::solution::project_normal;
 use super::{Radii, TwoSurfaceCore};
@@ -94,21 +96,62 @@ impl TwoSurfaceCore {
             let d2 = live_surface(&self.surf2)?.d1(uv[2], uv[3])?;
             (d1.d1u.crossed(d1.d1v), d2.d1u.crossed(d2.d1v))
         };
-        let nplan = self.plane.nplan;
-        let ns1 = project_with_inverse(nplan, nm_f);
-        let center = center(self.s1.pts, radii.ray1(), ns1);
-        let mut tg_first = nplan.crossed(Vector3::between(center, self.s1.pts));
-        let mut tg_last = nplan.crossed(Vector3::between(center, self.s2.pts));
-        if self.choix % 2 == 1 {
-            tg_first.reverse();
-            tg_last.reverse();
-        }
+        let (tg_first, tg_last) = if self.is_rolling_ball() {
+            self.rolling_ball_end_tangents(cached, (nm_f, nm_l), radii)?
+        } else {
+            let nplan = self.plane.nplan;
+            let ns1 = project_with_inverse(nplan, nm_f);
+            let origin = center(self.s1.pts, radii.ray1(), ns1);
+            let mut tg_first = nplan.crossed(Vector3::between(origin, self.s1.pts));
+            let mut tg_last = nplan.crossed(Vector3::between(origin, self.s2.pts));
+            if self.choix % 2 == 1 {
+                tg_first.reverse();
+                tg_last.reverse();
+            }
+            (tg_first, tg_last)
+        };
         Ok(SectionEndFrames {
             tg_first,
             tg_last,
             norm_first: nm_f,
             norm_last: nm_l,
         })
+    }
+
+    /// Section end tangents in rolling-ball mode, propagating canal envelope failures.
+    fn rolling_ball_end_tangents(
+        &self,
+        cached: bool,
+        normals: (Vector3, Vector3),
+        radii: Radii,
+    ) -> Result<(Vector3, Vector3), Failure> {
+        if cached {
+            let c = self.active_rolling_circle_d0(radii, !self.istangent)?;
+            return Ok((
+                c.nplan.crossed(Vector3::between(c.center, self.s1.pts)),
+                c.nplan.crossed(Vector3::between(c.center, self.s2.pts)),
+            ));
+        }
+        Ok(self.const_rolling_end_tangents(normals, radii))
+    }
+
+    /// Constant-radius rolling-ball end tangents for uncached surface normals `(nm_f, nm_l)`.
+    fn const_rolling_end_tangents(
+        &self,
+        (nm_f, nm_l): (Vector3, Vector3),
+        radii: Radii,
+    ) -> (Vector3, Vector3) {
+        let ns1 = TrueNormal::new(nm_f).unit_normal();
+        let ns2 = TrueNormal::new(nm_l).unit_normal();
+        let origin = center(self.s1.pts, radii.ray1(), ns1);
+        let u1 = Self::orient_ball_vector(radii, false, ns1);
+        let u2 = Self::orient_ball_vector(radii, true, ns2);
+        let np_ref = self.reference_plane_normal();
+        let n_sec = oriented_const_normal_d0(u1, u2, np_ref, np_ref);
+        (
+            n_sec.crossed(Vector3::between(origin, self.s1.pts)),
+            n_sec.crossed(Vector3::between(origin, self.s2.pts)),
+        )
     }
 
     /// `TwistOnS1()` / `TwistOnS2()`: StandardDomainError with `message` on a tangency
@@ -118,21 +161,26 @@ impl TwoSurfaceCore {
         self.when_not_tangent(tg.dot(self.plane.nplan) < 0., message)
     }
 
-    /// The circle of `Section(Param, U1, V1, U2, V2, ...)` after `ComputeValues(X, 0,
+    /// The circle of `Section(Param, U1, V1, U2, V2, ...)` after `ComputeValues(X, order,
     /// true, Param)`.
     pub(crate) fn section_circle_impl(&self, radii: Radii) -> Result<CircleSection, Failure> {
-        let nplan = self.plane.nplan;
-        let mut ns1 = project_normal(nplan, self.s1.nsurf);
-        let mut np = nplan;
-        let origin = center(self.s1.pts, radii.ray1(), ns1);
-        // ns1 is oriented from the center to pts1.
-        if radii.positive(false) {
-            ns1.reverse();
-        }
-        if self.choix % 2 != 0 {
-            np.reverse();
-        }
-        let radius = radii.circle_radius();
+        let (origin, mut np, ns1, radius) = if self.is_rolling_ball() {
+            let c = self.active_rolling_circle_d0(radii, false)?;
+            (c.center, c.nplan, c.ns1, c.rayon)
+        } else {
+            let nplan = self.plane.nplan;
+            let mut ns1 = project_normal(nplan, self.s1.nsurf);
+            let mut np = nplan;
+            let origin = center(self.s1.pts, radii.ray1(), ns1);
+            // ns1 is oriented from the center to pts1.
+            if radii.positive(false) {
+                ns1.reverse();
+            }
+            if self.choix % 2 != 0 {
+                np.reverse();
+            }
+            (origin, np, ns1, radii.circle_radius())
+        };
         let mut circle = Circle3::new(frame(origin, np, ns1)?, radius)?;
         let mut pfin = elclib::circle_parameter(circle.position(), self.s2.pts);
         // Test negative and almost null angles: singular case.
@@ -165,7 +213,7 @@ impl TwoSurfaceCore {
         weights: &mut Array1<'_, f64>,
     ) -> Result<(), Failure> {
         if !self.law.is_circular() {
-            for (i, w) in (weights.lower()..).zip(law_weights(self.law)) {
+            for (i, w) in (weights.lower()..).zip(law_weights(&self.law)) {
                 put(weights, i, w)?;
             }
             return Ok(());
@@ -174,16 +222,17 @@ impl TwoSurfaceCore {
         get_minimal_weights(self.shape, self.tconv, self.minang, self.maxang, weights)
     }
 
-    /// Whether the sections are rational: a circular arc not written as a polynomial, or
-    /// a conic (#698).
+    /// Whether the sections are rational: a circular arc not written as a polynomial, a
+    /// conic, or a custom planar profile with non-unit weights (#698, #699).
     pub(crate) fn is_rational_impl(&self) -> bool {
-        match self.law {
+        match &self.law {
             SectionLaw::Circular => matches!(
                 self.shape,
                 SectionShape::Rational | SectionShape::QuasiAngular
             ),
             SectionLaw::Conic(_) => true,
             SectionLaw::CurvatureContinuous => false,
+            SectionLaw::CustomPlanar(profile) => profile.is_rational(),
         }
     }
 
@@ -198,7 +247,7 @@ impl TwoSurfaceCore {
 
     /// `Mults(TMults)`: `degree + 1` at both ends of the span of a non-circular law.
     pub(crate) fn mults_impl(&self, mults: &mut Array1<'_, i32>) -> Result<(), Failure> {
-        let Some(degree) = law_degree(self.law) else {
+        let Some(degree) = law_degree(&self.law) else {
             return geom_fill::mults(self.tconv, mults);
         };
         put(mults, mults.lower(), degree + 1)?;
@@ -206,7 +255,7 @@ impl TwoSurfaceCore {
     }
 
     pub(crate) fn get_shape_impl(&mut self) -> (i32, i32, i32, i32) {
-        if let Some(degree) = law_degree(self.law) {
+        if let Some(degree) = law_degree(&self.law) {
             return (degree + 1, 2, degree, 2);
         }
         let SectionCounts {

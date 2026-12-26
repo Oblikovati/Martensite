@@ -160,7 +160,21 @@ impl LawComposite {
         edit: impl FnOnce(&mut LawHandle) -> R,
     ) -> Result<R, Failure> {
         self.prepare(w)?;
-        Ok(edit(&mut self.fields.write().curfunc))
+        let mut fields = self.fields.write();
+        let old_addr = fields.curfunc.object_address();
+        let result = edit(&mut fields.curfunc);
+        let replacement = fields.curfunc.clone();
+        if replacement.object_address() == old_addr {
+            return Ok(result);
+        }
+        if let Some(entry) = fields
+            .funclist
+            .iter_mut()
+            .find(|entry| entry.object_address() == old_addr)
+        {
+            *entry = replacement;
+        }
+        Ok(result)
     }
 
     /// Lends the list of elementary laws to `edit` (`ChangeLaws`); `edit` must not call

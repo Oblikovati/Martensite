@@ -20,13 +20,14 @@ pub(crate) fn project_normal(nplan: Vector3, ns: Vector3) -> Vector3 {
     out
 }
 
-/// The angle from `ns1` to `ns2` around `np` in `]-pi/2, 3pi/2]`, `Sina` negated for an
-/// odd choice (the plane normal is reversed then).
-pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32) -> f64 {
+/// The angle from `ns1` to `ns2` around an already-oriented plane normal `np`, in
+/// `]-pi/2, 3pi/2]`.
+pub(super) fn section_angle_oriented(ns1: Vector3, ns2: Vector3, np: Vector3) -> f64 {
     let mut cosa = ns1.dot(ns2);
     let mut sina = np.dot(ns1.crossed(ns2));
-    if choix % 2 != 0 {
-        sina = -sina; // nplan is changed in -nplan
+    if cosa < -1. {
+        cosa = -1.;
+        sina = 0.;
     }
     if cosa > 1. {
         cosa = 1.;
@@ -38,6 +39,13 @@ pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32)
         angle = if cosa > 0. { -angle } else { 2. * PI - angle };
     }
     angle
+}
+
+/// The angle from `ns1` to `ns2` around `np` in `]-pi/2, 3pi/2]`, `Sina` negated for an
+/// odd choice (the plane normal is reversed then).
+pub(crate) fn section_angle(ns1: Vector3, ns2: Vector3, np: Vector3, choix: i32) -> f64 {
+    let oriented_np = if choix % 2 != 0 { -np } else { np };
+    section_angle_oriented(ns1, ns2, oriented_np)
 }
 
 impl TwoSurfaceCore {
@@ -61,8 +69,14 @@ impl TwoSurfaceCore {
         self.tg22d = Vector2::new(s[2], s[3]);
     }
 
-    /// The angle of the current section (ns1, ns2 projected and oriented by the radii).
-    pub(crate) fn current_angle(&self, radii: Radii) -> f64 {
+    /// The `(angle, effective_radius)` of the current section: projected angle and sphere
+    /// radius in normal-section mode, or active rolling-ball / canal characteristic circle
+    /// angle and `rho` in rolling-ball mode.
+    pub(crate) fn current_angle_and_radius(&self, radii: Radii) -> Result<(f64, f64), Failure> {
+        if self.is_rolling_ball() {
+            let c = self.active_rolling_circle_d0(radii, !self.istangent)?;
+            return Ok((section_angle_oriented(c.ns1, c.ns2, c.nplan), c.rayon));
+        }
         let np = self.plane.nplan;
         let mut ns1 = project_normal(np, self.s1.nsurf);
         let mut ns2 = project_normal(np, self.s2.nsurf);
@@ -72,7 +86,16 @@ impl TwoSurfaceCore {
         if radii.positive(true) {
             ns2.reverse();
         }
-        section_angle(ns1, ns2, np, self.choix)
+        Ok((
+            section_angle(ns1, ns2, np, self.choix),
+            radii.circle_radius(),
+        ))
+    }
+
+    /// The angle of the current section (propagates `CANAL_ENVELOPE_DECLINE` when a
+    /// rolling-ball canal envelope is singular/supersonic).
+    pub(crate) fn current_angle(&self, radii: Radii) -> Result<f64, Failure> {
+        Ok(self.current_angle_and_radius(radii)?.0)
     }
 
     /// The update of `maxang` and `minang`.

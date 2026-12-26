@@ -2,6 +2,8 @@
 //! ([`ChFi3dBuilder`]) and the shape of the sections, and implements the virtual members
 //! of the root ([`ChFi3dBuilderOps`]) with the fillet functions of BlendFunc and
 //! BRepBlend: constant radius, or a law of evolution of the radius.
+mod boolean_blends;
+mod boolean_blends_swallow;
 mod contours;
 mod extent;
 mod functions;
@@ -20,7 +22,8 @@ mod two_corner_write;
 
 use super::builder::spine_of;
 use super::builder::{ChFi3dBuilder, ChFi3dBuilderOps, RstCall, SurfCall, SurfOut};
-use super::fillet_shape::FilletShape;
+use super::fillet_shape::{FilletSectionMode, FilletShape};
+use super::mixed_corner::MixedCornerOrder;
 use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw, SectionShape};
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
@@ -47,6 +50,12 @@ pub struct ChFi3dFilBuilder {
     pub(crate) base: ChFi3dBuilder,
     /// `myShape`: the shape of the sections (BlendFuncSectionShape).
     pub(crate) section_shape: SectionShape,
+    /// Ordering policy at alternating mixed-concavity vertices (#699).
+    pub(crate) mixed_corner_order: MixedCornerOrder,
+    /// Whether the caller explicitly called `set_mixed_corner_order` (#699).
+    pub(crate) mixed_corner_order_explicit: bool,
+    /// Cross-section mode for constant- and variable-radius contours (#699).
+    pub(crate) section_mode: FilletSectionMode,
 }
 
 /// StandardConstructionError: the spine of a contour is not a fillet spine.
@@ -84,9 +93,26 @@ pub(crate) fn section_law_of(spine: &SpineHandle) -> SectionLaw {
         .map_or(SectionLaw::Circular, FilSpine::section_law)
 }
 
-/// A named decline when the contour of `spine` has a non-circular section law and
-/// `operation` builds circular sections only (#698); `require_circular_law(&spine, "x")?`.
+/// The asymmetric setback distances `(d1, d2)` of `spine`, if configured (#699);
+/// `setback_distances_of(&spine)`.
+pub(crate) fn setback_distances_of(spine: &SpineHandle) -> Option<(f64, f64)> {
+    lock(spine)
+        .as_fil_spine()
+        .and_then(FilSpine::setback_distances)
+}
+
+/// A named decline when the contour of `spine` has a non-circular section law or
+/// asymmetric setback distances and `operation` builds symmetric circular sections only
+/// (#698, #699); `require_circular_law(&spine, "x")?`.
 pub(crate) fn require_circular_law(spine: &SpineHandle, operation: &str) -> Result<(), Failure> {
+    if let Some((d1, d2)) = setback_distances_of(spine) {
+        return Err(Failure::with_message(
+            SECTION_LAW_DECLINE,
+            &format!(
+                "{operation}: asymmetric setbacks ({d1}, {d2}) are not supported, expected a symmetric circular fillet"
+            ),
+        ));
+    }
     let law = section_law_of(spine);
     if law.is_circular() {
         return Ok(());
@@ -99,11 +125,12 @@ pub(crate) fn require_circular_law(spine: &SpineHandle, operation: &str) -> Resu
     ))
 }
 
-/// Whether the contours of all `stripes` have circular sections, the only ones the
-/// closed-form corners (torus, sphere) and the rolling-ball corner walk join (#698).
+/// Whether the contours of all `stripes` have symmetric circular sections, the only ones
+/// the closed-form corners (torus, sphere) and the rolling-ball corner walk join (#698, #699).
 pub(crate) fn stripes_circular(stripes: &[StripeHandle]) -> Result<bool, Failure> {
     for st in stripes {
-        if !section_law_of(&spine_of(st)?).is_circular() {
+        let sp = spine_of(st)?;
+        if !section_law_of(&sp).is_circular() || setback_distances_of(&sp).is_some() {
             return Ok(false);
         }
     }
@@ -118,6 +145,9 @@ impl ChFi3dFilBuilder {
         let mut b = Self {
             base: ChFi3dBuilder::new(s, ta)?,
             section_shape: SectionShape::Rational,
+            mixed_corner_order: MixedCornerOrder::Decline,
+            mixed_corner_order_explicit: false,
+            section_mode: FilletSectionMode::default(),
         };
         b.set_fillet_shape(fshape);
         Ok(b)
@@ -153,10 +183,51 @@ impl ChFi3dFilBuilder {
         }
     }
 
+    /// Sets the resolution order at alternating mixed-concavity vertices (#699);
+    /// `b.set_mixed_corner_order(MixedCornerOrder::ConvexFirst)`.
+    pub fn set_mixed_corner_order(&mut self, order: MixedCornerOrder) {
+        self.mixed_corner_order = order;
+        self.mixed_corner_order_explicit = true;
+    }
+
+    /// Returns the resolution order at alternating mixed-concavity vertices (#699);
+    /// `b.mixed_corner_order()`.
+    pub fn mixed_corner_order(&self) -> MixedCornerOrder {
+        self.mixed_corner_order
+    }
+
+    /// Selects the cross-section definition for constant- and variable-radius fillets
+    /// (`NormalSection` or `RollingBall`); `b.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.section_mode = mode;
+    }
+
+    /// Returns the active fillet cross-section mode; `b.section_mode()`.
+    pub fn section_mode(&self) -> FilletSectionMode {
+        self.section_mode
+    }
+
     /// `Compute()`: the fillets of all the contours, the corners and the result;
     /// `b.compute()?`.
     pub fn compute(&mut self) -> Result<(), Failure> {
-        (self as &mut dyn ChFi3dBuilderOps).compute()
+        if self.try_compute_mixed_corner()? {
+            return Ok(());
+        }
+        if !self.base.my_list_stripe.is_empty() {
+            self.base.update_tolesp()?;
+            match super::convex_polyhedron::try_compute_convex_polyhedron(self) {
+                Ok(Some(outcome)) => {
+                    return super::convex_polyhedron::apply_convex_polyhedron_result(self, outcome);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    self.base.done = false;
+                    self.base.hasresult = false;
+                    return Err(err);
+                }
+            }
+        }
+        self.compute_with_boolean_blends()
     }
 }
 

@@ -6,6 +6,7 @@ use super::{InverseCore, InverseRadius, plane_residual, repaired};
 use crate::blend_func::linalg::{mset, vset};
 use crate::blend_func::normal_terms::EPS;
 use crate::blend_func::package::{live_curve, live_surface};
+use crate::blend_func::true_normal::TrueNormal;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::geom::GeomSurfaceD2;
 use martensite_tkmath::gp::{Point2, Point3, Vector2, Vector3};
@@ -108,7 +109,11 @@ impl InverseCore {
         plane: PlaneDerivative,
     ) -> Result<bool, Failure> {
         let jet = self.jet(x, d, plane)?;
-        jacobian(self.first, &jet, d, radius)?;
+        if self.is_rolling_ball() {
+            jacobian_true(self.first, &jet, d, radius)?;
+        } else {
+            jacobian(self.first, &jet, d, radius)?;
+        }
         Ok(true)
     }
 
@@ -123,13 +128,91 @@ impl InverseCore {
         let jet = self.jet(x, d, PlaneDerivative::Exact)?;
         let (pts1, pts2, g) = (jet.s1.point, jet.s2.point, &jet.guide);
         vset(f, 1, plane_residual(g.nplan, g.the_d, pts1, pts2))?;
-        let resul = section_values(radius.signed(), &jet);
+        let resul = if self.is_rolling_ball() {
+            section_values_true(radius.signed(), &jet)
+        } else {
+            section_values(radius.signed(), &jet)
+        };
         vset(f, 2, resul.x())?;
         vset(f, 3, resul.y())?;
         vset(f, 4, resul.z())?;
-        jacobian(self.first, &jet, d, radius)?;
+        if self.is_rolling_ball() {
+            jacobian_true(self.first, &jet, d, radius)?;
+        } else {
+            jacobian(self.first, &jet, d, radius)?;
+        }
         Ok(true)
     }
+}
+
+/// `F(2..4)` of `Values` using exact 3D unit normals (`FilletSectionMode::RollingBall`).
+fn section_values_true((ray1, ray2): (f64, f64), jet: &Jet) -> Vector3 {
+    let n1 = TrueNormal::new(jet.ns1).unit_normal();
+    let n2 = TrueNormal::new(jet.ns2).unit_normal();
+    let mut resul = Vector3::default();
+    resul.set_scaled_sum(ray1, n1, Vector3::between(jet.s2.point, jet.s1.point));
+    resul -= ray2 * n2;
+    resul
+}
+
+/// Surface parameter derivatives `(dF/du, dF/dv)` in rolling-ball mode.
+fn true_surface_columns(
+    s: &GeomSurfaceD2,
+    normal: TrueNormal,
+    ray_scale: f64,
+    pt_scale: f64,
+) -> (Vector3, Vector3) {
+    let du = ray_scale * normal.first_derivative(s.d2u.crossed(s.d1v) + s.d1u.crossed(s.d2uv))
+        + pt_scale * s.d1u;
+    let dv = ray_scale * normal.first_derivative(s.d2uv.crossed(s.d1v) + s.d1u.crossed(s.d2v))
+        + pt_scale * s.d1v;
+    (du, dv)
+}
+
+/// Writes one surface's parameter derivatives to either the curve column or surface columns.
+fn write_side_columns(
+    d: &mut Matrix<'_>,
+    on_curve: bool,
+    v2d: Vector2,
+    (du, dv): (Vector3, Vector3),
+) -> Result<(), Failure> {
+    if on_curve {
+        curve_column(d, v2d, du, dv)
+    } else {
+        surface_columns(d, du, dv)
+    }
+}
+
+/// Rows 2..4 of the Jacobian using exact 3D unit normals (`FilletSectionMode::RollingBall`).
+fn jacobian_true(
+    first: bool,
+    jet: &Jet,
+    d: &mut Matrix<'_>,
+    radius: InverseRadius,
+) -> Result<(), Failure> {
+    let (t1, t2) = (TrueNormal::new(jet.ns1), TrueNormal::new(jet.ns2));
+    let (ray1, ray2) = radius.signed();
+    write_side_columns(
+        d,
+        first,
+        jet.v2d,
+        true_surface_columns(&jet.s1, t1, ray1, 1.0),
+    )?;
+    let dw = match radius {
+        InverseRadius::Constant { .. } => Vector3::default(),
+        InverseRadius::Evolutive { sg1, sg2, dray, .. } => {
+            dray * (sg1 * t1.unit_normal() - sg2 * t2.unit_normal())
+        }
+    };
+    mset(d, 2, 2, dw.x())?;
+    mset(d, 3, 2, dw.y())?;
+    mset(d, 4, 2, dw.z())?;
+    write_side_columns(
+        d,
+        !first,
+        jet.v2d,
+        true_surface_columns(&jet.s2, t2, -ray2, -1.0),
+    )
 }
 
 /// `F(2..4)` of `Values`: `resul1.SetLinearForm(ray1, temp, gpVec(pts2, pts1))` minus

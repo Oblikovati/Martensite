@@ -214,7 +214,7 @@ pub fn bound_surf(
             let dv = std_max(0.5 * dv, 4. * hs.cylinder()?.radius());
             hs.load_bounds(&s, (mu, big_mu, mv - dv, big_mv + dv))?;
         }
-        SurfaceType::Torus | SurfaceType::Cone => {
+        SurfaceType::Torus | SurfaceType::Cone | SurfaceType::SurfaceOfRevolution => {
             let du = std_min(PI - 0.5 * du, 0.1 * du);
             hs.load_bounds(&s, (mu - du, big_mu + du, mv, big_mv))?;
         }

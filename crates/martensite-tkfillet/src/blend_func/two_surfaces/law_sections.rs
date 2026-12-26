@@ -148,7 +148,7 @@ impl TwoSurfaceCore {
     /// The poles of the law for `ends`, with the face curvatures filled in.
     fn law_section(&self, mut ends: LawEnds) -> Result<LawPoles, Failure> {
         ends.curvature = self.face_curvatures(&ends)?;
-        law_poles(self.law, &ends)
+        law_poles(&self.law, &ends)
     }
 
     /// `Section(P, Poles, Weigths)` of the circle `c` under the law of the function.

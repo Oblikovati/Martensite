@@ -4,6 +4,7 @@ use super::choice::{choice_signs, live_law};
 use super::fillet_inverse::{InverseCore, InverseRadius, residual_is_solution};
 use super::inverse_macro::impl_blend_inverse;
 use super::linalg::{vector, vget};
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkgeomalgo::law::LawFunction;
@@ -52,6 +53,12 @@ impl EvolRadInv {
     pub fn set_choix(&mut self, choix: i32) {
         self.core.choix = choix;
         (self.sg1, self.sg2) = choice_signs(choix);
+    }
+
+    /// Selects the cross-section mode (`NormalSection` or `RollingBall`);
+    /// `inverse.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.core.section_mode = mode;
     }
 
     fn radius(&self, ray: f64, dray: f64) -> InverseRadius {

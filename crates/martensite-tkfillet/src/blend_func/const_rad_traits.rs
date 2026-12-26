@@ -199,7 +199,12 @@ macro_rules! impl_two_surface_app_function {
                 values: martensite_tkgeombase::approx::SweepD1<'_, '_>,
             ) -> Result<bool, martensite_tkernel::standard::Failure> {
                 let sol = $crate::blend_func::two_surfaces::point_parameters(point)?;
-                self.compute_values(&sol, 1, true, point.parameter())?;
+                let order = if self.core.is_rolling_evolutive(self.radii()) {
+                    2
+                } else {
+                    1
+                };
+                self.compute_values(&sol, order, true, point.parameter())?;
                 let radii = self.radii();
                 self.core.section_d1(&sol, values, radii)
             }
@@ -209,7 +214,12 @@ macro_rules! impl_two_surface_app_function {
                 values: $crate::blend::SectionPoles<'_, '_, '_, '_>,
             ) -> Result<(), martensite_tkernel::standard::Failure> {
                 let x = $crate::blend_func::two_surfaces::point_parameters(point)?;
-                self.compute_values(&x, 0, true, point.parameter())?;
+                let order = if self.core.is_rolling_evolutive(self.radii()) {
+                    1
+                } else {
+                    0
+                };
+                self.compute_values(&x, order, true, point.parameter())?;
                 let radii = self.radii();
                 self.core.section_d0(&x, values, radii)
             }
@@ -221,6 +231,10 @@ macro_rules! impl_two_surface_app_function {
                 let x = $crate::blend_func::two_surfaces::point_parameters(point)?;
                 self.compute_values(&x, 2, true, point.parameter())?;
                 let radii = self.radii();
+                if self.core.is_rolling_evolutive(radii) {
+                    self.core.section_d1(&x, values.d1, radii)?;
+                    return Ok(false);
+                }
                 self.core.section_d2(&x, values, radii)
             }
             fn resolution(

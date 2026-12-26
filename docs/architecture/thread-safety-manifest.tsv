@@ -1633,6 +1633,7 @@ martensite-tkfeat	StatusError	shareable	immutable value or Send + Sync handle/bu
 martensite-tkfeat	WiresOnShape	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	AppSurfaceOptions	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Arete	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	AsymFillet	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendAppFuncRoot	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendAppSurface	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendBlendTool	shareable	immutable value or Send + Sync handle/builder contract
@@ -1703,6 +1704,8 @@ martensite-tkfillet	FilletSurfInternalBuilder	shareable	immutable value or Send 
 martensite-tkfillet	InFront	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	IntersectionCurves	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Map	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	MixedCornerOrder	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	PlanarSectionProfile	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Regul	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstCall	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstRef	shareable	immutable value or Send + Sync handle/builder contract
@@ -1730,6 +1733,7 @@ martensite-tkfillet	SurfRstInverses	shareable	immutable value or Send + Sync han
 martensite-tkfillet	SurfRstWalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Tensor	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	TypeOfConcavity	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	FilletSectionMode	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkingTolerances	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg2d	Adaptor2dCurve2dBase	shareable	immutable value or Send + Sync handle/builder contract

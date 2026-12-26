@@ -2,8 +2,8 @@
 //! `BRepBuilderAPIMakeShape` over `ChFi3dFilBuilder`.
 use crate::blend_func::SectionLaw;
 use crate::chfi_ds::ErrorStatus;
-use crate::chfi3d::{ChFi3dFilBuilder, FilletShape};
-use martensite_tkbrep::topods::{Edge, Shape, Vertex};
+use crate::chfi3d::{ChFi3dFilBuilder, FilletSectionMode, FilletShape, MixedCornerOrder};
+use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
 use martensite_tkbrep::toptools::MapOfShape;
 use martensite_tkernel::ncollection::List;
 use martensite_tkernel::precision;
@@ -79,6 +79,36 @@ impl BRepFilletAPIMakeFillet {
             self.set_radius_on_contour(radius, ic, iinc)?;
         }
         Ok(())
+    }
+
+    /// Adds a contour through `e` with asymmetric setback distance `d1` on reference face
+    /// `f` and `d2` on the opposite adjacent face (#699); declines with
+    /// `SECTION_LAW_DECLINE` when either distance is not finite and positive, and returns
+    /// `Standard_DomainError` when `f` is not adjacent to `e`.
+    ///
+    /// ```ignore
+    /// api.add_with_setbacks(1.0, 3.0, &edge, &top_face)?;
+    /// ```
+    pub fn add_with_setbacks(
+        &mut self,
+        d1: f64,
+        d2: f64,
+        e: &Edge,
+        f: &Face,
+    ) -> Result<(), Failure> {
+        self.my_builder.add_with_setbacks(d1, d2, e, f)
+    }
+
+    /// Sets asymmetric setback distances `(d1, d2)` on contour `ic`, with `d1` on face `f`
+    /// and `d2` on the opposite face (#699); `api.set_setbacks(1.0, 3.0, 1, &face)?`.
+    pub fn set_setbacks(&mut self, d1: f64, d2: f64, ic: i32, f: &Face) -> Result<(), Failure> {
+        self.my_builder.set_setbacks(d1, d2, ic, f)
+    }
+
+    /// The asymmetric setback distances `(d1, d2)` of contour `ic`, or `None` when symmetric
+    /// (#699); `api.setback_distances(1)?`.
+    pub fn setback_distances(&self, ic: i32) -> Result<Option<(f64, f64)>, Failure> {
+        self.my_builder.setback_distances(ic)
     }
 
     /// `Add(R1, R2, E)`: the contour through `e` with the radius evolving linearly from
@@ -245,6 +275,31 @@ impl BRepFilletAPIMakeFillet {
     /// `GetFilletShape()`.
     pub fn get_fillet_shape(&self) -> FilletShape {
         self.my_builder.get_fillet_shape()
+    }
+
+    /// Sets the resolution order at vertices where alternating convex and concave
+    /// filleted edges meet (#699);
+    /// `api.set_mixed_corner_order(MixedCornerOrder::ConvexFirst)`.
+    pub fn set_mixed_corner_order(&mut self, order: MixedCornerOrder) {
+        self.my_builder.set_mixed_corner_order(order);
+    }
+
+    /// Returns the resolution order at alternating mixed-concavity vertices (#699);
+    /// `api.mixed_corner_order()`.
+    pub fn mixed_corner_order(&self) -> MixedCornerOrder {
+        self.my_builder.mixed_corner_order()
+    }
+
+    /// Selects the cross-section definition for constant- and variable-radius fillets
+    /// (`NormalSection` or `RollingBall`);
+    /// `api.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.my_builder.set_section_mode(mode);
+    }
+
+    /// Returns the active fillet cross-section mode; `api.section_mode()`.
+    pub fn section_mode(&self) -> FilletSectionMode {
+        self.my_builder.section_mode()
     }
 
     /// The section law of the contour `ic` (#698): circular, conic of fullness `rho`,

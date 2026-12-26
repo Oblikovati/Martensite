@@ -286,7 +286,9 @@ impl ChFi3dFilBuilder {
             let mut finv = ConstRadInv::new(&gfac, &gsurf, &guide);
             func.set_radius(edeb.r, cs.choix);
             func.set_shape(self.section_shape);
+            func.set_section_mode(self.section_mode);
             finv.set_radius(edeb.r, cs.choix);
+            finv.set_section_mode(self.section_mode);
             self.walk_corner_with(data, &ccall, shared(func), &mut finv, &mut out, ofac)
         } else {
             let law = LawS::new();
@@ -296,7 +298,9 @@ impl ChFi3dFilBuilder {
             let mut finv = EvolRadInv::new(&gfac, &gsurf, &guide, &law);
             func.set_choix(cs.choix);
             func.set_shape(self.section_shape);
+            func.set_section_mode(self.section_mode);
             finv.set_choix(cs.choix);
+            finv.set_section_mode(self.section_mode);
             self.walk_corner_with(data, &ccall, shared(func), &mut finv, &mut out, ofac)
         }
     }

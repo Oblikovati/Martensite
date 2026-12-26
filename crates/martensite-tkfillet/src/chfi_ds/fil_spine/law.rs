@@ -1,6 +1,7 @@
 //! The radius laws of a fillet guideline, one composite law per elementary spine.
 mod builder;
 mod pieces;
+mod wrapped;
 
 use super::FilSpine;
 use crate::chfi_ds::ElSpine;
@@ -106,6 +107,14 @@ impl FilSpine {
             let law = law.get().ok_or_else(no_el_spine)?;
             max_rad = max_sampled_radius(law, max_rad)?;
         }
+        if let Some(law) = &self.spine_law {
+            let law = law.get().ok_or_else(no_el_spine)?;
+            max_rad = max_sampled_radius(law, max_rad)?;
+        }
+        for (_, law) in &self.edge_laws {
+            let law = law.get().ok_or_else(no_el_spine)?;
+            max_rad = max_sampled_radius(law, max_rad)?;
+        }
         Ok(max_rad)
     }
 }
@@ -113,15 +122,15 @@ impl FilSpine {
 /// The sampling of `MaxRadFromSeqAndLaws` over one law: five points from the start by a
 /// fifth of the range, then the end.
 fn max_sampled_radius(law: &dyn LawFunction, mut max_rad: f64) -> Result<f64, Failure> {
-    let (fpar, lpar) = law.bounds()?;
-    let delta = (lpar - fpar) * 0.2;
+    let bounds = wrapped::resolved_bounds(law, 0.0)?;
+    let delta = bounds.length() * 0.2;
     for i in 0..=4 {
-        let rad = law.value(fpar + f64::from(i) * delta)?;
+        let rad = law.value(bounds.first + f64::from(i) * delta)?;
         if rad > max_rad {
             max_rad = rad;
         }
     }
-    let rad = law.value(lpar)?;
+    let rad = law.value(bounds.last)?;
     if rad > max_rad {
         max_rad = rad;
     }

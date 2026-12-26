@@ -114,7 +114,7 @@ fn blend_functions(
     let [s1, s2] = &ws.surfaces;
     let mut func = ConstRad::new(s1, s2, &hguide)?;
     func.set_radius(radius, guide.choix);
-    func.set_section_law(options.law);
+    func.set_section_law(options.law.clone());
     let mut finv = ConstRadInv::new(s1, s2, &hguide);
     finv.set_radius(radius, guide.choix);
     Ok((func, finv))
@@ -139,6 +139,10 @@ fn perform_walk(
     let settings = tolerances(guide, spine, options)?;
     let [s1, s2] = &ws.surfaces;
     let mut walking = BRepBlendWalking::new(s1, s2, &ws.domains[0], &ws.domains[1], &ws.spine);
+    if !guide.classify_domains {
+        walking.classification_on_s1(false);
+        walking.classification_on_s2(false);
+    }
     walking.perform(func, finv, (t0, guide.range.1), settings, &start, true)?;
     if !walking.is_done() {
         return Err(face_blend_decline(&format!(

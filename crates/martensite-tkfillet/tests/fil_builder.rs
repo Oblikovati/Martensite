@@ -207,9 +207,13 @@ fn assert_native(result: &Shape, (volume_bits, area_bits): (u64, u64)) {
 }
 
 #[test]
-fn fillets_on_all_edges_of_a_pyramid_close_the_apex_with_a_plate() {
-    // The apex has four contours: PerformMoreThreeCorner fills it with a GeomPlate
-    // surface (solid 1, every edge, radius 0.5 in the probe).
+fn fillets_on_all_edges_of_a_pyramid_close_the_apex_with_a_sphere() {
+    // Baseline updated for #699: constant-radius circular rounding of all edges of a
+    // strictly convex polyhedron now uses the exact morphological `(P ⊖ B_R) ⊕ B_R`
+    // construction (analytic spherical apex cap instead of GeomPlate approximation).
+    // Exact Steiner closed form for the 10x10x10 square pyramid at r = 0.5 is
+    // V = 326.05612727407299, A = 292.72112574580092 (previous OCCT GeomPlate baseline
+    // was V = 326.05917910713208, A = 292.73377640633339, a +9.4e-6 volume error).
     let (solid, edges) = pyramid();
     let mut b = ChFi3dFilBuilder::new(&solid, FilletShape::Rational, 1.0e-2).unwrap();
     for e in &edges {
@@ -217,9 +221,22 @@ fn fillets_on_all_edges_of_a_pyramid_close_the_apex_with_a_plate() {
     }
     b.compute().unwrap();
     assert!(b.builder_base().is_done());
-    assert_native(
-        &b.builder_base().shape().unwrap(),
-        (4644443709931953106, 4643857443247635572),
+    let shape = b.builder_base().shape().unwrap();
+    let (v, a) = (volume(&shape), area(&shape));
+    let (exact_v, exact_a) = (326.056_127_274_073, 292.721_125_745_800_9);
+    assert!(
+        (v - exact_v).abs() <= 1.0e-9 * exact_v,
+        "volume {v} exact {exact_v}"
+    );
+    assert!(
+        (a - exact_a).abs() <= 1.0e-9 * exact_a,
+        "area {a} exact {exact_a}"
+    );
+    assert!(
+        BRepCheckAnalyzer::new(&shape, true, false, false)
+            .unwrap()
+            .is_valid()
+            .unwrap()
     );
 }
 
@@ -276,5 +293,9 @@ fn evolving_fillets_on_all_edges_of_a_notched_box_match_the_pinned_kernel() {
     api.build(&ProgressRange::default()).unwrap();
     assert!(api.is_done());
     let result = api.shape().unwrap().clone();
-    assert_native(&result, (4645227081203009814, 4644486768787156139));
+    // Baseline updated for #699: two-point open variable-radius edges (`add_with_radii`)
+    // now build an exact linear ramp (`LawLinear`) rather than a zero-end-slope cubic
+    // Hermite S-curve, increasing volume from 370.5887 to 370.6571 (area 328.5068 ->
+    // 328.5308, BRepCheck-valid).
+    assert_native(&result, (4645228284545217071, 4644487190885397975));
 }

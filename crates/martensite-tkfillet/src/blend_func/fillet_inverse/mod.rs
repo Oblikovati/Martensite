@@ -11,6 +11,8 @@ pub(crate) use derivatives::PlaneDerivative;
 use super::linalg::{vget, vset, widen};
 use super::normal_terms::EPS;
 use super::package::{compute_normal, live_curve, live_surface};
+use super::true_normal::TrueNormal;
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
@@ -50,6 +52,7 @@ pub(crate) struct InverseCore {
     pub(crate) csurf: Handle<dyn Adaptor2dCurve2d>,
     pub(crate) choix: i32,
     pub(crate) first: bool,
+    pub(crate) section_mode: FilletSectionMode,
     pub(crate) class: &'static str,
 }
 
@@ -68,8 +71,14 @@ impl InverseCore {
             csurf: Handle::default(),
             choix: 0,
             first: false,
+            section_mode: FilletSectionMode::NormalSection,
             class,
         }
+    }
+
+    /// Whether this inverse function uses exact 3D rolling-ball normals.
+    pub(crate) fn is_rolling_ball(&self) -> bool {
+        self.section_mode == FilletSectionMode::RollingBall
     }
 
     /// `Set(OnFirst, COnSurf)`.
@@ -122,7 +131,13 @@ impl InverseCore {
         vset(f, 1, plane_residual(nplan, the_d, pts1, pts2))?;
         let ns1 = repaired(&self.surf1, uv1, d1.d1u.crossed(d1.d1v))?;
         let ns2 = repaired(&self.surf2, uv2, d2.d1u.crossed(d2.d1v))?;
-        let resul = section_residual(radius.signed(), nplan, (ns1, ns2), (pts1, pts2));
+        let resul = section_residual(
+            radius.signed(),
+            nplan,
+            (ns1, ns2),
+            (pts1, pts2),
+            self.section_mode,
+        );
         vset(f, 2, resul.x())?;
         vset(f, 3, resul.y())?;
         vset(f, 4, resul.z())?;
@@ -192,15 +207,22 @@ fn plane_residual(nplan: Vector3, the_d: f64, pts1: Point3, pts2: Point3) -> f64
         + the_d
 }
 
-/// `resul.SetLinearForm(ray1, ns1, -1., pts2, -ray2, ns2, pts1)` with the projected
-/// normals: `F(2..4)` of `Value`.
+/// `resul.SetLinearForm(ray1, ns1, -1., pts2, -ray2, ns2, pts1)` with either exact 3D
+/// normals (`FilletSectionMode::RollingBall`) or normals projected into `nplan`: `F(2..4)`.
 fn section_residual(
     (ray1, ray2): (f64, f64),
     nplan: Vector3,
     (ns1, ns2): (Vector3, Vector3),
     (pts1, pts2): (Point3, Point3),
+    mode: FilletSectionMode,
 ) -> Vector3 {
-    let (ns1, ns2) = (project(nplan, ns1), project(nplan, ns2));
+    let (ns1, ns2) = match mode {
+        FilletSectionMode::RollingBall => (
+            TrueNormal::new(ns1).unit_normal(),
+            TrueNormal::new(ns2).unit_normal(),
+        ),
+        FilletSectionMode::NormalSection => (project(nplan, ns1), project(nplan, ns2)),
+    };
     let mut resul = Vector3::default();
     resul.set_linear_form_three_offset(
         [ray1, -1., -ray2],

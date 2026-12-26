@@ -6,16 +6,34 @@ use super::functions::{
 };
 use super::simul::law_of;
 use super::simul_rst::{WalkSide, rst_refs};
-use super::{ChFi3dFilBuilder, constant_radius, require_circular_law};
+use super::{ChFi3dFilBuilder, FilletSectionMode, constant_radius, require_circular_law};
 use crate::blend::BlendAppFunction;
 use crate::brep_blend::{BRepBlendLineHandle, SharedAppFunction};
 use crate::chfi_ds::{ElSpine, ErrorStatus, Shared, SpineHandle, SurfDataHandle, lock};
 use crate::chfi3d::builder::{LineFunction, RstCall, RstRef, RstWalk, SurfOut};
+use crate::chfi3d::fillet_shape::ROLLING_BALL_DECLINE;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::top_abs::Orientation;
 
 const NOT_FILLET: &str = "PerformSurf : this is not the spine of a fillet";
+
+/// Rejects restriction walks when `FilletSectionMode::RollingBall` is active, instead of
+/// silently walking curve-on-surface restrictions with projected normals.
+pub(super) fn reject_rolling_ball_rst(
+    mode: FilletSectionMode,
+    operation: &str,
+) -> Result<(), Failure> {
+    if mode != FilletSectionMode::RollingBall {
+        return Ok(());
+    }
+    Err(Failure::with_message(
+        ROLLING_BALL_DECLINE,
+        &format!(
+            "{operation}: FilletSectionMode::RollingBall is unsupported on curve-on-surface restriction walks; expected FilletSectionMode::NormalSection"
+        ),
+    ))
+}
 
 /// The walking failed: the error status of the spine set, StandardFailure.
 fn walking_failure(spine: &SpineHandle) -> Failure {
@@ -116,6 +134,7 @@ impl ChFi3dFilBuilder {
         decroch: &mut [bool; 2],
         rst_on_first: bool,
     ) -> Result<(), Failure> {
+        reject_rolling_ball_rst(self.section_mode, "PerformSurf on a restriction")?;
         require_circular_law(call.spine, "PerformSurf on a restriction")?;
         let data = seq
             .first()
@@ -210,6 +229,7 @@ impl ChFi3dFilBuilder {
         out: &mut SurfOut,
         decroch: &mut [bool; 2],
     ) -> Result<(), Failure> {
+        reject_rolling_ball_rst(self.section_mode, "PerformSurf on a restriction")?;
         require_circular_law(call.spine, "PerformSurf on a restriction")?;
         let data = seq
             .first()
@@ -270,6 +290,7 @@ impl ChFi3dFilBuilder {
         use martensite_tkmath::math::{FunctionSetRoot, Vector};
 
         require_circular_law(spine, "PerformFirstSection on a restriction")?;
+        reject_rolling_ball_rst(self.section_mode, "PerformFirstSection on a restriction")?;
         let radius = constant_radius(spine, NOT_FILLET)?;
         let (hs_fv, hc, hs_ov, hcref) = rst_side;
         let rst_ref = RstRef {
