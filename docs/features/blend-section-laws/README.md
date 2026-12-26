@@ -61,8 +61,8 @@ reproduction in the issue.
 `FaceBlend::compute(face1, face2, radius, options)` (module `face_blend`) makes a blend
 between two faces that share no edge. The ball is on the side of the outer normal of
 each face. Each face surface is offset by the radius along that normal. The guide is the
-one curve where the two offsets meet, bounded by the projections of the vertices of the
-faces. Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
+one curve where the two offsets meet, trimmed to the range where both ball contacts lie
+on the two faces (`face_blend/range.rs`). Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
 blend make the surface and the contact curves on both faces, so every section law
 applies. The function returns the surface, its contact pcurves and the reached
 tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid for every pair of faces, the
@@ -181,8 +181,8 @@ the caller of `build` instead of being kept as a faulty vertex:
 - G2: the border curvature is 0 (below 1e-6), and the volume agrees with the area of
   the quartic by Gauss-Legendre within 1e-3;
 - conic, rho 0.5: the volume is `8000 - 12.5/3 * 20` within 1e-3;
-- G2 on the equator of a lower hemisphere: both principal curvatures at the sphere
-  border are 1/10, and at the disk border they are 0, within 1e-3;
+- G2 on the equators of both lower and upper hemispheres: both principal curvatures at
+  the sphere border are 1/10, and at the disk border they are 0, within 1e-3;
 - three G2 blends at a box corner give a valid solid through the filling.
 
 `tests/face_blend_698.rs`: a floor and a wall that do not touch give a quarter
@@ -242,7 +242,7 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 - A plate and a coaxial cone in a solid: the corner region is right (within 2e-6 of the
   meridian quadrature for half angles 0.1, 0.2, 0.3 and 0.4), but the fuse of the plate
-  and cone solid with the region loses the plate. The region fused with the cone first,
+  and cone solid with the region loses the plate (#703). The region fused with the cone first,
   and then the plate, gives the right volume. This is a defect of the boolean in
   `martensite-tkbo`, so the solid test is ignored with that reason, and the cone blend
   face is checked by its Pappus area instead.
@@ -251,6 +251,3 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined
   by name).
-- The equator of an upper hemisphere (`with_latitudes(r, 0, pi/2)`) gives no contour
-  in `Add`, with any law. The lower hemisphere works. This is a separate defect that
-  was found during this work.

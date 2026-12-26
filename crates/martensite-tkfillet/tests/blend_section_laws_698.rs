@@ -262,97 +262,144 @@ fn abs_principal_curvatures(a: &BRepAdaptorSurface, u: f64, v: f64) -> [f64; 2] 
     out
 }
 
-/// The lower half of a sphere of radius 10 with its equator, the edge between the
-/// sphere and the planar disk.
-fn hemisphere_and_equator() -> (Shape, Edge) {
-    use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
-    use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
-    use martensite_tkmath::geom_abs::CurveType;
-    let s = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeSphere::with_latitudes(
-        10.,
-        -std::f64::consts::FRAC_PI_2,
-        0.,
-    )
-    .unwrap()
-    .shape()
-    .unwrap()
-    .clone();
-    let mut ex = Explorer::new(&s, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
-    while ex.more() {
-        let e = topods::edge(ex.current()).unwrap();
-        let c = BRepAdaptorCurve::with_edge(&e).unwrap();
-        let p = c.value(c.first_parameter().unwrap()).unwrap();
-        if c.get_type().unwrap() == CurveType::Circle
-            && p.z().abs() < 1e-9
-            && c.circle().unwrap().radius() > 9.
-        {
-            return (s, e);
-        }
-        ex.next().unwrap();
-    }
-    panic!("no equator");
+/// Half of a sphere of radius 10 with its true equator edge (circle parallel to the XY
+/// plane, excluding the meridian seam circle whose start point also sits at `z = 0`, #702).
+fn hemisphere_and_equator(upper: bool) -> (Shape, Edge) {
+    use martensite_tkprim::brep_prim::BRepPrimOneAxis;
+    let (v1, v2) = if upper {
+        (0., std::f64::consts::FRAC_PI_2)
+    } else {
+        (-std::f64::consts::FRAC_PI_2, 0.)
+    };
+    let mut maker =
+        martensite_tkprim::brep_prim_api::BRepPrimAPIMakeSphere::with_latitudes(10., v1, v2)
+            .unwrap();
+    let equator = if upper {
+        maker.sphere().bottom_edge().unwrap()
+    } else {
+        maker.sphere().top_edge().unwrap()
+    };
+    (maker.shape().unwrap().clone(), equator)
 }
 
 #[test]
 fn curvature_continuous_blend_takes_the_sphere_curvature_at_its_border() {
-    let (s, equator) = hemisphere_and_equator();
-    let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Polynomial).unwrap();
-    api.add_with_radius(2., &equator).unwrap();
-    assert_eq!(api.nb_contours(), 1);
-    api.set_section_law(SectionLaw::CurvatureContinuous, 1)
-        .unwrap();
-    api.build(&ProgressRange::default()).unwrap();
-    assert!(api.is_done(), "{:?}", api.stripe_status(1));
-    let out = api.shape().unwrap().clone();
-    assert!(is_valid(&out));
-    let blends: Vec<BRepAdaptorSurface> = faces_of(&out)
-        .into_iter()
-        .map(|f| BRepAdaptorSurface::with_face(&f, true).unwrap())
-        .filter(|a| {
-            !matches!(
-                a.get_type().unwrap(),
-                SurfaceType::Plane | SurfaceType::Sphere
-            )
-        })
-        .collect();
-    assert!(!blends.is_empty());
-    let mut borders = Vec::new();
-    for a in &blends {
-        let (u0, u1) = (
-            a.first_u_parameter().unwrap(),
-            a.last_u_parameter().unwrap(),
-        );
-        let (v0, v1) = (
-            a.first_v_parameter().unwrap(),
-            a.last_v_parameter().unwrap(),
-        );
-        let (um, vm) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
-        for (u, v) in [(u0, vm), (u1, vm), (um, v0), (um, v1)] {
-            let p = a.value(u, v).unwrap();
-            let on_sphere = ((martensite_cmath::powi(p.x(), 2)
-                + martensite_cmath::powi(p.y(), 2)
-                + martensite_cmath::powi(p.z(), 2))
-            .sqrt()
-                - 10.)
-                .abs()
-                < 1e-4;
-            let on_disk = p.z().abs() < 1e-4;
-            if on_sphere || on_disk {
-                borders.push((on_sphere, abs_principal_curvatures(a, u, v)));
+    for upper in [false, true] {
+        let (s, equator) = hemisphere_and_equator(upper);
+        let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Polynomial).unwrap();
+        api.add_with_radius(2., &equator).unwrap();
+        assert_eq!(api.nb_contours(), 1, "upper={upper}");
+        api.set_section_law(SectionLaw::CurvatureContinuous, 1)
+            .unwrap();
+        api.build(&ProgressRange::default()).unwrap();
+        assert!(api.is_done(), "upper={upper}: {:?}", api.stripe_status(1));
+        let out = api.shape().unwrap().clone();
+        assert!(is_valid(&out), "upper={upper}");
+        let blends: Vec<BRepAdaptorSurface> = faces_of(&out)
+            .into_iter()
+            .map(|f| BRepAdaptorSurface::with_face(&f, true).unwrap())
+            .filter(|a| {
+                !matches!(
+                    a.get_type().unwrap(),
+                    SurfaceType::Plane | SurfaceType::Sphere
+                )
+            })
+            .collect();
+        assert!(!blends.is_empty(), "upper={upper}");
+        let mut borders = Vec::new();
+        for a in &blends {
+            let (u0, u1) = (
+                a.first_u_parameter().unwrap(),
+                a.last_u_parameter().unwrap(),
+            );
+            let (v0, v1) = (
+                a.first_v_parameter().unwrap(),
+                a.last_v_parameter().unwrap(),
+            );
+            let (um, vm) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
+            for (u, v) in [(u0, vm), (u1, vm), (um, v0), (um, v1)] {
+                let p = a.value(u, v).unwrap();
+                let on_sphere = ((martensite_cmath::powi(p.x(), 2)
+                    + martensite_cmath::powi(p.y(), 2)
+                    + martensite_cmath::powi(p.z(), 2))
+                .sqrt()
+                    - 10.)
+                    .abs()
+                    < 1e-4;
+                let on_disk = p.z().abs() < 1e-4;
+                if on_sphere || on_disk {
+                    borders.push((on_sphere, abs_principal_curvatures(a, u, v)));
+                }
             }
         }
+        assert!(
+            borders.iter().any(|b| b.0) && borders.iter().any(|b| !b.0),
+            "upper={upper} {borders:?}"
+        );
+        for (on_sphere, k) in borders {
+            let want = if on_sphere { 0.1 } else { 0. };
+            assert!(
+                k.iter().all(|k| (k - want).abs() < 1e-3),
+                "upper={upper} {on_sphere} {k:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn new_blend_public_types_are_send_and_sync() {
+    use martensite_tkfillet::face_blend::{
+        BRepFilletAPIMakeFaceBlend, BallSide, FaceBlend, FaceBlendOptions,
+    };
+    fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<ConicRho>();
+    assert_shared::<SectionLaw>();
+    assert_shared::<BallSide>();
+    assert_shared::<FaceBlendOptions>();
+    assert_shared::<FaceBlend>();
+    assert_shared::<BRepFilletAPIMakeFaceBlend>();
+}
+
+#[test]
+fn upper_and_lower_hemisphere_equators_give_symmetric_fillets_and_seam_gives_zero_contours() {
+    use martensite_tkprim::brep_prim::BRepPrimOneAxis;
+    let mut upper_maker = martensite_tkprim::brep_prim_api::BRepPrimAPIMakeSphere::with_latitudes(
+        10.,
+        0.,
+        std::f64::consts::FRAC_PI_2,
+    )
+    .unwrap();
+    let upper_seam = upper_maker.sphere().end_edge().unwrap();
+    let upper_pole = upper_maker.sphere().top_edge().unwrap();
+    let upper_shape = upper_maker.shape().unwrap().clone();
+    // Regression guard for #702: the meridian seam (`Continuity::CN`) and degenerated pole
+    // are not sharp contour edges, while the true equator (`bottom_edge`) gives 1 contour
+    // matching the lower hemisphere by reflection symmetry across z = 0.
+    let mut seam_api = BRepFilletAPIMakeFillet::new(&upper_shape, FilletShape::Rational).unwrap();
+    seam_api.add_with_radius(2., &upper_seam).unwrap();
+    seam_api.add_with_radius(2., &upper_pole).unwrap();
+    assert_eq!(seam_api.nb_contours(), 0);
+
+    let (lower, lower_eq) = hemisphere_and_equator(false);
+    let (upper, upper_eq) = hemisphere_and_equator(true);
+    let mut volumes = [0.; 2];
+    for (idx, (shape, edge)) in [(&lower, &lower_eq), (&upper, &upper_eq)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut api = BRepFilletAPIMakeFillet::new(shape, FilletShape::Rational).unwrap();
+        api.add_with_radius(2., edge).unwrap();
+        assert_eq!(api.nb_contours(), 1);
+        api.build(&ProgressRange::default()).unwrap();
+        assert!(api.is_done(), "idx={idx}: {:?}", api.stripe_status(1));
+        let out = api.shape().unwrap().clone();
+        assert!(is_valid(&out), "idx={idx}");
+        volumes[idx] = volume(&out);
     }
     assert!(
-        borders.iter().any(|b| b.0) && borders.iter().any(|b| !b.0),
-        "{borders:?}"
+        (volumes[0] - volumes[1]).abs() < 1e-4,
+        "upper vs lower hemisphere fillet volumes differ: {volumes:?}"
     );
-    for (on_sphere, k) in borders {
-        let want = if on_sphere { 0.1 } else { 0. };
-        assert!(
-            k.iter().all(|k| (k - want).abs() < 1e-3),
-            "{on_sphere} {k:?}"
-        );
-    }
 }
 
 #[test]
