@@ -37,7 +37,9 @@ writer and a reader that implement `RwMeshCafReader`.
 ## Provider
 
 `DeGltfConfigurationNode` and `DeGltfProvider` register the format with the data exchange
-framework, as the 3MF, OBJ and STL crates do. The format is `GLTF`, the vendor `Martensite`, and
+framework. The 3MF provider and this one come from the same code: `rw_mesh::de_mesh` in
+`martensite-tkrwmesh` has the settings, the transfers and the `rw_mesh_de_provider!` macro, and
+each format gives only its names, suffixes, content test, reader and writer (`RwMeshDeFormat`). The format is `GLTF`, the vendor `Martensite`, and
 the suffixes `gltf` and `glb`. `DeWrapper` finds the format by suffix, or by content: the
 `glTF` magic of a container, or a JSON text with an `asset` member. The provider transfers
 shapes and documents through files and streams. A path or stream name that ends in `.gltf`

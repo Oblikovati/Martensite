@@ -226,6 +226,27 @@ impl RwGltfCafWriter {
     }
 }
 
+impl martensite_tkrwmesh::rw_mesh::de_mesh::RwMeshCafWriter for RwGltfCafWriter {
+    fn write_stream(
+        &self,
+        stream: &mut dyn Write,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        RwGltfCafWriter::write_stream(self, stream, document, file_info, progress)
+    }
+    fn write_file(
+        &self,
+        file: &AsciiString,
+        document: &Handle<TDocStdDocument>,
+        file_info: &IndexedDataMap<AsciiString, AsciiString>,
+        progress: &ProgressRange<'_>,
+    ) -> Result<bool, Failure> {
+        RwGltfCafWriter::write_file(self, file, document, file_info, progress)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::asset_of;
