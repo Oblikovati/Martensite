@@ -185,13 +185,19 @@ fn assert_history(label: &str, api: &mut BRepFilletAPIMakeFillet, seed_edge: &Ed
 }
 
 fn assert_volume_and_area(label: &str, shape: &Shape, expected_vol: f64, expected_area: f64) {
-    let mut vp = GProps::new();
-    let v_err =
-        BRepGProp::volume_properties_gk(shape, &mut vp, 1e-8, false, VolumeGKFlags::default())
+    let mut vp_gk = GProps::new();
+    let gk_err =
+        BRepGProp::volume_properties_gk(shape, &mut vp_gk, 1e-8, false, VolumeGKFlags::default())
             .unwrap();
     assert!(
-        (0.0..1e-6).contains(&v_err),
-        "{label}: vol GK err {v_err:.3e}"
+        (0.0..1e-6).contains(&gk_err),
+        "{label}: vol GK err {gk_err:.3e}"
+    );
+    let mut vp_eps = GProps::new();
+    let eps_err = BRepGProp::volume_properties_eps(shape, &mut vp_eps, 1e-8, false, false).unwrap();
+    assert!(
+        eps_err.is_finite() && eps_err < 1e-6,
+        "{label}: vol eps err {eps_err:.3e}"
     );
     let mut ap = GProps::new();
     let a_err = BRepGProp::surface_properties_eps(shape, &mut ap, 1e-8, false).unwrap();
@@ -199,12 +205,18 @@ fn assert_volume_and_area(label: &str, shape: &Shape, expected_vol: f64, expecte
         a_err.is_finite() && a_err < 1e-6,
         "{label}: area err {a_err:.3e}"
     );
-    let vol_rel = (vp.mass() - expected_vol).abs() / expected_vol;
+    let gk_rel = (vp_gk.mass() - expected_vol).abs() / expected_vol;
+    let eps_rel = (vp_eps.mass() - expected_vol).abs() / expected_vol;
     let area_rel = (ap.mass() - expected_area).abs() / expected_area;
     assert!(
-        vol_rel < REL_TOL,
-        "{label}: vol {} != {expected_vol} ({vol_rel:.3e})",
-        vp.mass()
+        gk_rel < REL_TOL,
+        "{label}: vol_gk {} != {expected_vol} ({gk_rel:.3e})",
+        vp_gk.mass()
+    );
+    assert!(
+        eps_rel < REL_TOL,
+        "{label}: vol_eps {} != {expected_vol} ({eps_rel:.3e})",
+        vp_eps.mass()
     );
     assert!(
         area_rel < REL_TOL,

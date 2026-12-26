@@ -194,9 +194,16 @@ pub(super) struct AdaptiveInput<'a> {
     /// The absolute inner-mass scale of the face (0 keeps the inner budget purely
     /// relative); see `inner_mass_scale` (#700).
     pub(super) u_mass_scale: f64,
-    /// The absolute area scale of the face for the boundary budget (0 keeps it relative
-    /// to the boundary's own mass); see `face_area_estimate` (#700).
+    /// The absolute area/volume scale of the face for the boundary budget (0 keeps it
+    /// relative to the boundary's own mass); see `face_area_estimate` (#700, #718).
     pub(super) face_mass_scale: f64,
+    /// Floating-point round-off floor for signed `Vinert` inner U integrals (#718).
+    pub(super) u_roundoff_floor: f64,
+    /// Floating-point round-off floor for signed `Vinert` boundary integrals (#718).
+    pub(super) face_roundoff_floor: f64,
+    /// Number of boundary edges sharing the face's error budget (`1` for `Sinert` and
+    /// legacy calls; edge count for strict `Vinert`, #718).
+    pub(super) boundary_count: usize,
 }
 
 impl<'a> AdaptiveInput<'a> {
@@ -235,6 +242,9 @@ impl<'a> AdaptiveInput<'a> {
             u_knots,
             u_mass_scale: 0.0,
             face_mass_scale: 0.0,
+            u_roundoff_floor: 0.0,
+            face_roundoff_floor: 0.0,
+            boundary_count: 1,
         }
     }
 }
@@ -317,7 +327,7 @@ impl BRepGPropGauss {
         let context = (location, coeff, by_point);
         let mut input = AdaptiveInput::new(surface, context, (epsilon, estimate), bounds)?;
         if strict_refinement {
-            super::gauss_adaptive_u::prepare_inner_integral(surface, &mut input)?;
+            super::gauss_adaptive_u::prepare_inner_integral(self.kind, surface, &mut input)?;
         }
         AdaptiveRun::new(self, input, is_verify, strict_refinement).evaluate(surface, domain, out)
     }

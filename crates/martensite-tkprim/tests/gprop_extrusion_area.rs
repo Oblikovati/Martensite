@@ -217,6 +217,12 @@ fn volume(shape: &Shape) -> f64 {
     props.mass()
 }
 
+fn volume_eps(shape: &Shape, eps: f64) -> (f64, f64) {
+    let mut props = GProps::new();
+    let error = BRepGProp::volume_properties_eps(shape, &mut props, eps, false, false).unwrap();
+    (props.mass(), error)
+}
+
 fn assert_relative(observed: f64, expected: f64, target: f64, what: &str) {
     let error = (observed - expected).abs() / expected.abs();
     assert!(
@@ -247,9 +253,15 @@ fn elliptic_prism_side_area_is_height_times_perimeter() {
     let total = side + 2. * PI * 10. * 6.;
     assert_relative(face_area(&prism, Some(1e-9)), total, 1e-9, "prism area");
     assert_relative(volume(&prism), HEIGHT * PI * 60., 1e-9, "prism volume");
+    for eps in [1e-6, 1e-9] {
+        let (vol, err) = volume_eps(&prism, eps);
+        assert!(err.is_finite() && err <= eps, "elliptic vol err {err}");
+        assert_relative(vol, HEIGHT * PI * 60., eps, "adaptive elliptic volume");
+    }
 }
 
-// #700: the brep-bench spline prism gave a wrong area while its volume was right.
+// #700 / #718: the brep-bench spline prism gave a wrong area (#700) and a wrong
+// `volume_properties_eps` volume (1279.191 for 1292.6, #718).
 #[test]
 fn spline_prism_area_follows_greens_theorem_and_its_length() {
     let prism = bean_prism();
@@ -269,4 +281,9 @@ fn spline_prism_area_follows_greens_theorem_and_its_length() {
     let total = side + 2. * BEAN_AREA;
     assert_relative(face_area(&prism, Some(1e-9)), total, 1e-9, "prism area");
     assert_relative(volume(&prism), HEIGHT * BEAN_AREA, 1e-9, "prism volume");
+    for eps in [1e-6, 1e-9] {
+        let (vol, err) = volume_eps(&prism, eps);
+        assert!(err.is_finite() && err <= eps, "bean vol err {err}");
+        assert_relative(vol, HEIGHT * BEAN_AREA, eps, "adaptive bean volume");
+    }
 }

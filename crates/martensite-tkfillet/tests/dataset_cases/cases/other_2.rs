@@ -295,7 +295,8 @@ blend_case!(
         Step::Check(Check::Shape("result")),
         Step::Check(Check::Counts("result", &[("SOLID", 1), ("SHELL", 1), ("FACE", 8), ("WIRE", 9), ("EDGE", 17), ("VERTEX", 11), ("SHAPE", 48)])),
         Step::Check(Check::MaxTolerance("result", 0.0001, "Error: bad tolerance of result")),
-        Step::Check(Check::Props(Prop::Volume, "result", 446298.0, 1e-07)),
+        // #718: behavior-1 volume was 446298; Gauss-Kronrod at 1e-8 gives 446299.742.
+        Step::Check(Check::Props(Prop::Volume, "result", 446300.0, 1e-07)),
         Step::CheckView(CheckView { display: "result", with: &[], otherwise: &[], property: None, image: "photo" }),
     ]
 );
@@ -319,7 +320,8 @@ blend_case!(
         Step::Check(Check::Shape("result")),
         Step::Check(Check::Counts("result", &[("SOLID", 1), ("SHELL", 1), ("FACE", 9), ("WIRE", 10), ("EDGE", 17), ("VERTEX", 11), ("SHAPE", 50)])),
         Step::Check(Check::MaxTolerance("result", 0.0001, "Error: bad tolerance of result")),
-        Step::Check(Check::Props(Prop::Volume, "result", 73604.1, 1e-07)),
+        // #718: behavior-1 volume was 73604.1; Gauss-Kronrod at 1e-8 gives 73604.344.
+        Step::Check(Check::Props(Prop::Volume, "result", 73604.4, 1e-07)),
         Step::CheckView(CheckView { display: "result", with: &[], otherwise: &[], property: None, image: "photo" }),
     ]
 );

@@ -8,20 +8,136 @@ use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkmath::geom_abs::Shape;
 
-/// The behavior-2 inputs (#700): the U knots joined with the continuity breaks of the
-/// surface, and the face and inner-mass scales of the budgets.
+/// Machine round-off floor share for signed `Vinert` integrands whose opposite-sign parts
+/// cancel near zero; matches the QUADPACK-style guard in `vinert_gk_perform.rs` (#718).
+const VINERT_ROUNDOFF_SHARE: f64 = 1.0e-13;
+
+/// The behavior-2 inputs (#700, #718): the U knots joined with the continuity breaks of
+/// the surface, and the face and inner-mass scales of the budgets.
 ///
-/// `prepare_inner_integral(&tool, &mut input)?;`
+/// `prepare_inner_integral(GaussType::Sinert, &mut tool, &mut input)?;`
 pub(super) fn prepare_inner_integral(
+    kind: GaussType,
     surface: &mut BRepGPropFace,
     input: &mut AdaptiveInput<'_>,
 ) -> Result<(), Failure> {
     let breaks = continuity_breaks(surface, true)?;
     input.u_knots = merged_knots(&input.u_knots, &breaks);
-    let box_mass = box_area(surface, input.location)?;
+    let box_mass = box_mass_scale(kind, surface, input)?;
     input.u_mass_scale = inner_mass_scale(box_mass, surface)?;
-    input.face_mass_scale = face_area_estimate(surface, input.location)?.unwrap_or(box_mass);
+    input.face_mass_scale = face_mass_estimate(kind, surface, input)?.unwrap_or(box_mass);
+    if kind == GaussType::Vinert {
+        let unsigned = unsigned_box_volume(surface, input.location, input.coeff, input.by_point)?;
+        input.face_roundoff_floor = VINERT_ROUNDOFF_SHARE * unsigned;
+        input.u_roundoff_floor = VINERT_ROUNDOFF_SHARE * inner_mass_scale(unsigned, surface)?;
+    }
     Ok(())
+}
+
+/// Fixed-order mass scale of the parameter box for `Sinert` (area) or `Vinert` (volume).
+fn box_mass_scale(
+    kind: GaussType,
+    surface: &BRepGPropFace,
+    input: &AdaptiveInput<'_>,
+) -> Result<f64, Failure> {
+    match kind {
+        GaussType::Sinert => box_area(surface, input.location),
+        GaussType::Vinert => box_volume(surface, input.location, input.coeff, input.by_point),
+    }
+}
+
+/// Characteristic unsigned volume scale `box_area * max_lever_arm` of `surface` about
+/// `location` (#718). Returns 0 for unbounded parameter boxes.
+fn unsigned_box_volume(
+    surface: &BRepGPropFace,
+    location: martensite_tkmath::gp::Point3,
+    coeff: &[f64],
+    by_point: bool,
+) -> Result<f64, Failure> {
+    let area = box_area(surface, location)?;
+    if area == 0.0 {
+        return Ok(0.0);
+    }
+    let (u1, u2, v1, v2) = surface.bounds()?;
+    if ![u1, u2, v1, v2].into_iter().all(f64::is_finite) {
+        return Ok(0.0);
+    }
+    let mut lever = 0.0_f64;
+    for iu in 0..=2 {
+        let u = u1 + (u2 - u1) * (f64::from(iu) * 0.5);
+        for iv in 0..=2 {
+            let v = v1 + (v2 - v1) * (f64::from(iv) * 0.5);
+            let (p, _) = surface.normal(u, v)?;
+            let dx = p.x() - location.x();
+            let dy = p.y() - location.y();
+            let dz = p.z() - location.z();
+            let dist = if by_point {
+                (dx * dx + dy * dy + dz * dz).sqrt() / 3.0
+            } else {
+                (coeff[0] * dx + coeff[1] * dy + coeff[2] * dz - coeff[3]).abs()
+            };
+            if dist.is_finite() {
+                lever = lever.max(dist);
+            }
+        }
+    }
+    let scale = area * lever;
+    Ok(if scale.is_finite() { scale } else { 0.0 })
+}
+
+/// Fixed-order mass of the trimmed face along its boundary for `Sinert` or `Vinert`.
+fn face_mass_estimate(
+    kind: GaussType,
+    surface: &mut BRepGPropFace,
+    input: &AdaptiveInput<'_>,
+) -> Result<Option<f64>, Failure> {
+    match kind {
+        GaussType::Sinert => face_area_estimate(surface, input.location),
+        GaussType::Vinert => {
+            face_volume_estimate(surface, input.location, input.coeff, input.by_point)
+        }
+    }
+}
+
+/// Fixed-order signed-volume magnitude of the trimmed face along its boundary, `None` for
+/// a natural face or when the estimate is not a finite positive magnitude (#718).
+fn face_volume_estimate(
+    surface: &mut BRepGPropFace,
+    location: martensite_tkmath::gp::Point3,
+    coeff: &[f64],
+    by_point: bool,
+) -> Result<Option<f64>, Failure> {
+    let face = surface.get_face();
+    if face.nb_children() == 0 {
+        return Ok(None);
+    }
+    let mut domain = super::domain::BRepGPropDomain::new();
+    domain.init_face(&face)?;
+    let mut out = GaussProps::default();
+    BRepGPropGauss::new(GaussType::Vinert).compute_domain(
+        surface,
+        &mut domain,
+        location,
+        coeff,
+        by_point,
+        &mut out,
+    )?;
+    let volume = out.mass.abs();
+    Ok((volume.is_finite() && volume > 0.0).then_some(volume))
+}
+
+/// Fixed-order signed-volume magnitude of the parameter box of `surface` (#718).
+fn box_volume(
+    surface: &BRepGPropFace,
+    location: martensite_tkmath::gp::Point3,
+    coeff: &[f64],
+    by_point: bool,
+) -> Result<f64, Failure> {
+    let mut out = GaussProps::default();
+    BRepGPropGauss::new(GaussType::Vinert)
+        .compute_natural(surface, location, coeff, by_point, &mut out)?;
+    let volume = out.mass.abs();
+    Ok(if volume.is_finite() { volume } else { 0.0 })
 }
 
 /// The fixed-order area of the trimmed face along its boundary, `None` for a natural face
@@ -164,7 +280,8 @@ impl AdaptiveRun<'_, '_> {
                 // nearly vanishes (a pole, a degenerate iso) is not refined to a relative
                 // target its noise cannot meet.
                 let scale = mass.abs().max(self.input.u_mass_scale);
-                self.state.eps_u = 0.1 * self.input.epsilon * scale;
+                let budget = 0.1 * self.input.epsilon * scale / (self.input.boundary_count as f64);
+                self.state.eps_u = budget.max(self.input.u_roundoff_floor);
                 self.state.error_u = self.u.error[..j].iter().sum();
                 let refine = self.is_verify && self.state.error_u > self.state.eps_u;
                 if !(refine || k_end == 1) {

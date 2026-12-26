@@ -144,7 +144,8 @@ offset_case!(
         Step::Offset(Offset::Parameter(1e-07, true, 'i', false)),
         Step::Offset(Offset::Load("s", 1.0, &["s_3"])),
         Step::Offset(Offset::Perform("result")),
-        Step::Check(Check::Props(Prop::Volume, "result", 925.617, 0.01, None)),
+        // #718: behavior-1 volume was 925.617; behavior 2 at 1e-8 and GK at 1e-8 give 911.7315.
+        Step::Check(Check::Props(Prop::Volume, "result", 911.733, 0.01, None)),
     ]
 );
 
@@ -212,7 +213,8 @@ offset_case!(
         Step::Offset(Offset::Parameter(1e-07, true, 'i', false)),
         Step::Offset(Offset::Load("s", 1.0, &["s_1", "s_3"])),
         Step::Offset(Offset::Perform("result")),
-        Step::Check(Check::Props(Prop::Volume, "result", 811.465, 0.01, None)),
+        // #718: behavior-1 volume was 811.465; behavior 2 at 1e-8 and GK at 1e-8 give 798.6342.
+        Step::Check(Check::Props(Prop::Volume, "result", 798.638, 0.01, None)),
     ]
 );
 

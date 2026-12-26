@@ -195,6 +195,30 @@ impl BRepGPropVinert {
         self.perform_adaptive(surface, domain, VinertBound::Location, eps)
     }
 
+    /// Behavior-2 adaptive `Perform(S, D, Eps)` with continuity-break splitting and
+    /// strict inner/boundary refinement (#718).
+    pub(super) fn perform_domain_eps_observed(
+        &mut self,
+        surface: &mut BRepGPropFace,
+        domain: &mut BRepGPropDomain,
+        eps: f64,
+    ) -> Result<(f64, bool), Failure> {
+        let (coeff, by_point) = self.coefficients(VinertBound::Location)?;
+        let mut out = gauss_props(&self.base);
+        let mut gauss = BRepGPropGauss::new(GaussType::Vinert);
+        let (error, exhausted) = gauss.compute_adaptive_observed(
+            surface,
+            domain,
+            self.base.loc,
+            eps,
+            (&coeff, by_point),
+            &mut out,
+        )?;
+        store_gauss_props(&mut self.base, &out);
+        self.epsilon = error;
+        Ok((error, exhausted))
+    }
+
     /// `Perform(S, D, O)`; `props.perform_domain_origin(&mut face, &mut domain, o)?`.
     pub fn perform_domain_origin(
         &mut self,

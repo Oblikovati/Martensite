@@ -1,5 +1,8 @@
 //! Unit tests of the behavior-2 inner-integral inputs (#700).
-use super::{box_area, continuity_breaks, face_area_estimate, inner_mass_scale, merged_knots};
+use super::{
+    box_area, box_volume, continuity_breaks, face_area_estimate, face_volume_estimate,
+    inner_mass_scale, merged_knots, unsigned_box_volume,
+};
 use crate::brep_builder_api::BRepBuilderAPIMakeFace;
 use crate::brep_gprop::BRepGPropFace;
 use martensite_tkernel::ncollection::Array1;
@@ -120,4 +123,31 @@ fn boundary_knots_split_a_pcurve_where_it_crosses_the_surface_knots() {
     crossed.dedup();
     // Both u-direction edges cross the inner knots 1, 2 and 3; the v edges cross none.
     assert_eq!(crossed, vec![1., 2., 3.]);
+}
+
+#[test]
+fn volume_scales_match_signed_cone_volume_for_extruded_strip() {
+    // Strip lies in y = 0 with outward normal along -y (x along +x, z along +z), so from
+    // location (0, 3, 0) the signed cone volume is (1/3) * distance * area = 1 * area.
+    let mut tool = extrusion_tool(straight_spline(), (1., 3.));
+    let loc = Point3::new(0., 3., 0.);
+    let expected = 2. * (tool_point_x(&tool, 3.) - tool_point_x(&tool, 1.));
+    let box_vol = box_volume(&tool, loc, &[0., 0., 0.], true).unwrap();
+    let face_vol = face_volume_estimate(&mut tool, loc, &[0., 0., 0.], true)
+        .unwrap()
+        .unwrap();
+    assert!((box_vol - expected).abs() <= 1e-9 * expected, "{box_vol}");
+    assert!((face_vol - expected).abs() <= 1e-9 * expected, "{face_vol}");
+}
+
+#[test]
+fn unsigned_box_volume_stays_positive_on_coplanar_cancelling_face() {
+    // Location lies in the strip plane y = 0, so signed cone volume vanishes while the
+    // unsigned scale stays positive for the Vinert round-off guard (#718).
+    let tool = extrusion_tool(straight_spline(), (1., 3.));
+    let loc = Point3::new(0., 0., 0.);
+    let signed = box_volume(&tool, loc, &[0., 0., 0.], true).unwrap();
+    let unsigned = unsigned_box_volume(&tool, loc, &[0., 0., 0.], true).unwrap();
+    assert!(signed.abs() < 1e-12, "signed={signed}");
+    assert!(unsigned > 1.0, "unsigned={unsigned}");
 }
