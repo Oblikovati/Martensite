@@ -29,9 +29,11 @@ Behavior 2 gets these rules for the inner U integral and the boundaries:
    `bopcommon_complex::H7`, `draft_angle_i2/i5`, `tolblend_simple_b7/c2`, `simple_t5`).
 4. The outer V spans of a natural face start at the `CN` breaks of the surface in V, and
    do not use the U bounds that `VKnots` gives for non-quadrics.
-5. A line pcurve starts its spans where it crosses a `CN` break of the surface in U or V.
-   The pipe face of `bug31631` crosses many V knots of its surface along one straight
-   boundary.
+5. A pcurve starts its spans where it crosses a `CN` break of the surface in U or V. The
+   crossings are bracketed on 16 samples per native span and bisected. The pipe face of
+   `bug31631` crosses many V knots along one straight boundary. The torus of `bug26138`
+   that is read back from IGES has spline pcurves that cross the surface knots. Without
+   the split, its two-order estimate was too small and its area was 1.7e-4 off.
 
 All changed baselines, with their independent evidence, are in [baselines.md](baselines.md).
 

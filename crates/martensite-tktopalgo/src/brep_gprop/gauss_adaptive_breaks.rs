@@ -1,60 +1,98 @@
-//! The boundary knots of behavior 2: where a straight boundary curve crosses the continuity
-//! breaks of the surface (#700).
+//! The boundary knots of behavior 2: where a boundary curve crosses the continuity breaks
+//! of the surface (#700).
 use super::face::BRepGPropFace;
 use super::gauss_adaptive_u::{continuity_breaks, merged_knots};
 use martensite_tkernel::standard::Failure;
-use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
-use martensite_tkmath::geom_abs::CurveType;
 
-/// The knots of a boundary joined with the parameters where a line pcurve crosses a `CN`
+/// Samples per span of the native knots when searching for crossings.
+const SAMPLES_PER_SPAN: usize = 16;
+/// Bisection steps; 60 halvings reach the binary64 resolution of any span.
+const BISECTIONS: usize = 60;
+
+/// The knots of a boundary joined with the parameters where its pcurve crosses a `CN`
 /// break of the surface in U or V. The outer integrand is not smooth there, so a span that
-/// crosses one converges slowly (the pipe face of `bug31631` ran out of bisections).
-/// Other pcurves keep their own knots.
+/// crosses one converges slowly and its two-order error estimate can be too small (the pipe
+/// face of `bug31631` ran out of bisections; the torus of `bug26138` read back from IGES
+/// missed its target). A dense break cluster is kept: at the rim of the approximated offset
+/// faces of `bug23706_3` it marks a folded band whose area a fine classified grid confirms.
 ///
-/// `let knots = boundary_knots(&tool, &native, (0., 1.))?;`
-pub(super) fn boundary_knots(
-    surface: &BRepGPropFace,
-    native: &[f64],
-    (l1, l2): (f64, f64),
-) -> Result<Vec<f64>, Failure> {
-    if surface.curve.get_type()? != CurveType::Line {
-        return Ok(native.to_vec());
-    }
-    let (start, direction) = surface.d12d(l1)?;
+/// `let knots = boundary_knots(&tool, &native)?;`
+pub(super) fn boundary_knots(surface: &BRepGPropFace, native: &[f64]) -> Result<Vec<f64>, Failure> {
+    let samples = sampled_points(surface, native)?;
     let mut crossings = Vec::new();
-    for (in_u, origin, speed) in [
-        (true, start.x(), direction.x()),
-        (false, start.y(), direction.y()),
-    ] {
-        let breaks = continuity_breaks(surface, in_u)?;
-        crossings.extend(line_crossings(&breaks, origin, speed, (l1, l2)));
+    for in_u in [true, false] {
+        for level in continuity_breaks(surface, in_u)? {
+            crossings.extend(level_crossings(surface, &samples, in_u, level)?);
+        }
     }
     Ok(merged_knots(native, &crossings))
 }
 
-/// The parameters in `(l1, l2)` where `origin + (l - l1) * speed` meets one of `breaks`;
-/// none when the line does not move in that direction.
-fn line_crossings(breaks: &[f64], origin: f64, speed: f64, (l1, l2): (f64, f64)) -> Vec<f64> {
-    if speed == 0.0 {
-        return Vec::new();
+/// The pcurve parameters and points at `SAMPLES_PER_SPAN` steps of every native span.
+fn sampled_points(
+    surface: &BRepGPropFace,
+    native: &[f64],
+) -> Result<Vec<(f64, [f64; 2])>, Failure> {
+    let mut samples = Vec::new();
+    for span in native.windows(2) {
+        for step in 0..SAMPLES_PER_SPAN {
+            let l = span[0] + (span[1] - span[0]) * step as f64 / SAMPLES_PER_SPAN as f64;
+            samples.push((l, uv(surface, l)?));
+        }
     }
-    let (low, high) = if l1 < l2 { (l1, l2) } else { (l2, l1) };
-    breaks
-        .iter()
-        .map(|b| l1 + (b - origin) / speed)
-        .filter(|l| low < *l && *l < high)
-        .collect()
+    if let Some(last) = native.last() {
+        samples.push((*last, uv(surface, *last)?));
+    }
+    Ok(samples)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::line_crossings;
+fn uv(surface: &BRepGPropFace, l: f64) -> Result<[f64; 2], Failure> {
+    let point = surface.value2d(l)?;
+    Ok([point.x(), point.y()])
+}
 
-    #[test]
-    fn crossings_are_the_inner_break_parameters_of_the_line() {
-        // v = 2 + 0.5 (l - 1) meets v = 2.5 at l = 2 and v = 3 at l = 3; v = 1 and 9 are outside.
-        let found = line_crossings(&[1., 2.5, 3., 9.], 2., 0.5, (1., 5.));
-        assert_eq!(found, vec![2., 3.]);
-        assert!(line_crossings(&[2.5], 2., 0., (1., 5.)).is_empty());
+/// The parameters strictly between samples where the U (or V) coordinate of the pcurve
+/// passes `level`, each refined by bisection of the bracketing sample pair.
+fn level_crossings(
+    surface: &BRepGPropFace,
+    samples: &[(f64, [f64; 2])],
+    in_u: bool,
+    level: f64,
+) -> Result<Vec<f64>, Failure> {
+    let axis = usize::from(!in_u);
+    let mut found = Vec::new();
+    let last = samples.len().saturating_sub(1);
+    for (index, pair) in samples.windows(2).enumerate() {
+        let (a, b) = (pair[0].1[axis] - level, pair[1].1[axis] - level);
+        // A sample exactly on the break, reached from off it, is the crossing itself (the
+        // ends are knots already; a pcurve that runs along the break crosses nothing).
+        if b == 0.0 && a != 0.0 && index + 1 < last {
+            found.push(pair[1].0);
+        }
+        if a == 0.0 || b == 0.0 || (a < 0.0) == (b < 0.0) {
+            continue;
+        }
+        found.push(bisected(surface, (pair[0].0, a), pair[1].0, (axis, level))?);
     }
+    Ok(found)
+}
+
+/// The parameter in `(l0, l1)` where the coordinate `axis` of the pcurve meets `level`,
+/// given the signed offset `f0` at `l0` (the offset at `l1` has the other sign).
+fn bisected(
+    surface: &BRepGPropFace,
+    (mut l0, mut f0): (f64, f64),
+    mut l1: f64,
+    (axis, level): (usize, f64),
+) -> Result<f64, Failure> {
+    for _ in 0..BISECTIONS {
+        let mid = 0.5 * (l0 + l1);
+        let f = uv(surface, mid)?[axis] - level;
+        if (f < 0.0) == (f0 < 0.0) {
+            (l0, f0) = (mid, f);
+        } else {
+            l1 = mid;
+        }
+    }
+    Ok(0.5 * (l0 + l1))
 }

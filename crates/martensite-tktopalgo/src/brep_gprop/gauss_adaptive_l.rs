@@ -79,7 +79,7 @@ impl AdaptiveRun<'_, '_> {
         let mut knots = knots_of(surface.l_int_subs()?, |k| surface.l_knots(k))?;
         let range = (surface.first_parameter()?, surface.last_parameter()?);
         if self.strict_refinement {
-            knots = super::gauss_adaptive_breaks::boundary_knots(surface, &knots, range)?;
+            knots = super::gauss_adaptive_breaks::boundary_knots(surface, &knots)?;
         }
         Ok(Some(Boundary {
             rules,

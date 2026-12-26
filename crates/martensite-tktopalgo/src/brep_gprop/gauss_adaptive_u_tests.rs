@@ -94,3 +94,30 @@ fn face_area_estimate_of_a_trimmed_strip_is_its_area() {
         "estimate {estimate}, expected {expected}"
     );
 }
+
+#[test]
+fn boundary_knots_split_a_pcurve_where_it_crosses_the_surface_knots() {
+    let mut tool = extrusion_tool(straight_spline(), (0.5, 3.5));
+    let face = tool.get_face();
+    let mut domain = crate::brep_gprop::BRepGPropDomain::new();
+    domain.init_face(&face).unwrap();
+    let mut crossed = Vec::new();
+    while domain.more() {
+        if tool.load_edge(&domain.value().unwrap()).unwrap() {
+            let native = [
+                tool.first_parameter().unwrap(),
+                tool.last_parameter().unwrap(),
+            ];
+            let knots =
+                crate::brep_gprop::gauss_adaptive_breaks::boundary_knots(&tool, &native).unwrap();
+            for l in &knots[1..knots.len() - 1] {
+                crossed.push((tool.value2d(*l).unwrap().x() * 1e6).round() / 1e6);
+            }
+        }
+        domain.next().unwrap();
+    }
+    crossed.sort_by(f64::total_cmp);
+    crossed.dedup();
+    // Both u-direction edges cross the inner knots 1, 2 and 3; the v edges cross none.
+    assert_eq!(crossed, vec![1., 2., 3.]);
+}

@@ -56,6 +56,18 @@ the meshes.
 | IGES PRO20358-W10 | 43503.462 | 43502.299 | mesh 43502.257 at deflection 0.005 |
 | IGES PRO20358-W11 | 15104.295 | 15104.059 | mesh 15104.106 at deflection 0.005 |
 | `bugs_modalg_4::bug77_2`, `result_1` | 1.08e+07 | 1.08003e+07 | its B-spline face is 4029860.2 at 1e-8 in both engines; at 1e-4 behavior 1 gives 4029783 and behavior 2 gives 4030050, both within the 1e-4 target |
-| `bugs_modalg_7::bug32447_4`, reported error | 5.3394e-05 | 5.35023e-05 | the area 691.348 does not change; behavior 2 adds the boundary and inner estimates |
+| `bugs_modalg_7::bug32447_4`, `r1` | 691.348, error 5.3394e-05 | 690.522, error 1.08269e-07 | behavior 1 at 1e-6 gives 690.518; behavior 2 at 1e-10 gives 690.5221 |
+| `bugs_modalg_4::bug77_2`, `result_0` Ixy | 1.05079e+10 | 1.05078e+10 | a change of 1e-5 relative, inside the 1e-4 target |
+| `bugs_modalg_5::bug23706_3` | 1.67216 | 57.547 | see below |
 
-No case had a mesh series that agreed with the old value.
+## The folded rim of bug23706_3
+
+The three B-spline faces of `bug23706_3` have about 150 surface knots packed into the last
+1e-5 of their V range. The surface folds there. Meshes (1.676, 1.706, 1.716) and a
+400 x 400 classified grid (0.168, 0.730, 0.639 per face) do not sample that band, and they
+agree with behavior 1 at 1e-4. They do not agree with behavior 1 at 1e-6, which gives 45.5
+for one face. A classified grid of 400 x 4000 points over the last 1e-4 of V alone gives
+4.743, 29.644 and 23.746. Behavior 2 gives 4.784, 29.188 and 23.435 for the whole faces.
+So the parametric area of the faces is about 57.5, and the old value missed the band.
+
+No other case had a mesh series or grid that agreed with the old value.

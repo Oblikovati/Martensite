@@ -150,7 +150,8 @@ offset_case!(
         Step::View(ViewStep::Donly(&["result"])),
         Step::View(ViewStep::Fit),
         Step::Check(Check::Shape("result")),
-        Step::Check(Check::Props(Prop::Area, "result", 1.67216, 0.01, None)),
+        // #700: 1.67216 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 57.547, 0.01, None)),
     ]
 );
 
