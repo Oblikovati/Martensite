@@ -54,6 +54,8 @@ pub mod face_blend_revolved_698;
 pub mod face_blend_tilted_698;
 #[path = "../fillet_contour_regressions.rs"]
 pub mod fillet_contour_regressions;
+#[path = "../fillet_p0_699.rs"]
+pub mod fillet_p0_699;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
 #[path = "../hole_and_tiny_face_699.rs"]

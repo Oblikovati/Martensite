@@ -13,7 +13,7 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::{Geom2dBSplineCurve, Geom2dCurve, Geom2dTrimmedCurve};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
-use martensite_tkg3d::top_abs::{Orientation, ShapeEnum, reverse};
+use martensite_tkg3d::top_abs::{Orientation, ShapeEnum, compose, reverse};
 use martensite_tkgeomalgo::geom_fill::{
     GeomFillBoundary, GeomFillConstrainedFilling, GeomFillSimpleBound,
 };
@@ -25,7 +25,7 @@ use martensite_tkmath::gp::{Point2, Vector2};
 
 /// `ToricRotule(fac, s1, s2, c1, c2)`: three planes, the face perpendicular to the two
 /// others, and two constant fillets of the same radius.
-fn toric_rotule(
+pub(super) fn toric_rotule(
     fac: &BRepAdaptorSurface,
     s1: &BRepAdaptorSurface,
     s2: &BRepAdaptorSurface,
@@ -141,8 +141,14 @@ impl ChFi3dFilBuilder {
         next_side(&mut ori, &mut off1, oris, orisff1, 1);
         let (mut op1, mut op2) = (Orientation::Forward, Orientation::Forward);
         if piv.yapiv {
+            // `concave_side` returns orientations relative to the oriented faces, whereas
+            // `make_rotule` applies them to the raw plane normals, so compose with face
+            // orientations before reversing (#699).
             let (_, o1, o2) = concave_side(&hbrs[0], &hbrs[1], &piv.edge)?;
-            (op1, op2) = (o1, o2);
+            (op1, op2) = (
+                compose(o1, ctx.ff[0].orientation()),
+                compose(o2, ctx.ff[1].orientation()),
+            );
         }
         let (op1, op2) = (reverse(op1), reverse(op2));
         let radius = constant_radius(&spine_of(&tc.st[0])?, "PerformTwoCorner")?.unwrap_or(0.);
