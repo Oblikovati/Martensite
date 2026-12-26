@@ -273,14 +273,14 @@ dependencies = [
 
 [[package]]
 name = "martensite-cmath"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "metallic",
 ]
 
 [[package]]
 name = "martensite-tkbo"
-version = "0.9.4"
+version = "0.10.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbool"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbo",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbrep"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkcaf"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbo",
@@ -344,14 +344,14 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkcdf"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-tkernel",
 ]
 
 [[package]]
 name = "martensite-tkde"
-version = "0.10.2"
+version = "0.11.0"
 dependencies = [
  "martensite-tkbrep",
  "martensite-tkernel",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeobj"
-version = "0.14.4"
+version = "0.15.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeply"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkernel"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "allocator-api2",
  "bytemuck",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkfillet"
-version = "0.9.5"
+version = "0.10.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbo",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkg2d"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkg3d"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkgeomalgo"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkgeombase"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkhlr"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tklcaf"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-tkcdf",
  "martensite-tkernel",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkmath"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkmesh"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "allocator-api2",
  "martensite-cmath",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkprim"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkrwmesh"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkservice"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "dispatch2",
  "flate2",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkshhealing"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tktopalgo"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkv3d"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkvcaf"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "martensite-tkbrep",
  "martensite-tkcaf",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkxcaf"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "martensite-tkbrep",
  "martensite-tkcaf",
