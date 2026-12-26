@@ -1698,6 +1698,7 @@ martensite-tkfillet	FaceBlendOptions	shareable	immutable value or Send + Sync ha
 martensite-tkfillet	FaceInterference	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilSpine	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilletPoint	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	FilletSectionMode	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilletShape	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilletSurfBuilder	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilletSurfInternalBuilder	shareable	immutable value or Send + Sync handle/builder contract
@@ -1733,7 +1734,6 @@ martensite-tkfillet	SurfRstInverses	shareable	immutable value or Send + Sync han
 martensite-tkfillet	SurfRstWalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Tensor	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	TypeOfConcavity	shareable	immutable value or Send + Sync handle/builder contract
-martensite-tkfillet	FilletSectionMode	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkSettings	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	WalkingTolerances	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg2d	Adaptor2dCurve2dBase	shareable	immutable value or Send + Sync handle/builder contract

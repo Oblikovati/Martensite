@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbo"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "martensite-cmath",
  "martensite-geometry-raster",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkernel"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "allocator-api2 0.4.0",
  "bytemuck",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkfillet"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "martensite-boolean-cases",
  "martensite-cmath",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkgeomalgo"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
