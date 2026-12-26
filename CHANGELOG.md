@@ -15,6 +15,7 @@ follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).
+- Fixed two `martensite-tkfillet` edge-fillet gaps (#699): lowered the G1 face-tangency threshold in `chfi3d::is_tangent_faces` from `0.1` rad to `1e-2` rad so nearly-flat sharp ridges (such as a 179 deg roof ridge) are filleted instead of skipped as tangent, and routed equal-radius convex fillets meeting a sharp concave pivot on orthogonal planes directly to the analytic horn-torus corner with composed face orientations instead of mitering the two cylinders.
 
 ## [0.19.0] - 2026-12-26
 

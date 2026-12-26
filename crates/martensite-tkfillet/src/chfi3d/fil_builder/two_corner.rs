@@ -3,10 +3,11 @@
 //! a filling) between the fillets, the common face and the pivot.
 use super::ChFi3dFilBuilder;
 use crate::chfi_ds::{
-    CommonPoint, FaceInterference, State, StripeHandle, SurfData, SurfDataHandle, lock, shared,
+    CommonPoint, FaceInterference, State, StripeHandle, SurfData, SurfDataHandle, TypeOfConcavity,
+    lock, shared,
 };
 use crate::chfi3d::builder::{spine_of, two_stripes_at};
-use crate::chfi3d::{InFront, index_of_surf_data, is_in_front};
+use crate::chfi3d::{InFront, define_connect_type, index_of_surf_data, is_in_front};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
 use martensite_tkbrep::brep_lprop::BRepLPropCLProps;
@@ -257,7 +258,7 @@ impl ChFi3dFilBuilder {
             if !self.base.done {
                 return self.corner_by_plate(tc.index, 2);
             }
-        } else if c1rotule {
+        } else if c1rotule && !pivot_opposes_fillets(tc, &piv, &ff1, &ff2)? {
             self.knee_by_inter(tc)?;
         }
         if c1biseau || self.base.done {
@@ -333,4 +334,32 @@ pub(super) struct CornerFaces {
 /// A face adaptor restricted to the face.
 pub(super) fn face_adaptor(f: &Face) -> Result<Handle<BRepAdaptorSurface>, Failure> {
     Ok(Handle::new(BRepAdaptorSurface::with_face(f, true)?))
+}
+
+/// Whether two equal-radius convex fillets on orthogonal planes meet at a sharp concave
+/// pivot edge between `ff1` and `ff2` (`toric_rotule` eligible). Routing directly to
+/// `corner_surface` sweeps the exact rolling-ball horn torus around the concave pivot
+/// instead of mitering the two cylinders (#699). Curved or concave-fillet corners keep
+/// `knee_by_inter` to preserve exact intersection tolerances and existing outside-corner
+/// topology.
+fn pivot_opposes_fillets(
+    tc: &TwoCorner,
+    piv: &Pivot,
+    ff1: &Face,
+    ff2: &Face,
+) -> Result<bool, Failure> {
+    if !piv.yapiv || !tc.res.sameside {
+        return Ok(false);
+    }
+    let c0 = lock(&spine_of(&tc.st[0])?).get_type_of_concavity();
+    let c1 = lock(&spine_of(&tc.st[1])?).get_type_of_concavity();
+    if c0 != TypeOfConcavity::Convex || c1 != TypeOfConcavity::Convex {
+        return Ok(false);
+    }
+    if define_connect_type(&piv.edge, ff1, ff2, 1.0e-5, true)? != TypeOfConcavity::Concave {
+        return Ok(false);
+    }
+    let hfaco = face_adaptor(&tc.res.face)?;
+    let hbrs = [face_adaptor(ff1)?, face_adaptor(ff2)?];
+    super::two_corner_fill::toric_rotule(&hfaco, &hbrs[0], &hbrs[1], [&tc.st[0], &tc.st[1]])
 }
