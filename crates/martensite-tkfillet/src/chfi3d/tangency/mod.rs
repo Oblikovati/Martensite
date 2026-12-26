@@ -83,12 +83,18 @@ fn continuity_sample(
         && analysis.status_error() == Some(LocalAnalysisStatusErrorType::NullSecondDerivative))
     .then_some(true))
 }
+/// Angular tolerance in radians below which adjacent face normals count as G1-tangent
+/// (~0.573 deg, matching the builder's default `angular` tolerance of 1e-2 rad). Replaces
+/// OCCT's 0.1 rad (5.73 deg) threshold that rejected nearly-flat sharp ridges such as a
+/// 179 deg roof ridge (#699).
+pub(crate) const TANGENCY_G1_TOL: f64 = 1.0e-2;
+
 fn continuity_tolerances(tolerance: f64) -> SurfaceContinuityTolerances {
     SurfaceContinuityTolerances {
         eps_c0: tolerance,
         eps_c1: 0.1,
         eps_c2: 0.1,
-        eps_g1: 0.1,
+        eps_g1: TANGENCY_G1_TOL,
         ..Default::default()
     }
 }

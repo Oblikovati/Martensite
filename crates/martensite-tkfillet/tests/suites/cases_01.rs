@@ -42,6 +42,8 @@ pub mod encoderegularity_a6;
 pub mod encoderegularity_a7;
 #[path = "../fillet_contour_regressions.rs"]
 pub mod fillet_contour_regressions;
+#[path = "../fillet_p0_699.rs"]
+pub mod fillet_p0_699;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
 #[path = "../issue_4349_hex_cone_seam.rs"]
