@@ -1,5 +1,7 @@
 #[path = "../bfuseblend_a1.rs"]
 pub mod bfuseblend_a1;
+#[path = "../blend_section_laws_698.rs"]
+pub mod blend_section_laws_698;
 #[path = "../blend_simple_b1.rs"]
 pub mod blend_simple_b1;
 #[path = "../blend_simple_b2.rs"]
@@ -26,6 +28,8 @@ pub mod buildevol_b1;
 pub mod buildevol_b2;
 #[path = "../buildevol_b3.rs"]
 pub mod buildevol_b3;
+#[path = "../corner_setback_698.rs"]
+pub mod corner_setback_698;
 #[path = "../encoderegularity_a1.rs"]
 pub mod encoderegularity_a1;
 #[path = "../encoderegularity_a2.rs"]
@@ -40,6 +44,12 @@ pub mod encoderegularity_a5;
 pub mod encoderegularity_a6;
 #[path = "../encoderegularity_a7.rs"]
 pub mod encoderegularity_a7;
+#[path = "../face_blend_698.rs"]
+pub mod face_blend_698;
+#[path = "../face_blend_revolved_698.rs"]
+pub mod face_blend_revolved_698;
+#[path = "../face_blend_tilted_698.rs"]
+pub mod face_blend_tilted_698;
 #[path = "../fillet_contour_regressions.rs"]
 pub mod fillet_contour_regressions;
 #[path = "../general_fuse_blend_assembly.rs"]

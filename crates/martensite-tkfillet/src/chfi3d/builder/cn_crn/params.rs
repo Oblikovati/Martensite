@@ -27,34 +27,33 @@ impl ChFi3dBuilder {
             self.end_param(c, (ic, icplus), icmoins, false)?;
             self.end_param(c, (icplus, ic), icplus2, true)?;
         }
-        let sommet = BRepTool::pnt(&c.v1)?;
-        let (mut dist1, mut dist2) = (vec![0.0; c.nedge], vec![0.0; c.nedge]);
-        let mut distance = 0.0;
-        if !c.deuxconges {
-            for ic in 0..c.nedge {
-                if c.sharp[ic] {
-                    continue;
-                }
-                (dist1[ic], dist2[ic]) = self.end_distances(c, ic, sommet)?;
-                distance = f64::max(distance, dist1[ic]);
-                distance = f64::max(distance, dist2[ic]);
-            }
-        }
+        let (dist1, dist2, distance) = self.max_end_distances(c)?;
         if !c.deuxconges && !c.deuxcgnontg {
-            for ic in 0..c.nedge {
-                if c.sharp[ic] {
-                    offset_sharp(c, ic, distance)?;
-                } else if !c.distmini {
-                    offset_contour(c, ic, distance, (dist1[ic], dist2[ic]));
-                }
-            }
+            apply_corner_offsets(c, distance, (&dist1, &dist2))?;
         }
         Ok(())
     }
 
+    /// Distances to the corner vertex of all contour ends and their maximum.
+    fn max_end_distances(&self, c: &Corner) -> Result<(Vec<f64>, Vec<f64>, f64), Failure> {
+        let sommet = BRepTool::pnt(&c.v1)?;
+        let (mut dist1, mut dist2) = (vec![0.0; c.nedge], vec![0.0; c.nedge]);
+        let mut distance = 0.0;
+        if c.deuxconges {
+            return Ok((dist1, dist2, distance));
+        }
+        for ic in 0..c.nedge {
+            if c.sharp[ic] {
+                continue;
+            }
+            (dist1[ic], dist2[ic]) = self.end_distances(c, ic, sommet)?;
+            distance = f64::max(distance, f64::max(dist1[ic], dist2[ic]));
+        }
+        Ok((dist1, dist2, distance))
+    }
+
     /// `p(a, b)` and `i(a, b)` of the end of the edge `a` toward `b`: the vertex on a
-    /// sharp edge (unless already on a continuing edge), else the end of the contour or,
-    /// when it meets its other neighbour `other`, the parameter of that meeting.
+    /// sharp edge (unless already on a continuing edge), else the contour end parameter.
     fn end_param(
         &self,
         c: &mut Corner,
@@ -70,14 +69,7 @@ impl ChFi3dBuilder {
             return Ok(());
         }
         c.i[a][b] = index_of_surf_data(&c.v1, c.cd(a)?)?.0;
-        let met = if second { c.oksea[a] } else { c.oksea[other] };
-        c.p[a][b] = if met {
-            c.p[a][other]
-        } else {
-            let side = if second { 3 - c.jf[a] } else { c.jf[a] };
-            calcul_param(c.cd(a)?, side, c.i[a][b], c.sens[a] == 1)?
-        };
-        Ok(())
+        contour_end_param(c, (a, b), other, second)
     }
 
     /// The distances to the vertex of the ends of the contour `ic` toward its previous
@@ -95,6 +87,53 @@ impl ChFi3dBuilder {
         }
         Ok((d[0], d[1]))
     }
+}
+
+/// Sets `c.p[a][b]` for a contour: its setback when given, its preserved pre-setback
+/// meeting with `b`, its meeting with `other`, or the end parameter of its surface data.
+fn contour_end_param(
+    c: &mut Corner,
+    (a, b): (usize, usize),
+    other: usize,
+    second: bool,
+) -> Result<(), Failure> {
+    if let Some(target) = c.setback[a] {
+        c.p[a][b] = target;
+        return Ok(());
+    }
+    let pair_gap = if second { b } else { a };
+    if c.met[pair_gap] {
+        return Ok(());
+    }
+    let other_gap = if second { a } else { other };
+    c.p[a][b] = if c.oksea[other_gap] || c.met[other_gap] {
+        c.p[a][other]
+    } else {
+        let side = if second { 3 - c.jf[a] } else { c.jf[a] };
+        calcul_param(c.cd(a)?, side, c.i[a][b], c.sens[a] == 1)?
+    };
+    Ok(())
+}
+
+/// Offsets sharp edges and non-setback contours to `distance` from the vertex.
+fn apply_corner_offsets(
+    c: &mut Corner,
+    distance: f64,
+    (dist1, dist2): (&[f64], &[f64]),
+) -> Result<(), Failure> {
+    let has_setback = c.setback[..c.nedge].iter().any(Option::is_some);
+    for ic in 0..c.nedge {
+        if c.sharp[ic] {
+            offset_sharp(c, ic, distance)?;
+        } else if let Some(target) = c.setback[ic] {
+            // The section at the setback ends the contour on both faces.
+            let (icplus, icmoins) = indices(c.nedge, ic);
+            (c.p[ic][icmoins], c.p[ic][icplus]) = (target, target);
+        } else if !c.distmini {
+            offset_contour(c, ic, distance, (dist1[ic], dist2[ic]), has_setback);
+        }
+    }
+    Ok(())
 }
 
 /// The parameter on the sharp edge `ic` moved from the vertex by the 3d `distance`
@@ -116,32 +155,49 @@ fn offset_sharp(c: &mut Corner, ic: usize, distance: f64) -> Result<(), Failure>
     Ok(())
 }
 
+/// Moves parameter `p` away from the corner vertex by `delta` along `sens`.
+fn shift_param(p: &mut f64, sens: i32, delta: f64) {
+    if sens == 1 {
+        *p += delta;
+    } else {
+        *p -= delta;
+    }
+}
+
+/// Moves `parold` to `parnew` when `parnew` lies farther from the vertex along `sens`.
+fn keep_farther(parold: &mut f64, parnew: f64, sens: i32) {
+    if (sens == 1 && parnew > *parold) || (sens != 1 && parnew < *parold) {
+        *parold = parnew;
+    }
+}
+
 /// The ends of the contour `ic` moved along the contour to the distance of the farthest
 /// end, a meeting much nearer to the vertex being dropped.
-fn offset_contour(c: &mut Corner, ic: usize, distance: f64, (dist1, dist2): (f64, f64)) {
+fn offset_contour(
+    c: &mut Corner,
+    ic: usize,
+    distance: f64,
+    (dist1, dist2): (f64, f64),
+    has_setback: bool,
+) {
     let (icplus, icmoins) = indices(c.nedge, ic);
     if !c.oksea[icmoins] || distance > 1.3 * dist1 {
-        let ec = distance - dist1;
         if c.oksea[icmoins] {
             c.oksea[icmoins] = false;
             c.inters = false;
         }
-        if c.sens[ic] == 1 {
-            c.p[ic][icmoins] += ec;
-        } else {
-            c.p[ic][icmoins] -= ec;
-        }
+        shift_param(&mut c.p[ic][icmoins], c.sens[ic], distance - dist1);
     }
     if !c.oksea[ic] || distance > 1.3 * dist2 {
         if c.oksea[ic] {
             c.oksea[ic] = false;
             c.inters = false;
         }
-        if c.nconges != 1 {
-            let (parold, parnew) = (c.p[ic][icplus], c.p[ic][icmoins]);
-            if (c.sens[ic] == 1 && parnew > parold) || (c.sens[ic] != 1 && parnew < parold) {
-                c.p[ic][icplus] = c.p[ic][icmoins];
-            }
+        if has_setback && c.oksea[icmoins] {
+            shift_param(&mut c.p[ic][icplus], c.sens[ic], distance - dist2);
+        } else if c.nconges != 1 {
+            let other = c.p[ic][icmoins];
+            keep_farther(&mut c.p[ic][icplus], other, c.sens[ic]);
         }
     }
 }
@@ -162,17 +218,18 @@ impl ChFi3dBuilder {
             let pe = BRepAdaptorCurve::with_edge(&c.evive[ic])?.value(c.p[ic][icplus])?;
             let (mut cp1, mut cp2) = (CommonPoint::new(), CommonPoint::new());
             let (mut d1, mut d2) = (0.0, 0.0);
-            if !c.sharp[icplus] {
+            let check_plus = !c.sharp[icplus] && c.setback[icplus].is_none();
+            let check_moins = !c.sharp[icmoins] && c.setback[icmoins].is_none();
+            if check_plus {
                 cp1 = end_point(c, icplus, c.i[icplus][ic], 3 - c.jf[icplus])?;
                 d1 = cp1.point().distance(&sommet);
             }
-            if !c.sharp[icmoins] {
+            if check_moins {
                 cp2 = end_point(c, icmoins, c.i[icmoins][ic], c.jf[icmoins])?;
                 d2 = cp2.point().distance(&sommet);
             }
-            let samecompoint = !c.sharp[icmoins]
-                && !c.sharp[icplus]
-                && cp1.point().distance(&cp2.point()) < 1.0e-4;
+            let samecompoint =
+                check_moins && check_plus && cp1.point().distance(&cp2.point()) < 1.0e-4;
             let ds = pe.distance(&sommet);
             if (ds < d1 || ds < d2) && !samecompoint {
                 if d2 < d1 && cp1.is_on_arc() {
@@ -185,10 +242,10 @@ impl ChFi3dBuilder {
             let one = c.nconges == 1;
             let near =
                 |cp: &CommonPoint| cp.point().distance(&pe) < cp.tolerance() || samecompoint || one;
-            if !c.sharp[icplus] && near(&cp1) && cp1.is_on_arc() {
+            if check_plus && near(&cp1) && cp1.is_on_arc() {
                 limit_on(c, ic, (&cp1, true), true)?;
             }
-            if !c.sharp[icmoins] && near(&cp2) && cp2.is_on_arc() {
+            if check_moins && near(&cp2) && cp2.is_on_arc() {
                 limit_on(c, ic, (&cp2, false), true)?;
             }
         }

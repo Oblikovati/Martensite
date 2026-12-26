@@ -6,6 +6,7 @@ use super::guide::position_on_guide;
 use super::law_intervals::{law_intervals, law_nb_intervals};
 use super::linalg::vector;
 use super::package::live_curve;
+use super::section_law::SectionLaw;
 use super::section_solve::{TangentSolve, solve_tangents_gauss};
 use super::two_surfaces::{CircleSection, Radii, SurfaceScratch, TwoSurfaceCore};
 use crate::blend_func::const_rad::traits::impl_two_surface_function;
@@ -81,6 +82,11 @@ impl EvolRad {
     /// `Set(TypeSection)`; `function.set_shape(SectionShape::Linear)`.
     pub fn set_shape(&mut self, shape: SectionShape) {
         self.core.shape = shape;
+    }
+
+    /// The section law (#698); `function.set_section_law(SectionLaw::CurvatureContinuous)`.
+    pub fn set_section_law(&mut self, law: SectionLaw) {
+        self.core.law = law;
     }
 
     pub(super) fn radii(&self) -> Radii {

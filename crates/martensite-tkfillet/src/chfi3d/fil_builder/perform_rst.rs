@@ -6,7 +6,7 @@ use super::functions::{
 };
 use super::simul::law_of;
 use super::simul_rst::{WalkSide, rst_refs};
-use super::{ChFi3dFilBuilder, constant_radius};
+use super::{ChFi3dFilBuilder, constant_radius, require_circular_law};
 use crate::blend::BlendAppFunction;
 use crate::brep_blend::{BRepBlendLineHandle, SharedAppFunction};
 use crate::chfi_ds::{ElSpine, ErrorStatus, Shared, SpineHandle, SurfDataHandle, lock};
@@ -116,6 +116,7 @@ impl ChFi3dFilBuilder {
         decroch: &mut [bool; 2],
         rst_on_first: bool,
     ) -> Result<(), Failure> {
+        require_circular_law(call.spine, "PerformSurf on a restriction")?;
         let data = seq
             .first()
             .cloned()
@@ -209,6 +210,7 @@ impl ChFi3dFilBuilder {
         out: &mut SurfOut,
         decroch: &mut [bool; 2],
     ) -> Result<(), Failure> {
+        require_circular_law(call.spine, "PerformSurf on a restriction")?;
         let data = seq
             .first()
             .cloned()
@@ -267,6 +269,7 @@ impl ChFi3dFilBuilder {
         use martensite_tkmath::gp::Point2;
         use martensite_tkmath::math::{FunctionSetRoot, Vector};
 
+        require_circular_law(spine, "PerformFirstSection on a restriction")?;
         let radius = constant_radius(spine, NOT_FILLET)?;
         let (hs_fv, hc, hs_ov, hcref) = rst_side;
         let rst_ref = RstRef {

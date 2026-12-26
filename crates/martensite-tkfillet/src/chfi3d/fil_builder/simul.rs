@@ -177,6 +177,8 @@ impl ChFi3dFilBuilder {
         out: &mut SurfOut,
     ) -> Result<bool, Failure> {
         const MSG: &str = "SimulSurf : this is not the spine of the fillet";
+        // The simulation gives circular sections (CircSection) only (#698).
+        super::require_circular_law(call.spine, "SimulSurf")?;
         let radius = super::constant_radius(call.spine, MSG)?;
         let (max_step, locfleche) = simul_params(call.guide, call.spine)?;
         let pfirst = out.first;

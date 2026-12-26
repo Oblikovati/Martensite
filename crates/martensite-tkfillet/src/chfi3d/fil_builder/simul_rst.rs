@@ -4,7 +4,7 @@ use super::functions::{
     SurfRstParts, rst_rst_const, rst_rst_evol, surf_rst_const, surf_rst_evol,
 };
 use super::simul::{SimulSections, law_of, simul_params};
-use super::{ChFi3dFilBuilder, constant_radius};
+use super::{ChFi3dFilBuilder, constant_radius, require_circular_law};
 use crate::brep_blend::BRepBlendLineHandle;
 use crate::chfi_ds::{CircSection, SurfDataHandle, lock};
 use crate::chfi3d::builder::{BlendSide, RstCall, RstSide, RstWalk, SurfOut};
@@ -143,6 +143,7 @@ impl ChFi3dFilBuilder {
         decroch: &mut [bool; 2],
         rst_on_first: bool,
     ) -> Result<(), Failure> {
+        require_circular_law(call.spine, "SimulSurf on a restriction")?;
         let radius = constant_radius(call.spine, NOT_FILLET)?;
         let (surf_side, rst_side) = if rst_on_first {
             (&call.side2, &call.side1)
@@ -185,6 +186,7 @@ impl ChFi3dFilBuilder {
         out: &mut SurfOut,
         decroch: &mut [bool; 2],
     ) -> Result<(), Failure> {
+        require_circular_law(call.spine, "SimulSurf on a restriction")?;
         let radius = constant_radius(call.spine, NOT_FILLET)?;
         let sides = RstRstSides {
             side1: rst_refs(&call.side1)?,

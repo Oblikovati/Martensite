@@ -1,6 +1,7 @@
 //! The computation of all the fillets: the contours, the corners at their vertices, the
 //! data structure and the rebuilt solid.
 use super::{ChFi3dBuilder, ChFi3dBuilderOps};
+use crate::blend_func::SECTION_LAW_DECLINE;
 use crate::chfi_ds::{ErrorStatus, Map, SpineHandle, State, StripeHandle, lock};
 use crate::chfi3d::{fil_ds, number_of_sharp_edges, stripe_edge_inter};
 use martensite_tkbool::top_ope_brep_ds::{
@@ -259,7 +260,21 @@ impl ChFi3dBuilder {
     }
 }
 
+/// Whether `error` is a section-law decline, which must reach the caller by name instead
+/// of being recorded as a faulty contour (#698).
+fn is_section_law_decline(error: &Failure) -> bool {
+    error.exception_type() == SECTION_LAW_DECLINE
+}
+
 impl dyn ChFi3dBuilderOps + '_ {
+    /// Marks the builder failed and propagates a caller-facing decline error (#698).
+    fn decline(&mut self, err: Failure) -> Result<(), Failure> {
+        let b = self.base_mut();
+        b.done = false;
+        b.hasresult = false;
+        Err(err)
+    }
+
     /// `ExtentAnalyse()`: the extensions of the contours at the vertices where one, two
     /// or three of them meet (two or three when at most three sharp edges meet there).
     pub(crate) fn extent_analyse(&mut self) -> Result<(), Failure> {
@@ -310,7 +325,14 @@ impl dyn ChFi3dBuilderOps + '_ {
         for st in stripes {
             let sp = spine_of(st)?;
             lock(&sp).set_error_status(ErrorStatus::Ok);
-            if self.perform_set_of_surf(st, false).is_err() {
+            let contour = self.perform_set_of_surf(st, false);
+            // A section-law decline names an unsupported law/configuration: propagate (#698).
+            if let Err(err) = &contour
+                && is_section_law_decline(err)
+            {
+                return self.decline(err.clone());
+            }
+            if contour.is_err() {
                 self.base_mut().badstripes.push(st.clone());
                 self.base_mut().done = true;
                 if lock(&sp).error_status() == ErrorStatus::Ok {
@@ -328,7 +350,14 @@ impl dyn ChFi3dBuilderOps + '_ {
     /// The corners at every vertex, the failing ones listed as bad vertices.
     pub(super) fn perform_corners(&mut self) -> Result<(), Failure> {
         for j in 1..=self.base().my_vdata_map.extent() {
-            if self.perform_fillet_on_vertex(j).is_err() {
+            let corner = self.perform_fillet_on_vertex(j);
+            // A setback or section-law decline names a wrong or unsupported input (#698).
+            if let Err(e) = &corner
+                && (crate::chfi3d::setback::is_setback_decline(e) || is_section_law_decline(e))
+            {
+                return self.decline(e.clone());
+            }
+            if corner.is_err() {
                 let key = self.base().my_vdata_map.find_key(j)?;
                 let b = self.base_mut();
                 b.badvertices.push(key.into());

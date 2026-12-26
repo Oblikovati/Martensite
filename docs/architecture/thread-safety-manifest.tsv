@@ -1651,8 +1651,10 @@ martensite-tkfillet	BRepBlendSurfPointEvolRadInv	shareable	immutable value or Se
 martensite-tkfillet	BRepBlendSurfRstConstRad	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendSurfRstEvolRad	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeChamfer	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	BRepFilletAPIMakeFaceBlend	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeFillet	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepFilletAPIMakeFillet2d	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	BallSide	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BlendPoint	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BlendSectionGenerator	thread-confined	uses Rc/RefCell interior state pending Wave 1-3 removal (#62/#65)
 martensite-tkfillet	BlendSide	shareable	immutable value or Send + Sync handle/builder contract
@@ -1675,6 +1677,7 @@ martensite-tkfillet	ChamfSpine	shareable	immutable value or Send + Sync handle/b
 martensite-tkfillet	Chamfer	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	CircSection	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	CommonPoint	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	ConicRho	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	ConstRad	thread-confined	uses Rc/RefCell interior state pending Wave 1-3 removal (#62/#65)
 martensite-tkfillet	ConstRadInv	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	ConstThroat	shareable	immutable value or Send + Sync handle/builder contract
@@ -1689,6 +1692,8 @@ martensite-tkfillet	ErrorStatus	shareable	immutable value or Send + Sync handle/
 martensite-tkfillet	ErrorTypeStatus	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	EvolRad	thread-confined	uses Rc/RefCell interior state pending Wave 1-3 removal (#62/#65)
 martensite-tkfillet	EvolRadInv	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	FaceBlend	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	FaceBlendOptions	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FaceInterference	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilSpine	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	FilletPoint	shareable	immutable value or Send + Sync handle/builder contract
@@ -1706,6 +1711,7 @@ martensite-tkfillet	RstRstWalkSettings	shareable	immutable value or Send + Sync 
 martensite-tkfillet	SearchFd	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	SectionCounts	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	SectionEndFrames	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	SectionLaw	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	SectionPoles	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	SectionShape	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	SectionTangents	shareable	immutable value or Send + Sync handle/builder contract
@@ -6125,7 +6131,6 @@ martensite-tkgeomalgo	OrderedContactIndex	shareable	immutable value or Send + Sy
 martensite-tkgeomalgo	OrderedContactRow	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	FontConsumedCoverage	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	FontOperationResult	shareable	immutable value or Send + Sync handle/builder contract
-
 martensite-tkservice	Graphic3dRayTracingBackend	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	OpenPbrBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkservice	OpenPbrSpecular	shareable	immutable value or Send + Sync handle/builder contract

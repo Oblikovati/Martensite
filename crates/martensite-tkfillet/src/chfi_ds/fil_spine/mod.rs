@@ -4,11 +4,35 @@ mod radius;
 
 use super::spine::{SpineData, SpineObject};
 use super::{ElSpine, errors::domain_error};
+use crate::blend_func::SectionLaw;
+use crate::chfi3d::SETBACK_DECLINE;
+use martensite_tkbrep::topods::Vertex;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkmath::gp::Xy;
 use std::ops::{Deref, DerefMut};
+
+/// A validated finite, positive corner setback distance (#698).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SetbackDistance(f64);
+
+impl SetbackDistance {
+    /// Rejects non-finite or non-positive values with `SETBACK_DECLINE`.
+    fn new(distance: f64) -> Result<Self, Failure> {
+        if distance.is_finite() && distance > 0. {
+            return Ok(Self(distance));
+        }
+        Err(Failure::with_message(
+            SETBACK_DECLINE,
+            &format!("setback = {distance}, expected a finite distance > 0.0"),
+        ))
+    }
+
+    fn value(self) -> f64 {
+        self.0
+    }
+}
 
 /// A fillet guideline (`ChFiDSFilSpine`): a curve guideline with the radius given as
 /// `(abscissa, radius)` pairs sorted by abscissa, and one radius law per elementary spine.
@@ -29,6 +53,10 @@ pub struct FilSpine {
     spine: SpineData,
     par_and_rad: Vec<Xy>,
     laws: Vec<Handle<dyn LawFunction>>,
+    /// The section law of the contour (#698).
+    section_law: SectionLaw,
+    /// The corner setbacks at the end vertices of the contour (#698).
+    setbacks: Vec<(Vertex, SetbackDistance)>,
 }
 impl_transient!(FilSpine, "ChFiDSFilSpine", dyn SpineObject, interfaces: [dyn SpineObject]);
 
@@ -55,7 +83,42 @@ impl FilSpine {
             spine,
             par_and_rad: Vec::new(),
             laws: Vec::new(),
+            section_law: SectionLaw::Circular,
+            setbacks: Vec::new(),
         }
+    }
+
+    /// The section law of the contour (#698), circular by default;
+    /// `spine.section_law().is_circular()`.
+    pub fn section_law(&self) -> SectionLaw {
+        self.section_law
+    }
+
+    /// The corner setback of the contour at `vertex` (#698): the distance from the
+    /// vertex at which the blend stops so that the corner patch starts there; None
+    /// when the corner is built from the meeting of the blends;
+    /// `spine.setback(&vertex)`.
+    pub fn setback(&self, vertex: &Vertex) -> Option<f64> {
+        self.setbacks
+            .iter()
+            .find(|(v, _)| v.is_same(vertex))
+            .map(|(_, d)| d.value())
+    }
+
+    /// Sets the corner setback at `vertex`, replacing an earlier one (#698); declines
+    /// with `SETBACK_DECLINE` when `distance` is not finite and positive; the caller
+    /// checks that `vertex` ends the contour; `spine.set_setback(&vertex, 8.0)?`.
+    pub fn set_setback(&mut self, vertex: &Vertex, distance: f64) -> Result<(), Failure> {
+        let distance = SetbackDistance::new(distance)?;
+        self.setbacks.retain(|(v, _)| !v.is_same(vertex));
+        self.setbacks.push((vertex.clone(), distance));
+        Ok(())
+    }
+
+    /// Sets the section law of the contour (#698);
+    /// `spine.set_section_law(SectionLaw::CurvatureContinuous)`.
+    pub fn set_section_law(&mut self, law: SectionLaw) {
+        self.section_law = law;
     }
 
     /// The `(abscissa, radius)` pairs, sorted by abscissa (the native private `parandrad`);

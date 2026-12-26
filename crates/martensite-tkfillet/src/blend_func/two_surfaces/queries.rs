@@ -1,7 +1,10 @@
 //! The common queries of the fillet functions: bounds and tolerances, the end tangents,
 //! the section circle, and the shape of the approximation.
+use super::super::SectionShape;
+use super::super::law_poles::{law_degree, law_weights};
 use super::super::linalg::{vector, vget, vset, widen};
 use super::super::package::{SectionCounts, get_minimal_weights, get_shape, live_surface};
+use super::super::section_law::SectionLaw;
 use super::equations::center;
 use super::solution::project_normal;
 use super::{Radii, TwoSurfaceCore};
@@ -9,6 +12,7 @@ use crate::blend::SectionEndFrames;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
+use martensite_tkg2d::geom2d::arrays::put;
 use martensite_tkg2d::geom2d::native::std_min;
 use martensite_tkgeomalgo::geom_fill;
 use martensite_tkmath::elclib;
@@ -160,11 +164,51 @@ impl TwoSurfaceCore {
         &self,
         weights: &mut Array1<'_, f64>,
     ) -> Result<(), Failure> {
+        if !self.law.is_circular() {
+            for (i, w) in (weights.lower()..).zip(law_weights(self.law)) {
+                put(weights, i, w)?;
+            }
+            return Ok(());
+        }
         // It is supposed that it does not depend on the radius.
         get_minimal_weights(self.shape, self.tconv, self.minang, self.maxang, weights)
     }
 
+    /// Whether the sections are rational: a circular arc not written as a polynomial, or
+    /// a conic (#698).
+    pub(crate) fn is_rational_impl(&self) -> bool {
+        match self.law {
+            SectionLaw::Circular => matches!(
+                self.shape,
+                SectionShape::Rational | SectionShape::QuasiAngular
+            ),
+            SectionLaw::Conic(_) => true,
+            SectionLaw::CurvatureContinuous => false,
+        }
+    }
+
+    /// `Knots(TKnots)`: one Bezier span `[0, 1]` for a non-circular law.
+    pub(crate) fn knots_impl(&self, knots: &mut Array1<'_, f64>) -> Result<(), Failure> {
+        if self.law.is_circular() {
+            return geom_fill::knots(self.tconv, knots);
+        }
+        put(knots, knots.lower(), 0.)?;
+        put(knots, knots.upper(), 1.)
+    }
+
+    /// `Mults(TMults)`: `degree + 1` at both ends of the span of a non-circular law.
+    pub(crate) fn mults_impl(&self, mults: &mut Array1<'_, i32>) -> Result<(), Failure> {
+        let Some(degree) = law_degree(self.law) else {
+            return geom_fill::mults(self.tconv, mults);
+        };
+        put(mults, mults.lower(), degree + 1)?;
+        put(mults, mults.upper(), degree + 1)
+    }
+
     pub(crate) fn get_shape_impl(&mut self) -> (i32, i32, i32, i32) {
+        if let Some(degree) = law_degree(self.law) {
+            return (degree + 1, 2, degree, 2);
+        }
         let SectionCounts {
             nb_poles,
             nb_knots,
@@ -182,6 +226,9 @@ impl TwoSurfaceCore {
         tol3d: &mut Vector<'_>,
         tol1d: &mut Vector<'_>,
     ) -> Result<(), Failure> {
+        if !self.law.is_circular() {
+            return law_tolerances(tols, (tol3d, tol1d));
+        }
         arc_tolerances(self.tconv, angle_radius, tols, (tol3d, tol1d))
     }
 
@@ -205,6 +252,18 @@ fn project_with_inverse(nplan: Vector3, ns1: Vector3) -> Vector3 {
     let mut out = Vector3::default();
     out.set_linear_form(nplan.dot(ns1) * invnorm1, nplan, -invnorm1, ns1);
     out
+}
+
+/// The approximation tolerances of a law section (#698): its poles are exact, so every
+/// pole takes `SurfTol` and the ends `min(SurfTol, BoundTol)`.
+fn law_tolerances(
+    [bound_tol, surf_tol, _]: [f64; 3],
+    (tol3d, tol1d): (&mut Vector<'_>, &mut Vector<'_>),
+) -> Result<(), Failure> {
+    tol1d.init(surf_tol);
+    tol3d.init(surf_tol);
+    vset(tol3d, tol3d.lower(), std_min(surf_tol, bound_tol))?;
+    vset(tol3d, tol3d.upper(), std_min(surf_tol, bound_tol))
 }
 
 /// The approximation tolerances of a circular section: `Tol1d` and `Tol3d` at `SurfTol`,

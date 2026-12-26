@@ -102,6 +102,10 @@ impl dyn ChFi3dBuilderOps + '_ {
             let b = self.base();
             number_of_sharp_edges(&vtx, &b.my_ve_map, &b.my_ef_map)?
         };
+        // A setback asks for the plate corner, which starts at the given distances (#698).
+        if crate::chfi3d::setback::has_setback(&list, &vtx)? {
+            return self.base_mut().perform_more_three_corner(index, i);
+        }
         if !nondegenere {
             if toujoursdegenere {
                 return self.perform_singular_corner(index);

@@ -25,6 +25,7 @@ martensite-tkgeomalgo = { path = "../martensite-tkgeomalgo", version = "0.5.0" }
 martensite-tkgeombase = { path = "../martensite-tkgeombase", version = "0.5.0" }
 martensite-tktopalgo = { path = "../martensite-tktopalgo", version = "0.6.0" }
 martensite-tkshhealing = { path = "../martensite-tkshhealing", version = "0.5.0" }
+martensite-tkprim = { path = "../martensite-tkprim", version = "0.5.0" }
 
 [dev-dependencies]
 martensite-boolean-cases = { path = "../martensite-boolean-cases", version = "0.10.0" }
@@ -33,7 +34,6 @@ martensite-raster-core = { path = "../martensite-raster-core", version = "0.8.0"
 martensite-tkmesh = { path = "../martensite-tkmesh", version = "0.5.0" }
 martensite-test-support = { path = "../martensite-test-support", version = "0.4.0" }
 martensite-topology-test-support = { path = "../martensite-topology-test-support", version = "0.8.0" }
-martensite-tkprim = { path = "../martensite-tkprim", version = "0.5.0" }
 martensite-process-policy = { path = "../martensite-process-policy", version = "0.5.0", features = ["case-runner"] }
 
 # The case scripts of this toolkit, on the contract of the boolean cases; failing cases stay

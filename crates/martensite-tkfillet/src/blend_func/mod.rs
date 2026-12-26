@@ -24,9 +24,12 @@ pub(crate) mod gen_chamfer;
 mod guide;
 mod inverse_macro;
 pub(crate) mod law_intervals;
+mod law_poles;
 pub(crate) mod linalg;
 mod normal_terms;
 pub(crate) mod package;
+mod section_jet;
+mod section_law;
 mod section_solve;
 mod tensor;
 #[cfg(test)]
@@ -50,4 +53,5 @@ pub use package::{
     SectionCounts, SectionShape, compute_d_normal, compute_normal, get_minimal_weights, get_shape,
     next_shape,
 };
+pub use section_law::{ConicRho, SECTION_LAW_DECLINE, SectionLaw};
 pub use tensor::Tensor;

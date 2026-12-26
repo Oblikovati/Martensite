@@ -4,6 +4,7 @@
 //! on [`Radii`], so each keeps its own operation order.
 mod compute;
 mod equations;
+mod law_sections;
 mod queries;
 pub(crate) use queries::arc_tolerances;
 mod second_order;
@@ -18,6 +19,7 @@ use super::SectionShape;
 use super::guide::PlaneFrame;
 use super::linalg::vector;
 use super::normal_terms::SurfaceJet;
+use super::section_law::SectionLaw;
 use super::section_solve::Equations;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
@@ -141,6 +143,8 @@ pub(crate) struct TwoSurfaceCore {
     pub minang: f64,
     pub distmin: f64,
     pub shape: SectionShape,
+    /// The section law (#698); circular by default.
+    pub law: SectionLaw,
     pub tconv: ParameterisationType,
 }
 
@@ -175,6 +179,7 @@ impl TwoSurfaceCore {
             minang: f64::MAX,
             distmin: f64::MAX,
             shape: SectionShape::Rational,
+            law: SectionLaw::Circular,
             tconv: ParameterisationType::TgtThetaOver2,
         })
     }

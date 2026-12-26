@@ -196,3 +196,34 @@ fn polymorphic_handle_dispatches_to_the_fillet_reset() {
     assert_eq!(lock(&handle).el_spines().len(), 0);
     assert!(el_spine(0.0, 1.0).get().unwrap().first_parameter().unwrap() == 0.0);
 }
+
+#[test]
+fn section_law_defaults_to_circular_and_is_kept() {
+    let mut spine = FilSpine::new();
+    assert!(spine.section_law().is_circular());
+    spine.set_section_law(SectionLaw::CurvatureContinuous);
+    assert_eq!(spine.section_law(), SectionLaw::CurvatureContinuous);
+}
+
+#[test]
+fn setback_is_kept_per_vertex_and_replaced() {
+    use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeVertex;
+    let a = BRepBuilderAPIMakeVertex::new(Point3::new(0., 0., 0.))
+        .unwrap()
+        .vertex()
+        .unwrap();
+    let b = BRepBuilderAPIMakeVertex::new(Point3::new(1., 0., 0.))
+        .unwrap()
+        .vertex()
+        .unwrap();
+    let mut spine = FilSpine::new();
+    assert_eq!(spine.setback(&a), None);
+    spine.set_setback(&a, 2.).unwrap();
+    spine.set_setback(&a, 3.).unwrap();
+    assert_eq!((spine.setback(&a), spine.setback(&b)), (Some(3.), None));
+    for bad in [0., -1., f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = spine.set_setback(&a, bad).unwrap_err();
+        assert_eq!(err.exception_type(), SETBACK_DECLINE, "{bad}");
+    }
+    assert_eq!(spine.setback(&a), Some(3.));
+}

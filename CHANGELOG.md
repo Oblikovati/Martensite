@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Added section laws to the edge blend of `martensite-tkfillet`. `BRepFilletAPIMakeFillet::set_section_law` sets a conic section with a rho value (`SectionLaw::Conic`) or a curvature-continuous (G2) section (`SectionLaw::CurvatureContinuous`) on one contour. The G2 blend has the normal curvature of each face at its border, so it is 0 against a plane. A case that cannot be built is declined with the name `ChFi3d_SectionLawDecline` (#698).
+- Added corner setbacks to `BRepFilletAPIMakeFillet` (`set_setback`) for vertices where three or more blended edges meet, stopping each blend at the requested arc length along its contour edge and declining invalid or overlapping setbacks with `ChFi3d_SetbackDecline` (#698).
+- Added the face-face blend to `martensite-tkfillet` (`face_blend` and re-exported under `brep_fillet_api`). `FaceBlend::compute` builds a rolling-ball blend between two faces that share no edge with configurable section law and continuity (`FaceBlendOptions`), filtering multi-curve offset intersections to the covered guide on both trimmed faces and exposing immutable geometry copies (`surface`, `contacts`, `tolerance`, `face`). `BRepFilletAPIMakeFaceBlend` integrates the blend into a solid, strips any closed-groove void shell sealed by an outside fuse, validates topology and self-interference, and reports `modified`, `generated`, and `is_deleted` history. Cases with no geometric solution are declined with `ChFi3d_FaceBlendDecline` (#698).
+
 ### Fixed
 
 - Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).

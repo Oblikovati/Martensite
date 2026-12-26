@@ -137,11 +137,7 @@ macro_rules! impl_two_surface_app_function {
                 $crate::blend::function_pnt2(self)
             }
             fn is_rational(&self) -> Result<bool, martensite_tkernel::standard::Failure> {
-                Ok(matches!(
-                    self.core.shape,
-                    $crate::blend_func::SectionShape::Rational
-                        | $crate::blend_func::SectionShape::QuasiAngular
-                ))
+                Ok(self.core.is_rational_impl())
             }
             fn get_section_size(&self) -> Result<f64, martensite_tkernel::standard::Failure> {
                 Ok(self.section_size())
@@ -189,13 +185,13 @@ macro_rules! impl_two_surface_app_function {
                 &mut self,
                 knots: &mut martensite_tkernel::ncollection::Array1<'_, f64>,
             ) -> Result<(), martensite_tkernel::standard::Failure> {
-                martensite_tkgeomalgo::geom_fill::knots(self.core.tconv, knots)
+                self.core.knots_impl(knots)
             }
             fn mults(
                 &mut self,
                 mults: &mut martensite_tkernel::ncollection::Array1<'_, i32>,
             ) -> Result<(), martensite_tkernel::standard::Failure> {
-                martensite_tkgeomalgo::geom_fill::mults(self.core.tconv, mults)
+                self.core.mults_impl(mults)
             }
             fn section_d1(
                 &mut self,
