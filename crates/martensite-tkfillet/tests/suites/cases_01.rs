@@ -28,6 +28,8 @@ pub mod buildevol_b1;
 pub mod buildevol_b2;
 #[path = "../buildevol_b3.rs"]
 pub mod buildevol_b3;
+#[path = "../convex_polyhedron_699.rs"]
+pub mod convex_polyhedron_699;
 #[path = "../corner_setback_698.rs"]
 pub mod corner_setback_698;
 #[path = "../encoderegularity_a1.rs"]
