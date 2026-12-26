@@ -8,9 +8,9 @@ pub(super) fn resolvent([a, b, c, d]: [f64; 4]) -> Option<f64> {
         return None;
     }
     let mut y0: f64 = solver.roots[0];
-    for index in 1..solver.count as usize {
-        if solver.roots[index] > y0 {
-            y0 = solver.roots[index];
+    for &root in &solver.roots[1..solver.count as usize] {
+        if root > y0 {
+            y0 = root;
         }
     }
     Some(y0)

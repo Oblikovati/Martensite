@@ -28,7 +28,6 @@ martensite-tkshhealing = { path = "../martensite-tkshhealing", version = "0.4.0"
 martensite-tkbo = { path = "../martensite-tkbo", version = "0.9.2" }
 martensite-geometry-raster = { path = "../martensite-geometry-raster", version = "0.8.0" }
 martensite-raster-core = { path = "../martensite-raster-core", version = "0.7.0" }
-martensite-topology-test-support = { path = "../martensite-topology-test-support", version = "0.7.0" }
 martensite-process-policy = { path = "../martensite-process-policy", version = "0.4.0", features = ["case-runner"] }
 
 [[test]]

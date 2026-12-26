@@ -146,6 +146,7 @@ impl DepthPlaneSource {
             format: DEPTH_PLANE_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         self.record_pass(device, encoder, &plane.create_view(&Default::default()));
         copy_plane(device, encoder, &plane)

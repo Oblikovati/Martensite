@@ -44,33 +44,56 @@ macro_rules! concrete_tshape {
 concrete_tshape!(
     /// `TopoDS_TEdge`: its constructor is protected natively (BRep_TEdge derives from
     /// it), but its `EmptyCopy` returns a plain `TopoDS_TEdge`; `TEdge::new()`.
-    TEdge, "TopoDS_TEdge", ShapeEnum::Edge, |base| {}, TEdgeSource
+    TEdge,
+    "TopoDS_TEdge",
+    ShapeEnum::Edge,
+    |base| {},
+    TEdgeSource
 );
 concrete_tshape!(
     /// `TopoDS_TWire`: an empty wire; `TWire::new()`.
-    TWire, "TopoDS_TWire", ShapeEnum::Wire, |base| {}
+    TWire,
+    "TopoDS_TWire",
+    ShapeEnum::Wire,
+    |base| {}
 );
 concrete_tshape!(
     /// `TopoDS_TFace`: a face without geometry; `TFace::new()`.
-    TFace, "TopoDS_TFace", ShapeEnum::Face, |base| {}, TFaceSource
+    TFace,
+    "TopoDS_TFace",
+    ShapeEnum::Face,
+    |base| {},
+    TFaceSource
 );
 concrete_tshape!(
     /// `TopoDS_TShell`: an empty shell; `TShell::new()`.
-    TShell, "TopoDS_TShell", ShapeEnum::Shell, |base| {}
+    TShell,
+    "TopoDS_TShell",
+    ShapeEnum::Shell,
+    |base| {}
 );
 concrete_tshape!(
     /// `TopoDS_TSolid`: an empty solid, created not orientable; `TSolid::new()`.
-    TSolid, "TopoDS_TSolid", ShapeEnum::Solid, |base| {
+    TSolid,
+    "TopoDS_TSolid",
+    ShapeEnum::Solid,
+    |base| {
         base.set_bit(super::bit_layout::BIT_ORIENTABLE, false);
     }
 );
 concrete_tshape!(
     /// `TopoDS_TCompSolid`: an empty composite solid; `TCompSolid::new()`.
-    TCompSolid, "TopoDS_TCompSolid", ShapeEnum::CompSolid, |base| {}
+    TCompSolid,
+    "TopoDS_TCompSolid",
+    ShapeEnum::CompSolid,
+    |base| {}
 );
 concrete_tshape!(
     /// `TopoDS_TCompound`: an empty compound, created not orientable; `TCompound::new()`.
-    TCompound, "TopoDS_TCompound", ShapeEnum::Compound, |base| {
+    TCompound,
+    "TopoDS_TCompound",
+    ShapeEnum::Compound,
+    |base| {
         base.set_bit(super::bit_layout::BIT_ORIENTABLE, false);
     }
 );

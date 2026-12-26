@@ -15,7 +15,7 @@ mod trivial_move;
 /// assert!(array.is_empty());
 /// ```
 pub struct LocalArray<T, const N: usize = 1024> {
-    elements: SmallVec<[T; N]>,
+    elements: SmallVec<T, N>,
 }
 
 impl<T, const N: usize> Default for LocalArray<T, N> {

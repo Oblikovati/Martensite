@@ -122,7 +122,8 @@ macro_rules! plain_extract {
 
 plain_extract!(
     /// `IFSelectSelectErrorEntities`: the entities recorded in error in the model.
-    IFSelectSelectErrorEntities, "IFSelectSelectErrorEntities"
+    IFSelectSelectErrorEntities,
+    "IFSelectSelectErrorEntities"
 );
 
 impl IFSelectSelectExtract for IFSelectSelectErrorEntities {
@@ -146,7 +147,8 @@ impl IFSelectSelectExtract for IFSelectSelectErrorEntities {
 
 plain_extract!(
     /// `IFSelectSelectUnknownEntities`: the entities of unrecognized type.
-    IFSelectSelectUnknownEntities, "IFSelectSelectUnknownEntities"
+    IFSelectSelectUnknownEntities,
+    "IFSelectSelectUnknownEntities"
 );
 
 impl IFSelectSelectExtract for IFSelectSelectUnknownEntities {

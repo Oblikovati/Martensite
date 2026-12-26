@@ -38,20 +38,20 @@ wasm-browser = []
 appkit-integration-tests = []
 
 [dependencies]
-flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 martensite-cmath = { path = "../martensite-cmath", version = "0.3.6" }
 martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
 martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
 # PNG, JPEG, BMP and GIF files. 0.25.6 is the last release whose required dependencies all
 # carry licences that deny.toml allows (later releases add a BSD-3-Clause colour manager).
-image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "bmp", "gif"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif"] }
 send_wrapper = "=0.6.0"
-swash = { version = "=0.2.10", default-features = false, features = ["render", "scale", "std"] }
+swash = { version = "=0.2.11", default-features = false, features = ["render", "scale", "std"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "=0.3.107"
-wasm-bindgen = "=0.2.130"
-web-sys = { version = "=0.3.107", features = [
+js-sys = "=0.3.108"
+wasm-bindgen = "=0.2.131"
+web-sys = { version = "=0.3.108", features = [
     "DomRect",
     "HtmlCanvasElement",
     "KeyboardEvent",
@@ -68,7 +68,7 @@ web-sys = { version = "=0.3.107", features = [
 x11-dl = "=2.21.0"
 
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.190"
+libc = "=0.2.192"
 
 # The AppKit backend of Cocoa_Window, Cocoa_LocalPool and the CAMetalLayer that Vulkan
 # presents to. The objc2 family matches the versions wgpu already locks.
@@ -102,7 +102,7 @@ objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
 
 [target.'cfg(windows)'.dependencies]
 winsafe = { version = "=0.0.29", default-features = false, features = ["kernel", "user"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input"] }
 
 # The AppKit integration binary creates the NSApplication it tests against.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

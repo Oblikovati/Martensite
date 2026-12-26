@@ -72,77 +72,122 @@ impl IntConicConic {
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Lin2d, D1, gp_Lin2d, D2, TolConf, Tol)`;
         /// `IntConicConic::lines(l1, &d1, l2, &d2, 1e-9, 1e-9)?`.
-        lines, perform_lines, Line2, Line2
+        lines,
+        perform_lines,
+        Line2,
+        Line2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Lin2d, DL, gp_Circ2d, DC, TolConf, Tol)`;
         /// `IntConicConic::line_circle(l, &dl, c, &dc, 1e-9, 1e-9)?`.
-        line_circle, perform_line_circle, Line2, Circle2
+        line_circle,
+        perform_line_circle,
+        Line2,
+        Circle2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Lin2d, DL, gp_Elips2d, DE, TolConf, Tol)`;
         /// `IntConicConic::line_ellipse(l, &dl, e, &de, 1e-9, 1e-9)?`.
-        line_ellipse, perform_line_ellipse, Line2, Ellipse2
+        line_ellipse,
+        perform_line_ellipse,
+        Line2,
+        Ellipse2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Lin2d, DL, gp_Parab2d, DP, TolConf, Tol)`;
         /// `IntConicConic::line_parabola(l, &dl, p, &dp, 1e-9, 1e-9)?`.
-        line_parabola, perform_line_parabola, Line2, Parabola2
+        line_parabola,
+        perform_line_parabola,
+        Line2,
+        Parabola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Lin2d, DL, gp_Hypr2d, DH, TolConf, Tol)`;
         /// `IntConicConic::line_hyperbola(l, &dl, h, &dh, 1e-9, 1e-9)?`.
-        line_hyperbola, perform_line_hyperbola, Line2, Hyperbola2
+        line_hyperbola,
+        perform_line_hyperbola,
+        Line2,
+        Hyperbola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Circ2d, D1, gp_Circ2d, D2, TolConf, Tol)`;
         /// `IntConicConic::circles(c1, &d1, c2, &d2, 1e-9, 1e-9)?`.
-        circles, perform_circles, Circle2, Circle2
+        circles,
+        perform_circles,
+        Circle2,
+        Circle2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Circ2d, DC, gp_Elips2d, DE, TolConf, Tol)`;
         /// `IntConicConic::circle_ellipse(c, &dc, e, &de, 1e-9, 1e-9)?`.
-        circle_ellipse, perform_circle_ellipse, Circle2, Ellipse2
+        circle_ellipse,
+        perform_circle_ellipse,
+        Circle2,
+        Ellipse2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Circ2d, DC, gp_Parab2d, DP, TolConf, Tol)`;
         /// `IntConicConic::circle_parabola(c, &dc, p, &dp, 1e-9, 1e-9)?`.
-        circle_parabola, perform_circle_parabola, Circle2, Parabola2
+        circle_parabola,
+        perform_circle_parabola,
+        Circle2,
+        Parabola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Circ2d, DC, gp_Hypr2d, DH, TolConf, Tol)`;
         /// `IntConicConic::circle_hyperbola(c, &dc, h, &dh, 1e-9, 1e-9)?`.
-        circle_hyperbola, perform_circle_hyperbola, Circle2, Hyperbola2
+        circle_hyperbola,
+        perform_circle_hyperbola,
+        Circle2,
+        Hyperbola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Elips2d, D1, gp_Elips2d, D2, TolConf, Tol)`;
         /// `IntConicConic::ellipses(e1, &d1, e2, &d2, 1e-9, 1e-9)?`.
-        ellipses, perform_ellipses, Ellipse2, Ellipse2
+        ellipses,
+        perform_ellipses,
+        Ellipse2,
+        Ellipse2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Elips2d, DE, gp_Parab2d, DP, TolConf, Tol)`;
         /// `IntConicConic::ellipse_parabola(e, &de, p, &dp, 1e-9, 1e-9)?`.
-        ellipse_parabola, perform_ellipse_parabola, Ellipse2, Parabola2
+        ellipse_parabola,
+        perform_ellipse_parabola,
+        Ellipse2,
+        Parabola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Elips2d, DE, gp_Hypr2d, DH, TolConf, Tol)`;
         /// `IntConicConic::ellipse_hyperbola(e, &de, h, &dh, 1e-9, 1e-9)?`.
-        ellipse_hyperbola, perform_ellipse_hyperbola, Ellipse2, Hyperbola2
+        ellipse_hyperbola,
+        perform_ellipse_hyperbola,
+        Ellipse2,
+        Hyperbola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Parab2d, D1, gp_Parab2d, D2, TolConf, Tol)`;
         /// `IntConicConic::parabolas(p1, &d1, p2, &d2, 1e-9, 1e-9)?`.
-        parabolas, perform_parabolas, Parabola2, Parabola2
+        parabolas,
+        perform_parabolas,
+        Parabola2,
+        Parabola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Parab2d, DP, gp_Hypr2d, DH, TolConf, Tol)`;
         /// `IntConicConic::parabola_hyperbola(p, &dp, h, &dh, 1e-9, 1e-9)?`.
-        parabola_hyperbola, perform_parabola_hyperbola, Parabola2, Hyperbola2
+        parabola_hyperbola,
+        perform_parabola_hyperbola,
+        Parabola2,
+        Hyperbola2
     );
     conic_pair_constructor!(
         /// `IntCurve_IntConicConic(gp_Hypr2d, D1, gp_Hypr2d, D2, TolConf, Tol)`;
         /// `IntConicConic::hyperbolas(h1, &d1, h2, &d2, 1e-9, 1e-9)?`.
-        hyperbolas, perform_hyperbolas, Hyperbola2, Hyperbola2
+        hyperbolas,
+        perform_hyperbolas,
+        Hyperbola2,
+        Hyperbola2
     );
 
     /// The Perform overload of an ordered pair of conics (the rank of `first` at

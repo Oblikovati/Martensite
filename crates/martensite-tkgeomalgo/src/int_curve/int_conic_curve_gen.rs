@@ -90,23 +90,33 @@ impl<T: IntersectorTypes<Imp = IConicTool>> IntConicCurveGen<T> {
     }
     conic_curve_constructor!(
         /// `IntCurve_IntConicCurveGen(gp_Lin2d, D1, PCurve, D2, TolConf, Tol)`.
-        line, perform_line, Line2
+        line,
+        perform_line,
+        Line2
     );
     conic_curve_constructor!(
         /// `IntCurve_IntConicCurveGen(gp_Circ2d, D1, PCurve, D2, TolConf, Tol)`.
-        circle, perform_circle, Circle2
+        circle,
+        perform_circle,
+        Circle2
     );
     conic_curve_constructor!(
         /// `IntCurve_IntConicCurveGen(gp_Elips2d, D1, PCurve, D2, TolConf, Tol)`.
-        ellipse, perform_ellipse, Ellipse2
+        ellipse,
+        perform_ellipse,
+        Ellipse2
     );
     conic_curve_constructor!(
         /// `IntCurve_IntConicCurveGen(gp_Parab2d, D1, PCurve, D2, TolConf, Tol)`.
-        parabola, perform_parabola, Parabola2
+        parabola,
+        perform_parabola,
+        Parabola2
     );
     conic_curve_constructor!(
         /// `IntCurve_IntConicCurveGen(gp_Hypr2d, D1, PCurve, D2, TolConf, Tol)`.
-        hyperbola, perform_hyperbola, Hyperbola2
+        hyperbola,
+        perform_hyperbola,
+        Hyperbola2
     );
 
     /// `Perform(gp_Lin2d, D1, PCurve, D2, TolConf, Tol)`.

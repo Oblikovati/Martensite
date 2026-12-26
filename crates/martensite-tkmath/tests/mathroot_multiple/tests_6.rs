@@ -34,11 +34,11 @@ fn math_root_multiple_find_all_roots_exact_zero_at_sample() {
 
     let mut isZeroFound: bool = false;
     let mut isOneFound: bool = false;
-    for i in 0..aResult.nb_roots() {
-        if (aResult.roots[i]).abs() < THE_TOLERANCE {
+    for &root in aResult.roots.iter().take(aResult.nb_roots()) {
+        if (root).abs() < THE_TOLERANCE {
             isZeroFound = true;
         }
-        if (aResult.roots[i] - 1.0).abs() < THE_TOLERANCE {
+        if (root - 1.0).abs() < THE_TOLERANCE {
             isOneFound = true;
         }
     }
@@ -58,8 +58,8 @@ fn math_root_multiple_find_all_roots_exact_zero_with_sign_change() {
     assert!(aResult.nb_roots() >= 1);
 
     let mut isFound: bool = false;
-    for i in 0..aResult.nb_roots() {
-        if (aResult.roots[i]).abs() < THE_TOLERANCE {
+    for &root in aResult.roots.iter().take(aResult.nb_roots()) {
+        if (root).abs() < THE_TOLERANCE {
             isFound = true;
             break;
         }

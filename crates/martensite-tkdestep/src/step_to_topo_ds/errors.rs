@@ -46,31 +46,52 @@ pub struct StepToTopoDS;
 
 translator_error!(
     /// Builder error.
-    StepToTopoDSBuilderError, decode_builder_error, "Builder Done", "Builder Other"
+    StepToTopoDSBuilderError,
+    decode_builder_error,
+    "Builder Done",
+    "Builder Other"
 );
 translator_error!(
     /// Translate shell error.
-    StepToTopoDSTranslateShellError, decode_shell_error, "Translate Shell Done", "Translate Shell Other"
+    StepToTopoDSTranslateShellError,
+    decode_shell_error,
+    "Translate Shell Done",
+    "Translate Shell Other"
 );
 translator_error!(
     /// Translate face error.
-    StepToTopoDSTranslateFaceError, decode_face_error, "Translate Face Done", "Translate Face Other"
+    StepToTopoDSTranslateFaceError,
+    decode_face_error,
+    "Translate Face Done",
+    "Translate Face Other"
 );
 translator_error!(
     /// Translate edge error.
-    StepToTopoDSTranslateEdgeError, decode_edge_error, "Translate Edge Done", "Translate Edge Other"
+    StepToTopoDSTranslateEdgeError,
+    decode_edge_error,
+    "Translate Edge Done",
+    "Translate Edge Other"
 );
 translator_error!(
     /// Translate vertex error.
-    StepToTopoDSTranslateVertexError, decode_vertex_error, "Translate Vertex Done", "Translate Vertex Other"
+    StepToTopoDSTranslateVertexError,
+    decode_vertex_error,
+    "Translate Vertex Done",
+    "Translate Vertex Other"
 );
 translator_error!(
     /// Translate vertex loop error.
-    StepToTopoDSTranslateVertexLoopError, decode_vertex_loop_error, "Translate VertexLoop Done", "Translate VertexLoop Other"
+    StepToTopoDSTranslateVertexLoopError,
+    decode_vertex_loop_error,
+    "Translate VertexLoop Done",
+    "Translate VertexLoop Other"
 );
 translator_error!(
     /// Translate poly loop error.
-    StepToTopoDSTranslatePolyLoopError, decode_poly_loop_error, "Translate PolyLoop Done", "Translate PolyLoop Other"
+    StepToTopoDSTranslatePolyLoopError,
+    decode_poly_loop_error,
+    "Translate PolyLoop Done",
+    "Translate PolyLoop Other"
 );
 translator_error_enum!(
     /// `StepToTopoDSTranslateEdgeLoopError`: without a decoder.

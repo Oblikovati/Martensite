@@ -203,7 +203,7 @@ pub fn intersect_tri_line(
     } else {
         false
     };
-    inside.then(|| dt / d)
+    inside.then_some(dt / d)
 }
 /// Signed area (positive counter-clockwise) and perimeter of a closed polygon given by its
 /// vertices; fewer than two points give zeros; `polygon_properties(&points)` is `(area, perimeter)`.

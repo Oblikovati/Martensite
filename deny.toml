@@ -9,21 +9,29 @@ allow = ["MIT", "Apache-2.0 WITH LLVM-exception", "GPL-2.0-only"]
 confidence-threshold = 0.93
 # The build driver uses generated Unicode identifier tables. Keep their notice.
 # The Vulkan loader binding of `ash` opens the system library through libloading (ISC).
-# `wgpu` 30.0.2 (`martensite-webgpu`, #630/#634) pulls `codespan-reporting` and `spirv`
-# through `naga` (Apache-2.0) and `foldhash` through `hashbrown` (Zlib).
+# `wgpu` 31.0.1 (`martensite-webgpu`, #630/#634) pulls `codespan-reporting` and `spirv`
+# through `naga` (Apache-2.0) and `foldhash` through `hashbrown` (Zlib). The `naga` GLSL
+# front end of the build driver pulls `pp-rs` (BSD-3-Clause).
+# `image` 0.25.10 (`martensite-tkservice`) pulls the colour-management crates `moxcms` and
+# `pxfm` (BSD-3-Clause OR Apache-2.0; Apache-2.0 is taken).
 exceptions = [
     { name = "unicode-ident", version = "1.0.27", allow = ["Unicode-3.0"] },
     { name = "libloading", version = "0.8.9", allow = ["ISC"] },
     { name = "codespan-reporting", version = "0.13.1", allow = ["Apache-2.0"] },
     { name = "spirv", version = "0.4.0+sdk-1.4.341.0", allow = ["Apache-2.0"] },
     { name = "foldhash", version = "0.2.0", allow = ["Zlib"] },
+    { name = "pp-rs", version = "0.2.1", allow = ["BSD-3-Clause"] },
+    { name = "moxcms", version = "0.8.2", allow = ["Apache-2.0"] },
+    { name = "pxfm", version = "0.2.4", allow = ["Apache-2.0"] },
 ]
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# Every publishable path dependency declares a version.
-allow-wildcard-paths = false
+# Every publishable path dependency declares a version. Path-only dev-dependencies are
+# not published (cargo strips them), and they break the dev-dependency cycles between
+# the toolkit crates, so cargo deny allows them.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

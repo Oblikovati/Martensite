@@ -28,8 +28,8 @@ fn hyperbolic_derivative(alpha_pow: f64, sinh: f64, cosh: f64, d: i32) -> (f64, 
 /// Non-rational `EvalDN`; `non_rational_dn(&view, 0.5, 4)`.
 pub fn non_rational_dn<P: EvalPole>(view: &AhtView<'_, P>, u: f64, n: i32) -> P::Coord {
     let mut sum = P::Coord::default();
-    for k in 0..=view.alg_degree {
-        sum += view.poles[k].coord() * power_derivative(k as i32, n, u);
+    for (k, pole) in view.poles.iter().enumerate().take(view.alg_degree + 1) {
+        sum += pole.coord() * power_derivative(k as i32, n, u);
     }
     let mut index: usize = view.alg_degree + 1;
     if view.alpha > 0.0 {

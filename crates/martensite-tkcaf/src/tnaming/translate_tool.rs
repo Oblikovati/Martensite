@@ -49,8 +49,12 @@ impl TNamingTranslateTool {
     pub fn add(&self, shape: &mut Shape, component: &Shape) -> Result<(), Failure> {
         BRepBuilder::default().add(shape, component)
     }
-    make_member!(/// `MakeVertex`.
-        make_vertex, vertex, make_vertex);
+    make_member!(
+        /// `MakeVertex`.
+        make_vertex,
+        vertex,
+        make_vertex
+    );
     /// `MakeEdge`.
     pub fn make_edge(&self, shape: &mut Shape) -> Result<(), Failure> {
         let mut edge = topods::edge(shape)?;
@@ -58,18 +62,42 @@ impl TNamingTranslateTool {
         *shape = edge.into_shape();
         Ok(())
     }
-    make_member!(/// `MakeWire`.
-        make_wire, wire, make_wire);
-    make_member!(/// `MakeFace`.
-        make_face, face, make_face);
-    make_member!(/// `MakeShell`.
-        make_shell, shell, make_shell);
-    make_member!(/// `MakeSolid`.
-        make_solid, solid, make_solid);
-    make_member!(/// `MakeCompSolid`.
-        make_comp_solid, comp_solid, make_comp_solid);
-    make_member!(/// `MakeCompound`.
-        make_compound, compound, make_compound);
+    make_member!(
+        /// `MakeWire`.
+        make_wire,
+        wire,
+        make_wire
+    );
+    make_member!(
+        /// `MakeFace`.
+        make_face,
+        face,
+        make_face
+    );
+    make_member!(
+        /// `MakeShell`.
+        make_shell,
+        shell,
+        make_shell
+    );
+    make_member!(
+        /// `MakeSolid`.
+        make_solid,
+        solid,
+        make_solid
+    );
+    make_member!(
+        /// `MakeCompSolid`.
+        make_comp_solid,
+        comp_solid,
+        make_comp_solid
+    );
+    make_member!(
+        /// `MakeCompound`.
+        make_compound,
+        compound,
+        make_compound
+    );
     /// `UpdateVertex(S1, S2, M)`: the point, the tolerance and the point representations
     /// (their locations translated), then the flags.
     pub fn update_vertex(

@@ -223,7 +223,7 @@ jobs:
       - name: Install the ordinary driver toolchain
         run: rustup toolchain install
       - name: Install the pinned sanitizer toolchain and standard-library sources
-        run: rustup toolchain install nightly-2026-09-25 --profile minimal --component rust-src
+        run: rustup toolchain install nightly-2026-12-24 --profile minimal --component rust-src
       - run: cargo xtask ci thread-sanitizer
 
   wasm-check:
@@ -238,7 +238,7 @@ jobs:
       - name: Install the ordinary driver toolchain
         run: rustup toolchain install
       - name: Install the pinned wasm32-atomics toolchain
-        run: rustup toolchain install nightly-2026-09-25 --profile minimal --component rust-src --target wasm32-unknown-unknown
+        run: rustup toolchain install nightly-2026-12-24 --profile minimal --component rust-src --target wasm32-unknown-unknown
       - run: cargo xtask wasm-check
       # The version must be the one of wasm-bindgen in Cargo.lock.
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2

@@ -312,11 +312,11 @@ pub(super) fn directory_line(
     if *status == 0 {
         data.new_part(number);
         if let Some(part) = data.current_part_mut() {
-            for rank in 0..8 {
-                part.values[rank] = decode_field(line, rank * 8, 8);
+            for (rank, value) in part.values.iter_mut().enumerate().take(8) {
+                *value = decode_field(line, rank * 8, 8);
             }
-            for rank in 0..4 {
-                part.values[8 + rank] = decode_field(line, 64 + rank * 2, 2);
+            for (rank, value) in part.values[8..12].iter_mut().enumerate() {
+                *value = decode_field(line, 64 + rank * 2, 2);
             }
         }
         *status = 1;
