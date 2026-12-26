@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
 ### Added
 
 - Added `martensite-tkdegltf`, which writes and reads glTF 2.0 files, as `.glb` or as `.gltf` text with the buffer inside. `RwGltfCafWriter` writes an exchange document to a file or a stream. It writes one mesh with shared vertices for each product, one node with name and transform for each assembly and instance, and the colors as materials. The file is in metres and Y up, and the same document gives the same bytes on every platform. `RwGltfCafReader` reads the core specification from a file or a stream into shapes and documents. It refuses external buffers, sparse accessors and required extensions, and gives the reason. `DeGltfProvider` registers the format with the data exchange framework for the suffixes `gltf` and `glb`. A `.gltf` name gives text and any other name gives a container. The 3MF and glTF providers share one node, provider and transfer implementation in `martensite-tkrwmesh` (`rw_mesh::de_mesh` and `rw_mesh_de_provider!`). Body welding, mesh shapes, placements and stream limits move from the 3MF crate to `martensite-tkrwmesh`, so both formats use them (#696).
