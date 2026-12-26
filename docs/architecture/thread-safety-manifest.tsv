@@ -3990,6 +3990,11 @@ martensite-tkrwmesh	RwMeshBodyFace	shareable	immutable value or Send + Sync hand
 martensite-tkrwmesh	RwMeshCafDocumentTools	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshCafReaderBase	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshCoordinateSystemConverter	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshDeRequest	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshDeSection	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshDeSettings	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshDeSource	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkrwmesh	RwMeshDeTarget	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshEdgeIterator	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshFaceIterator	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkrwmesh	RwMeshLoadingStatistic	shareable	immutable value or Send + Sync handle/builder contract

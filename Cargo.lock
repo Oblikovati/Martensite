@@ -1355,6 +1355,7 @@ version = "0.14.3"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
+ "martensite-tkde",
  "martensite-tkernel",
  "martensite-tkg3d",
  "martensite-tklcaf",

@@ -1,0 +1,37 @@
+!*****************************************************************************
+!Configuration Node  Vendor: Martensite Format: @NAME@
+!
+!Common parameters:
+!
+!
+!Coordinate system of the document; @SYSTEM_NOTE@
+!Default value: 0(Zup). Available values: 0(Zup), 1(Yup)
+provider.@FORMAT@.Martensite.system.cs :	 {{SystemCS}}
+!
+!
+!Read parameters:
+!
+!
+!Root folder for generating root labels names
+!Default value: (empty). Available values: <path>
+provider.@FORMAT@.Martensite.read.root.prefix :	 {{ReadRootPrefix}}
+!
+!
+!Memory usage limit(MiB)
+!Default value: -1(no limit). Available values: -1(no limit), any positive value
+provider.@FORMAT@.Martensite.read.memory.limit.mib :	 {{ReadMemoryLimitMiB}}
+!
+!
+!Write parameters:
+!
+!
+!Description of the exported model
+!Default value: (empty). Available values: <string>
+provider.@FORMAT@.Martensite.write.comment :	 {{WriteComment}}
+!
+!
+!Designer of the exported model
+!Default value: (empty). Available values: <string>
+provider.@FORMAT@.Martensite.write.author :	 {{WriteAuthor}}
+!
+!*****************************************************************************

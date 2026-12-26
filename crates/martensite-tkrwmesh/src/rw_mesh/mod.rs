@@ -7,6 +7,7 @@ mod caf_reader_attributes;
 mod caf_reader_fill;
 mod converter;
 mod coordinate_system;
+pub mod de_mesh;
 mod edge_iterator;
 mod face_iterator;
 mod material_map;
