@@ -7,8 +7,7 @@ fn near(a: f64, b: f64, tol: f64) {
     assert!((a - b).abs() <= tol, "{a} != {b}");
 }
 fn verify_roots(result: &TrigResult, c: [f64; 5], tolerance: f64) {
-    for i in 0..result.nb_roots {
-        let x: f64 = result.roots[i];
+    for &x in result.roots.iter().take(result.nb_roots) {
         let cosine: f64 = martensite_cmath::cos(x);
         let sine: f64 = martensite_cmath::sin(x);
         let [a, b, c, d, e] = c;

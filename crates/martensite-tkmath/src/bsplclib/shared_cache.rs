@@ -84,70 +84,6 @@ impl<T: Transient + RuntimeTyped> Default for SharedCache<T> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::SharedBSplineCache;
-    use crate::bsplclib::Cache;
-    use crate::gp::Point3;
-    use martensite_tkernel::ncollection::Array1;
-    use martensite_tkernel::standard::{Handle, Transient};
-    use std::sync::{Arc, mpsc};
-    use std::time::Duration;
-
-    fn curve_cache() -> SharedBSplineCache {
-        let mut knots = Array1::with_bounds(1, 4).expect("small knot vector");
-        knots.as_mut_slice().copy_from_slice(&[0.0, 0.0, 1.0, 1.0]);
-        let mut poles = Array1::with_bounds(1, 2).expect("small pole vector");
-        poles[1] = Point3::new(0.0, 0.0, 0.0);
-        poles[2] = Point3::new(1.0, 0.0, 0.0);
-        SharedBSplineCache::new(Cache::new(1, false, &knots, &poles, None).expect("cache"))
-    }
-
-    #[test]
-    fn owning_upcasts_share_the_owner_without_taking_payload_lock() {
-        let owner = Arc::new(curve_cache());
-        assert_eq!(owner.ref_count(), 1);
-        let (sender, receiver) = mpsc::channel();
-        let worker = Arc::clone(&owner);
-        let thread = std::thread::spawn(move || clone_while_locked(worker, sender));
-        let (clone, base) = receiver
-            .recv_timeout(Duration::from_secs(2))
-            .expect("lock-independent handle clone");
-        assert_eq!(clone.ref_count(), 3);
-        assert_eq!(base.ref_count(), 3);
-        assert!(owner.is_same(&clone));
-        thread.join().expect("clone worker completes");
-        drop((clone, base));
-        assert_eq!(owner.ref_count(), 1);
-    }
-
-    fn clone_while_locked(
-        owner: Arc<SharedBSplineCache>,
-        sender: mpsc::Sender<(SharedBSplineCache, Handle<dyn Transient>)>,
-    ) {
-        owner.with(|cache| {
-            let _payload = cache.lock_state();
-            let clone = owner.as_ref().clone();
-            let base = clone.handle().into_upcast::<dyn Transient>();
-            sender
-                .send((clone, base))
-                .expect("receiver remains available");
-        });
-    }
-
-    #[test]
-    fn null_handles_and_clone_identity_follow_handle_semantics() {
-        let mut source = curve_cache();
-        let copy = source.clone();
-        assert_eq!(source.ref_count(), 2);
-        assert!(source.is_same(&copy));
-        source.nullify();
-        assert!(source.is_null());
-        assert_eq!(source.ref_count(), 0);
-        assert_eq!(copy.ref_count(), 1);
-    }
-}
-
 /// Nullable shared owner corresponding to `Handle<Cache>`.
 #[derive(Clone, Default)]
 pub struct SharedBSplineCache(SharedCache<Cache>);
@@ -220,5 +156,69 @@ impl SharedBSplineCache {
     /// Calls an interior-mutating cache operation; `cache.with_mut(|value| value.build_cache(...))`.
     pub fn with_mut<R>(&self, mutate: impl FnOnce(&Cache) -> R) -> Option<R> {
         self.0.with_mut(mutate)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SharedBSplineCache;
+    use crate::bsplclib::Cache;
+    use crate::gp::Point3;
+    use martensite_tkernel::ncollection::Array1;
+    use martensite_tkernel::standard::{Handle, Transient};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    fn curve_cache() -> SharedBSplineCache {
+        let mut knots = Array1::with_bounds(1, 4).expect("small knot vector");
+        knots.as_mut_slice().copy_from_slice(&[0.0, 0.0, 1.0, 1.0]);
+        let mut poles = Array1::with_bounds(1, 2).expect("small pole vector");
+        poles[1] = Point3::new(0.0, 0.0, 0.0);
+        poles[2] = Point3::new(1.0, 0.0, 0.0);
+        SharedBSplineCache::new(Cache::new(1, false, &knots, &poles, None).expect("cache"))
+    }
+
+    #[test]
+    fn owning_upcasts_share_the_owner_without_taking_payload_lock() {
+        let owner = Arc::new(curve_cache());
+        assert_eq!(owner.ref_count(), 1);
+        let (sender, receiver) = mpsc::channel();
+        let worker = Arc::clone(&owner);
+        let thread = std::thread::spawn(move || clone_while_locked(worker, sender));
+        let (clone, base) = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("lock-independent handle clone");
+        assert_eq!(clone.ref_count(), 3);
+        assert_eq!(base.ref_count(), 3);
+        assert!(owner.is_same(&clone));
+        thread.join().expect("clone worker completes");
+        drop((clone, base));
+        assert_eq!(owner.ref_count(), 1);
+    }
+
+    fn clone_while_locked(
+        owner: Arc<SharedBSplineCache>,
+        sender: mpsc::Sender<(SharedBSplineCache, Handle<dyn Transient>)>,
+    ) {
+        owner.with(|cache| {
+            let _payload = cache.lock_state();
+            let clone = owner.as_ref().clone();
+            let base = clone.handle().into_upcast::<dyn Transient>();
+            sender
+                .send((clone, base))
+                .expect("receiver remains available");
+        });
+    }
+
+    #[test]
+    fn null_handles_and_clone_identity_follow_handle_semantics() {
+        let mut source = curve_cache();
+        let copy = source.clone();
+        assert_eq!(source.ref_count(), 2);
+        assert!(source.is_same(&copy));
+        source.nullify();
+        assert!(source.is_null());
+        assert_eq!(source.ref_count(), 0);
+        assert_eq!(copy.ref_count(), 1);
     }
 }

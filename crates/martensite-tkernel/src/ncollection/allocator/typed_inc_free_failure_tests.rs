@@ -84,10 +84,10 @@ fn actual_builtin_inc_pointer(original: &BaseAllocator) -> NonNull<u8> {
     let pointer = original.allocate_typed(Layout::new::<i32>()).unwrap();
     assert!(!original.has_virtual_allocation(pointer));
     assert!(original.allocate_calls_optimal());
-    // SAFETY: the arena supplies aligned writable i32 storage; payload destruction precedes Free.
+    // SAFETY: the arena supplies aligned writable i32 storage; an i32 payload needs no
+    // destruction before Free.
     unsafe {
         pointer.cast::<i32>().as_ptr().write(17);
-        std::ptr::drop_in_place(pointer.cast::<i32>().as_ptr());
     }
     pointer
 }

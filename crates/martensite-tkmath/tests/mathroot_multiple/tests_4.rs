@@ -11,9 +11,9 @@ fn math_root_multiple_compare_with_reference_polynomial() {
     assert!(aResult.is_done());
     assert_eq!(aResult.nb_roots(), 3);
 
-    for i in 0..aResult.nb_roots() {
+    for &root in aResult.roots.iter().take(aResult.nb_roots()) {
         let mut aValue: f64 = 0.0;
-        aFunc.value(aResult.roots[i], &mut aValue);
+        aFunc.value(root, &mut aValue);
         near(aValue, 0.0, 1e-9);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "martensite-webgpu"
-version = "0.2.2"
+version = "0.3.0"
 description = "Zero-unsafe WebGPU (wgpu) visualization renderer for Martensite on browser WebAssembly and desktop."
 edition.workspace = true
 rust-version.workspace = true
@@ -12,26 +12,26 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-martensite-render-core = { path = "../martensite-render-core", version = "0.1.3" }
-martensite-tkernel = { path = "../martensite-tkernel", version = "0.5.4" }
-martensite-tkmath = { path = "../martensite-tkmath", version = "0.4.3" }
-martensite-tkservice = { path = "../martensite-tkservice", version = "0.6.2" }
+martensite-render-core = { path = "../martensite-render-core", version = "0.2.0" }
+martensite-tkernel = { path = "../martensite-tkernel", version = "0.6.0" }
+martensite-tkmath = { path = "../martensite-tkmath", version = "0.5.0" }
+martensite-tkservice = { path = "../martensite-tkservice", version = "0.7.0" }
 bytemuck = { version = "=1.25.2", features = ["derive"] }
 send_wrapper = "=0.6.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wgpu = { version = "=30.0.2", default-features = false, features = ["webgpu", "wgsl"] }
-wasm-bindgen = "=0.2.130"
-wasm-bindgen-futures = "=0.4.80"
-web-sys = { version = "=0.3.107", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["webgpu", "wgsl"] }
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "=0.4.81"
+web-sys = { version = "=0.3.108", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wgpu = { version = "=30.0.2", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
 
 [dev-dependencies]
-martensite-vulkan = { path = "../martensite-vulkan", version = "0.9.0" }
-martensite-tkbrep = { path = "../martensite-tkbrep", version = "0.4.2" }
-martensite-tkmesh = { path = "../martensite-tkmesh", version = "0.4.2" }
-martensite-tkprim = { path = "../martensite-tkprim", version = "0.4.1" }
-martensite-tktopalgo = { path = "../martensite-tktopalgo", version = "0.5.3" }
-martensite-tkv3d = { path = "../martensite-tkv3d", version = "0.8.2" }
+martensite-vulkan = { path = "../martensite-vulkan", version = "0.10.0" }
+martensite-tkbrep = { path = "../martensite-tkbrep", version = "0.5.0" }
+martensite-tkmesh = { path = "../martensite-tkmesh", version = "0.5.0" }
+martensite-tkprim = { path = "../martensite-tkprim", version = "0.5.0" }
+martensite-tktopalgo = { path = "../martensite-tktopalgo", version = "0.6.0" }
+martensite-tkv3d = { path = "../martensite-tkv3d", version = "0.9.0" }

@@ -185,8 +185,7 @@ fn bind_traces(
     actual: &FluxSpan,
     proof: &StoredProof,
 ) -> Result<(), StorageFailure> {
-    for depth in 0..2 {
-        let retained = &proof.trims.cap_residuals[depth];
+    for (depth, retained) in proof.trims.cap_residuals.iter().enumerate().take(2) {
         let query = trace_query(request, depth, actual, retained);
         if !retained.matches_source(query) {
             return Err(mismatch(

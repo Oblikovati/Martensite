@@ -105,35 +105,75 @@ macro_rules! typed_shape {
 
 typed_shape!(
     /// `TopoDS_Vertex`; `topods::vertex(&shape)?`.
-    Vertex, VertexView, ShapeEnum::Vertex, vertex, to_vertex, "TopoDS::Vertex"
+    Vertex,
+    VertexView,
+    ShapeEnum::Vertex,
+    vertex,
+    to_vertex,
+    "TopoDS::Vertex"
 );
 typed_shape!(
     /// `TopoDS_Edge`; `topods::edge(&shape)?`.
-    Edge, EdgeView, ShapeEnum::Edge, edge, to_edge, "TopoDS::Edge"
+    Edge,
+    EdgeView,
+    ShapeEnum::Edge,
+    edge,
+    to_edge,
+    "TopoDS::Edge"
 );
 typed_shape!(
     /// `TopoDS_Wire`; `topods::wire(&shape)?`.
-    Wire, WireView, ShapeEnum::Wire, wire, to_wire, "TopoDS::Wire"
+    Wire,
+    WireView,
+    ShapeEnum::Wire,
+    wire,
+    to_wire,
+    "TopoDS::Wire"
 );
 typed_shape!(
     /// `TopoDS_Face`; `topods::face(&shape)?`.
-    Face, FaceView, ShapeEnum::Face, face, to_face, "TopoDS::Face"
+    Face,
+    FaceView,
+    ShapeEnum::Face,
+    face,
+    to_face,
+    "TopoDS::Face"
 );
 typed_shape!(
     /// `TopoDS_Shell`; `topods::shell(&shape)?`.
-    Shell, ShellView, ShapeEnum::Shell, shell, to_shell, "TopoDS::Shell"
+    Shell,
+    ShellView,
+    ShapeEnum::Shell,
+    shell,
+    to_shell,
+    "TopoDS::Shell"
 );
 typed_shape!(
     /// `TopoDS_Solid`; `topods::solid(&shape)?`.
-    Solid, SolidView, ShapeEnum::Solid, solid, to_solid, "TopoDS::Solid"
+    Solid,
+    SolidView,
+    ShapeEnum::Solid,
+    solid,
+    to_solid,
+    "TopoDS::Solid"
 );
 typed_shape!(
     /// `TopoDS_CompSolid`; `topods::comp_solid(&shape)?`.
-    CompSolid, CompSolidView, ShapeEnum::CompSolid, comp_solid, to_comp_solid, "TopoDS::CompSolid"
+    CompSolid,
+    CompSolidView,
+    ShapeEnum::CompSolid,
+    comp_solid,
+    to_comp_solid,
+    "TopoDS::CompSolid"
 );
 typed_shape!(
     /// `TopoDS_Compound`; `topods::compound(&shape)?`.
-    Compound, CompoundView, ShapeEnum::Compound, compound, to_compound, "TopoDS::Compound"
+    Compound,
+    CompoundView,
+    ShapeEnum::Compound,
+    compound,
+    to_compound,
+    "TopoDS::Compound"
 );
 
 impl<'a> EdgeView<'a> {

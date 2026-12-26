@@ -322,7 +322,7 @@ fn link_ends_within_angle<A: DelaunayInsertionHooks + ?Sized>(
         .geom_surface_original();
     let (mut normal_1, mut normal_2) = (Direction3::default(), Direction3::default());
     let tolerance = precision::confusion();
-    if norm_estim(
+    Ok(!(norm_estim(
         &surface,
         Point2::from(first.point_2d),
         tolerance,
@@ -334,9 +334,5 @@ fn link_ends_within_angle<A: DelaunayInsertionHooks + ?Sized>(
             tolerance,
             &mut normal_2,
         )? == 0
-        && normal_1.angle(&normal_2) > algo.base_data().get_parameters().angle_interior
-    {
-        return Ok(false);
-    }
-    Ok(true)
+        && normal_1.angle(&normal_2) > algo.base_data().get_parameters().angle_interior))
 }

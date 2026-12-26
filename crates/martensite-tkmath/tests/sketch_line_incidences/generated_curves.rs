@@ -164,9 +164,8 @@ fn check_contact(case: &str, actual: &SketchLineContact, expected: &OracleContac
     );
     assert_eq!(facts, wanted, "case {case}: {actual:?}");
     assert!(actual.achieved_world_error() <= limit, "case {case}");
-    for axis in 0..2 {
+    for (axis, &[exact_lower, exact_upper]) in expected.coordinates.iter().enumerate().take(2) {
         let [lower, upper] = actual.world_bounds()[axis];
-        let [exact_lower, exact_upper] = expected.coordinates[axis];
         assert!(
             lower <= exact_upper && exact_lower <= upper,
             "case {case} axis {axis}: {actual:?}"

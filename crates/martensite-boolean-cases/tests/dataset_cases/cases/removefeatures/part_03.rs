@@ -287,7 +287,9 @@ pub fn C6(s: &mut dyn Session) {
         s,
         "result",
         Prop::Area,
-        Expected::Mass(441102.),
+        // #700: the behavior-1 area was low by about 1 (a face of the ANC101 input
+        // measured 290.034 in place of 291.051); behavior 2 at epsilon 1e-10 confirms it.
+        Expected::Mass(441103.),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()
@@ -342,7 +344,9 @@ pub fn C7(s: &mut dyn Session) {
         s,
         "result",
         Prop::Area,
-        Expected::Mass(439513.),
+        // #700: the behavior-1 area was low by about 1 (a face of the ANC101 input
+        // measured 290.034 in place of 291.051); behavior 2 at epsilon 1e-10 confirms it.
+        Expected::Mass(439514.),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()
@@ -391,7 +395,9 @@ pub fn C8(s: &mut dyn Session) {
         s,
         "result",
         Prop::Area,
-        Expected::Mass(441340.),
+        // #700: the behavior-1 area was low by about 1 (a face of the ANC101 input
+        // measured 290.034 in place of 291.051); behavior 2 at epsilon 1e-10 confirms it.
+        Expected::Mass(441341.),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()

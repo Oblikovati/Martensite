@@ -120,7 +120,7 @@ impl CSIntersector {
         for f in Explorer::new(&self.shape, ShapeEnum::Face, ShapeEnum::Shape)? {
             let theface = topods::face(&f)?;
             let mut the_int = IntCurvesFaceIntersector::new(&theface, tol, true, true)?;
-            for i in 0..count {
+            for (i, points) in self.points.iter_mut().enumerate().take(count) {
                 match element(i)? {
                     None => continue,
                     Some(Element::Line(lin)) => the_int.perform_line(lin, -f64::MAX, f64::MAX)?,
@@ -129,7 +129,7 @@ impl CSIntersector {
                     }
                 }
                 if the_int.is_done() {
-                    add_points(&the_int, &mut self.points[i], &theface)?;
+                    add_points(&the_int, points, &theface)?;
                 }
             }
         }

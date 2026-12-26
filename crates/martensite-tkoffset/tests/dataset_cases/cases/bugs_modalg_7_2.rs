@@ -690,7 +690,8 @@ offset_case!(
         Step::Offset(Offset::Load("a", -0.2, &[])),
         Step::Offset(Offset::Perform("result")),
         Step::Check(Check::Shape("result")),
-        Step::Check(Check::Props(Prop::Area, "result", 210.825, 0.01, None)),
+        // #700: 210.825 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 213.281, 0.01, None)),
         Step::Check(Check::TypedCounts(
             "result",
             &[

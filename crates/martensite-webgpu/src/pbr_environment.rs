@@ -252,6 +252,7 @@ fn upload_image(
         format: image.format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: Some(image.dimension),
     });
     let mut offset = 0;
     for level in 0..image.levels {

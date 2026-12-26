@@ -115,15 +115,24 @@ macro_rules! tdata_std_empty_attribute {
 
 crate::tdata_std_empty_attribute!(
     /// `TDataStd_Tick`: a boolean flag by presence; `TDataStdTick::set(&label)`.
-    TDataStdTick, "TDataStd_Tick", guid_from_text("40DC60CD-30B9-41be-B002-4169EFB34EA5"), "Tick"
+    TDataStdTick,
+    "TDataStd_Tick",
+    guid_from_text("40DC60CD-30B9-41be-B002-4169EFB34EA5"),
+    "Tick"
 );
 crate::tdata_std_empty_attribute!(
     /// `TDataStd_Directory`: a label that hands out object labels.
-    TDataStdDirectory, "TDataStd_Directory", guid_from_text("2a96b61f-ec8b-11d0-bee7-080009dc3333"), "Directory"
+    TDataStdDirectory,
+    "TDataStd_Directory",
+    guid_from_text("2a96b61f-ec8b-11d0-bee7-080009dc3333"),
+    "Directory"
 );
 crate::tdata_std_empty_attribute!(
     /// `TDataStd_NoteBook`: a label that holds real and integer variables.
-    TDataStdNoteBook, "TDataStd_NoteBook", guid_from_text("2a96b609-ec8b-11d0-bee7-080009dc3333"), "NoteBook"
+    TDataStdNoteBook,
+    "TDataStd_NoteBook",
+    guid_from_text("2a96b609-ec8b-11d0-bee7-080009dc3333"),
+    "NoteBook"
 );
 
 impl TDataStdTick {

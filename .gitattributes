@@ -4,6 +4,10 @@
 *.expected -text -whitespace
 # The embedded units table is a byte-exact resource, not checkout text.
 crates/martensite-tkernel/src/units/Units.dat -text -whitespace
+# Configuration templates are embedded with include_str! and saved as-is, so a
+# Windows checkout must not turn their LF into CRLF (the saved settings and
+# the tkrwmesh de_mesh test read them byte for byte).
+*.template -text -whitespace
 # Tests compare fixtures byte for byte with include_str!, so they keep their
 # bytes on every platform.
 crates/martensite-tkernel/tests/fixtures/** -text -whitespace

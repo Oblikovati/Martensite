@@ -57,6 +57,7 @@ The improvememt roadmap for this project can be found on [Milestones](https://gi
 | `martensite-tkdeobj` | OBJ reading and writing: OBJ and MTL files, document transfers and the format provider. |
 | `martensite-tkdeply` | PLY writing: documents and shapes into PLY files, and the format provider. |
 | `martensite-tkde3mf` | 3MF reading and writing for 3D printing: packages in files and streams, document transfers and the format provider. |
+| `martensite-tkdegltf` | glTF 2.0 reading and writing: `.glb` and `.gltf` files and streams, document transfers and the format provider. |
 
 See the [foundation guide](docs/features/martensite-tkernel/README.md) and
 [math guide](docs/features/martensite-tkmath/README.md), and
@@ -87,8 +88,9 @@ documents.
 The [IGES exchange](docs/features/martensite-tkdeiges/README.md) guide describes IGES files, shapes and
 documents. The [mesh exchange tools](docs/features/martensite-tkrwmesh/README.md),
 [OBJ exchange](docs/features/martensite-tkdeobj/README.md),
-[PLY exchange](docs/features/martensite-tkdeply/README.md) and
-[3MF exchange](docs/features/martensite-tkde3mf/README.md) guides describe mesh files and documents.
+[PLY exchange](docs/features/martensite-tkdeply/README.md),
+[3MF exchange](docs/features/martensite-tkde3mf/README.md) and
+[glTF exchange](docs/features/gltf-exchange/README.md) guides describe mesh files and documents.
 The [interactive visualization](docs/features/martensite-tkv3d/README.md) and
 [Vulkan renderer](docs/features/martensite-vulkan/README.md) guides describe the viewer and
 how to run its tests on a software driver.

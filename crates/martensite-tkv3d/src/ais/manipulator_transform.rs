@@ -402,8 +402,8 @@ impl AisManipulator {
                 return Ok(());
             }
             f.position = *position;
-            for index in 0..3 {
-                f.axes[index].position = Self::axis_of(position, index as i32)?;
+            for (index, axis) in f.axes.iter_mut().enumerate().take(3) {
+                axis.position = Self::axis_of(position, index as i32)?;
             }
         }
         self.update_manipulator_transformation()

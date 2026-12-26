@@ -34,58 +34,137 @@ macro_rules! image_color {
 
 image_color!(
     /// 3 bytes RGB (`Image_ColorRGB`).
-    ImageColorRgb, u8, 3, 3,
-    [(r, r_mut, 0, "red"), (g, g_mut, 1, "green"), (b, b_mut, 2, "blue")]
+    ImageColorRgb,
+    u8,
+    3,
+    3,
+    [
+        (r, r_mut, 0, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 2, "blue")
+    ]
 );
 image_color!(
     /// 4 bytes RGB with an unused byte (`Image_ColorRGB32`); `pad` is the native `a_`.
-    ImageColorRgb32, u8, 4, 3,
-    [(r, r_mut, 0, "red"), (g, g_mut, 1, "green"), (b, b_mut, 2, "blue"), (pad, pad_mut, 3, "padding (`a_`)")]
+    ImageColorRgb32,
+    u8,
+    4,
+    3,
+    [
+        (r, r_mut, 0, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 2, "blue"),
+        (pad, pad_mut, 3, "padding (`a_`)")
+    ]
 );
 image_color!(
     /// 4 bytes RGBA (`Image_ColorRGBA`).
-    ImageColorRgba, u8, 4, 4,
-    [(r, r_mut, 0, "red"), (g, g_mut, 1, "green"), (b, b_mut, 2, "blue"), (a, a_mut, 3, "alpha")]
+    ImageColorRgba,
+    u8,
+    4,
+    4,
+    [
+        (r, r_mut, 0, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 2, "blue"),
+        (a, a_mut, 3, "alpha")
+    ]
 );
 image_color!(
     /// 3 bytes BGR (`Image_ColorBGR`).
-    ImageColorBgr, u8, 3, 3,
-    [(r, r_mut, 2, "red"), (g, g_mut, 1, "green"), (b, b_mut, 0, "blue")]
+    ImageColorBgr,
+    u8,
+    3,
+    3,
+    [
+        (r, r_mut, 2, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 0, "blue")
+    ]
 );
 image_color!(
     /// 4 bytes BGR with an unused byte (`Image_ColorBGR32`); `pad` is the native `a_`.
-    ImageColorBgr32, u8, 4, 3,
-    [(r, r_mut, 2, "red"), (g, g_mut, 1, "green"), (b, b_mut, 0, "blue"), (pad, pad_mut, 3, "padding (`a_`)")]
+    ImageColorBgr32,
+    u8,
+    4,
+    3,
+    [
+        (r, r_mut, 2, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 0, "blue"),
+        (pad, pad_mut, 3, "padding (`a_`)")
+    ]
 );
 image_color!(
     /// 4 bytes BGRA (`Image_ColorBGRA`).
-    ImageColorBgra, u8, 4, 4,
-    [(r, r_mut, 2, "red"), (g, g_mut, 1, "green"), (b, b_mut, 0, "blue"), (a, a_mut, 3, "alpha")]
+    ImageColorBgra,
+    u8,
+    4,
+    4,
+    [
+        (r, r_mut, 2, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 0, "blue"),
+        (a, a_mut, 3, "alpha")
+    ]
 );
 image_color!(
     /// 2 floats RG (`Image_ColorRGF`).
-    ImageColorRgf, f32, 2, 2,
+    ImageColorRgf,
+    f32,
+    2,
+    2,
     [(r, r_mut, 0, "red"), (g, g_mut, 1, "green")]
 );
 image_color!(
     /// 3 floats RGB (`Image_ColorRGBF`).
-    ImageColorRgbf, f32, 3, 3,
-    [(r, r_mut, 0, "red"), (g, g_mut, 1, "green"), (b, b_mut, 2, "blue")]
+    ImageColorRgbf,
+    f32,
+    3,
+    3,
+    [
+        (r, r_mut, 0, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 2, "blue")
+    ]
 );
 image_color!(
     /// 3 floats BGR (`Image_ColorBGRF`).
-    ImageColorBgrf, f32, 3, 3,
-    [(r, r_mut, 2, "red"), (g, g_mut, 1, "green"), (b, b_mut, 0, "blue")]
+    ImageColorBgrf,
+    f32,
+    3,
+    3,
+    [
+        (r, r_mut, 2, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 0, "blue")
+    ]
 );
 image_color!(
     /// 4 floats RGBA (`Image_ColorRGBAF`).
-    ImageColorRgbaf, f32, 4, 4,
-    [(r, r_mut, 0, "red"), (g, g_mut, 1, "green"), (b, b_mut, 2, "blue"), (a, a_mut, 3, "alpha")]
+    ImageColorRgbaf,
+    f32,
+    4,
+    4,
+    [
+        (r, r_mut, 0, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 2, "blue"),
+        (a, a_mut, 3, "alpha")
+    ]
 );
 image_color!(
     /// 4 floats BGRA (`Image_ColorBGRAF`).
-    ImageColorBgraf, f32, 4, 4,
-    [(r, r_mut, 2, "red"), (g, g_mut, 1, "green"), (b, b_mut, 0, "blue"), (a, a_mut, 3, "alpha")]
+    ImageColorBgraf,
+    f32,
+    4,
+    4,
+    [
+        (r, r_mut, 2, "red"),
+        (g, g_mut, 1, "green"),
+        (b, b_mut, 0, "blue"),
+        (a, a_mut, 3, "alpha")
+    ]
 );
 
 #[cfg(test)]

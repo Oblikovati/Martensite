@@ -17,6 +17,8 @@ pub mod collapse_singularities;
 pub mod complete_intersection;
 #[path = "../draft_angle.rs"]
 pub mod draft_angle;
+#[path = "../guided_loft.rs"]
+pub mod guided_loft;
 #[path = "../interval.rs"]
 pub mod interval;
 #[path = "../legacy_brep_builder_api_sewing.rs"]

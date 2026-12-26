@@ -340,7 +340,8 @@ offset_case!(
             &[[0.0, 20.0], [1.0, 10.0], [2.0, 20.0]]
         )),
         Step::Fillet(Fillet::BuildEvolved),
-        Step::Check(Check::Props(Prop::Area, "result", 50306.6, 0.01, None)),
+        // #700: 50306.6 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 49504., 0.01, None)),
     ]
 );
 
@@ -690,7 +691,8 @@ offset_case!(
         Step::Place(Place::Scale(&["s"], [0.0, 0.0, 0.0, 10.0])),
         Step::Topo(Topo::Explode("s", "E")),
         Step::Fillet(Fillet::Blend("result", "s", &[(10.0, "s_1")])),
-        Step::Check(Check::Props(Prop::Area, "result", 51928.1, 0.01, None)),
+        // #700: 51928.1 was the behavior-1 area; see docs/features/gprop-extrusion-area/baselines.md.
+        Step::Check(Check::Props(Prop::Area, "result", 51078.3, 0.01, None)),
     ]
 );
 

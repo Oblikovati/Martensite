@@ -9,11 +9,30 @@ follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Added section laws to the edge blend of `martensite-tkfillet`. `BRepFilletAPIMakeFillet::set_section_law` sets a conic section with a rho value (`SectionLaw::Conic`) or a curvature-continuous (G2) section (`SectionLaw::CurvatureContinuous`) on one contour. The G2 blend has the normal curvature of each face at its border, so it is 0 against a plane. A case that cannot be built is declined with the name `ChFi3d_SectionLawDecline` (#698).
+- Added corner setbacks to `BRepFilletAPIMakeFillet` (`set_setback`) for vertices where three or more blended edges meet, stopping each blend at the requested arc length along its contour edge and declining invalid or overlapping setbacks with `ChFi3d_SetbackDecline` (#698).
 - Added the face-face blend to `martensite-tkfillet`. `FaceBlend::compute` makes a rolling-ball blend between two faces that share no edge, and `BRepFilletAPIMakeFaceBlend` puts it into a solid for any pair of face surfaces that meet in a corner beside the blend: both faces are trimmed along the contact curves and the blend face is put between them. The blend runs where the contacts of the ball lie on both faces. A case with no geometric solution is declined with the name `ChFi3d_FaceBlendDecline` (#698).
+
+## [0.19.0] - 2026-12-26
+
+### Added
+
+- Added `martensite-tkdegltf`, which writes and reads glTF 2.0 files, as `.glb` or as `.gltf` text with the buffer inside. `RwGltfCafWriter` writes an exchange document to a file or a stream. It writes one mesh with shared vertices for each product, one node with name and transform for each assembly and instance, and the colors as materials. The file is in metres and Y up, and the same document gives the same bytes on every platform. `RwGltfCafReader` reads the core specification from a file or a stream into shapes and documents. It refuses external buffers, sparse accessors and required extensions, and gives the reason. `DeGltfProvider` registers the format with the data exchange framework for the suffixes `gltf` and `glb`. A `.gltf` name gives text and any other name gives a container. The 3MF and glTF providers share one node, provider and transfer implementation in `martensite-tkrwmesh` (`rw_mesh::de_mesh` and `rw_mesh_de_provider!`). Body welding, mesh shapes, placements and stream limits move from the 3MF crate to `martensite-tkrwmesh`, so both formats use them (#696).
+
+### Changed
+
+- Raised the minimum supported Rust version (`rust-version`) of every crate from 1.98.1 to 1.101.0, and the pinned toolchain from 1.99.0 to 1.101.0. Builds with an older Rust compiler now fail (#704).
+- Upgraded the external dependencies: wgpu and naga 31.0.1, quick-xml 0.43.0, windows-sys 0.101.0, mach2 0.8.1 and smallvec 2.0.0, plus the latest compatible releases of flate2, image, swash, sha2, libc, rustix, nix, itoa, memchr, metallic, num-bigint and the wasm-bindgen family. The WebGPU renderer now names the binding view dimension of its cube, 3D and array textures (#704).
+- Changed the guided loft API of `martensite-tkoffset`: `LoftSectionStation` now holds a closed planar wire of lines and curves (`LoftSectionStation::polygon` keeps the corner form), `LoftGuideRail` holds a rail curve (`LoftGuideRail::through_points` interpolates points), and `build_guided_loft` takes `GuidedLoftOptions` with a gap tolerance and a rail-to-surface tolerance. The result reports the measured distance of each rail to the surface in `rail_distances`, and new named declines cover rails that miss, cross or reverse across the sections (#697).
 
 ### Fixed
 
-- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed because the sweep approximation knows only C0, C1 and C2. These values are now kept as `C1` and `C2`, which imply them (#701).
+- Fixed `set_continuity` of the fillet builders with `G1` or `G2`. Every walked blend failed, because the sweep approximation knows only C0, C1 and C2. These values now mean `C1` and `C2`, which imply them (#701).
+- Fixed `build_guided_loft`, which ignored the shape of the guide rails: a rail that bulged between two sections gave the same straight prism. The surface now passes through every rail, with one, two or more rails and two or more sections, and the loft declines by name when a rail stays farther away than the tolerance. The surface is an interpolating bicubic skin of the rings, so the rail distance falls steadily as the ring count grows (#697).
+- Fixed `BRepGProp::surface_properties` and `surface_properties_eps`, which gave wrong areas for faces on extrusion surfaces with no error estimate: 301.409 in place of 306.324 for an elliptic prism side, and a 5% error on a B-spline prism. They now use the corrected adaptive integration of #407. Its inner spans start at the continuity breaks of the surface, and its inner error budget uses the scale of the face, so the integration is also accurate at poles. The outer spans start where the boundary pcurves cross the surface knots, and the error budget of a boundary uses the area of the face. An integration that cannot reach the requested accuracy now returns `StdFail_NotDone` and no value. Volumes do not change (#700).
+
+### Security
+
+- Upgraded serde_json from 1.0.154 to 1.0.157 in `martensite-render-core`, `martensite-vulkan` and the new `martensite-tkdegltf`. The old release can overflow the stack on deeply nested untrusted JSON (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659). The yanked pin-project-lite 0.2.18 and serde 1.0.229 are also gone from the lock file (#704).
 
 ## [0.18.6] - 2026-12-23
 

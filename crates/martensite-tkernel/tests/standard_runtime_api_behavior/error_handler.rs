@@ -93,8 +93,8 @@ fn drop_handler_with(callback: &ErrorHandlerCallback) {
 fn abort_lands_on_the_innermost_catch_block() {
     let result: Result<i32, Failure> = ErrorHandler::catch_signals(|| {
         assert!(ErrorHandler::is_in_try_block());
-        ErrorHandler::abort(exceptions::divide_by_zero("zero"))?;
-        Ok(1)
+        // abort never returns Ok; the empty match turns Infallible into the i32 result.
+        ErrorHandler::abort(exceptions::divide_by_zero("zero")).map(|never| match never {})
     });
     let failure = result.unwrap_err();
     assert_eq!("Standard_DivideByZero", failure.exception_type());

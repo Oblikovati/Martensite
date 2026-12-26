@@ -54,6 +54,7 @@ impl WebGpuTargets {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            texture_binding_view_dimension: None,
         });
         let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -67,6 +68,7 @@ impl WebGpuTargets {
                 format: SCENE_COLOR_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let resolve = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("martensite-scene-msaa-resolve"),
@@ -78,6 +80,7 @@ impl WebGpuTargets {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+                texture_binding_view_dimension: None,
             });
             let resolve_view = resolve.create_view(&wgpu::TextureViewDescriptor::default());
             (
@@ -98,6 +101,7 @@ impl WebGpuTargets {
             format: SCENE_DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -172,6 +176,7 @@ fn create_2d_target(
         format,
         usage,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
