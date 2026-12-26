@@ -91,6 +91,10 @@ name = "standard_c_locale_sentry"
 path = "tests/standard_c_locale_sentry.rs"
 
 # Process-wide umask mutation must not share the general toolkit test executable (#89).
+[[test]]
+name = "osd_umask_api_behavior"
+path = "tests/osd_umask_api_behavior.rs"
+
 # Mutates process locale and reexecutes exact test names.
 [[test]]
 name = "standard_character_locale"
@@ -106,33 +110,78 @@ path = "tests/osd_sec_sleep_signal.rs"
 name = "standard_runtime_api_behavior"
 path = "tests/standard_runtime_api_behavior/main.rs"
 
-# Mutates the process-wide failure stack length.
-# Mutates the process-wide failure stack length.
-# Mutates the process-wide failure stack length.
-# Mutates process signal and stack settings.
-# Replaces the process-wide default messenger printers.
-# Replaces the process-wide default messenger printers.
-# Replaces the process-wide default messenger printers.
-# Mutates process-wide ResourceDebug and Unicode format.
-# Replaces the process-wide allocation callback.
-# Observes process-wide allocations through its own global allocator.
-# Observes process-wide allocations through its own global allocator.
-# Observes the process-wide common allocator handle count.
-# Observes the process-wide common allocator handle count.
-# Replaces the process-wide allocation callback.
-# Replaces the process-wide allocation callback.
+# Mutates the process-wide failure stack length (#706).
+[[test]]
+name = "standard_runtime_stack_api_behavior"
+path = "tests/standard_runtime_stack_api_behavior.rs"
+
+# Mutates the process-wide failure stack length (#706).
+[[test]]
+name = "aliased_array_exception_stacks"
+path = "tests/aliased_array_exception_stacks.rs"
+
+# Mutates the process-wide failure stack length (#706).
+[[test]]
+name = "packed_map_iterator_errors"
+path = "tests/packed_map_iterator_errors.rs"
+
+# Replaces the process-wide default messenger printers (#706).
+[[test]]
+name = "message_defaults_behavior"
+path = "tests/message_defaults_behavior.rs"
+
+# Replaces the process-wide default messenger printers (#706).
+[[test]]
+name = "messenger_report_case_log"
+path = "tests/messenger_report_case_log.rs"
+
+# Replaces the process-wide default messenger printers (#706).
+[[test]]
+name = "message_messenger"
+path = "tests/message_messenger.rs"
+
+# Mutates process-wide ResourceDebug and Unicode format (#706).
+[[test]]
+name = "resource_api_behavior"
+path = "tests/resource_api_behavior.rs"
+
+# Replaces the process-wide allocation callback (#706).
+[[test]]
+name = "mmgr_opt_callback_unwind"
+path = "tests/mmgr_opt_callback_unwind.rs"
+
+# Observes the process-wide common allocator handle count (#706).
+[[test]]
+name = "ordered_borrowed_clear"
+path = "tests/ordered_borrowed_clear.rs"
+
+# Observes the process-wide common allocator handle count (#706).
+[[test]]
+name = "ordered_copy_lifetimes"
+path = "tests/ordered_copy_lifetimes.rs"
+
+# Replaces the process-wide allocation callback (#706).
+[[test]]
+name = "mmgr_opt_initialize"
+path = "tests/mmgr_opt_initialize.rs"
+
+# Replaces the process-wide allocation callback (#706).
+[[test]]
+name = "standard_services_api_behavior"
+path = "tests/standard_services_api_behavior.rs"
+
 # Process signal controls execute only in explicitly selected children (#278).
 [[test]]
 name = "osd_cpu_limit_signal"
 path = "tests/osd_cpu_limit_signal.rs"
 
-# Miri-verified Send/Sync concurrency contracts for audited unsafe impls (#63).
+# Mutates process signal and stack settings.
+[[test]]
+name = "osd_timing_api_behavior"
+path = "tests/osd_timing_api_behavior.rs"
+
 # Paired performance cases against OCCT TKernel (#583); `cargo xtask occt-parity` runs them.
 [[bench]]
 name = "occt_parity"
 path = "benches/occt_parity/main.rs"
 harness = false
-
-[[test]]
-name = "osd_timing_api_behavior"
-path = "tests/osd_timing_api_behavior.rs"

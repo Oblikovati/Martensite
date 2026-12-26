@@ -240,12 +240,6 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 ## Not done
 
-- A plate and a coaxial cone in a solid: the corner region is right (within 2e-6 of the
-  meridian quadrature for half angles 0.1, 0.2, 0.3 and 0.4), but the fuse of the plate
-  and cone solid with the region loses the plate (#703). The region fused with the cone first,
-  and then the plate, gives the right volume. This is a defect of the boolean in
-  `martensite-tkbo`, so the solid test is ignored with that reason, and the cone blend
-  face is checked by its Pappus area instead.
 - Tori and free-form faces go through the same path, but no test covers them yet.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.

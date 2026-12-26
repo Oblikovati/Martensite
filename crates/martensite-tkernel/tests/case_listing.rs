@@ -67,3 +67,40 @@ fn every_case_file_belongs_to_a_test_target() {
         "case files {missing:?}: expected each in a suite, a library test index, or a [[test]] target"
     );
 }
+
+#[test]
+fn process_global_state_cases_stay_isolated_from_toolkit_suites() {
+    // Regression guard for #706: tests that observe or mutate process-wide state
+    // (common allocator handle counts, umask, failure stack length, default messenger
+    // printers, resource settings, allocation callbacks) race with unrelated tests
+    // when folded into `tests/toolkit.rs` under `cargo test`.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("crate manifest");
+    let suites = suite_listed_files(&root.join("tests"));
+    let separate = separate_target_files(&manifest);
+    let required_isolated = [
+        "aliased_array_exception_stacks.rs",
+        "message_defaults_behavior.rs",
+        "message_messenger.rs",
+        "messenger_report_case_log.rs",
+        "mmgr_opt_callback_unwind.rs",
+        "mmgr_opt_initialize.rs",
+        "ordered_borrowed_clear.rs",
+        "ordered_copy_lifetimes.rs",
+        "osd_umask_api_behavior.rs",
+        "packed_map_iterator_errors.rs",
+        "resource_api_behavior.rs",
+        "standard_runtime_stack_api_behavior.rs",
+        "standard_services_api_behavior.rs",
+    ];
+    for file in required_isolated {
+        assert!(
+            separate.contains(file),
+            "process-global test {file}: expected a standalone [[test]] target in Cargo.toml"
+        );
+        assert!(
+            !suites.contains(file),
+            "process-global test {file}: must not be registered inside tests/suites/"
+        );
+    }
+}

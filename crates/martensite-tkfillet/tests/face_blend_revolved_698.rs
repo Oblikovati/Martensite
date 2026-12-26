@@ -287,7 +287,6 @@ fn plate_and_coaxial_cone_blend_has_the_pappus_area_of_its_arc() {
 }
 
 #[test]
-#[ignore = "tkbo defect: fusing the plate-and-cone solid with the corner region loses the plate, while the region fused with the cone first and the plate then gives the right volume; the region is within 2e-6 of this oracle"]
 fn plate_and_coaxial_cone_gain_the_revolved_spandrel() {
     let (r0, alpha) = (5., 0.3);
     let s = plate_and_cone(r0, alpha);

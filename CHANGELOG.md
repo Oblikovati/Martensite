@@ -12,6 +12,10 @@ follows [Semantic Versioning](https://semver.org/).
 - Added corner setbacks to `BRepFilletAPIMakeFillet` (`set_setback`) for vertices where three or more blended edges meet, stopping each blend at the requested arc length along its contour edge and declining invalid or overlapping setbacks with `ChFi3d_SetbackDecline` (#698).
 - Added the face-face blend to `martensite-tkfillet`. `FaceBlend::compute` makes a rolling-ball blend between two faces that share no edge, and `BRepFilletAPIMakeFaceBlend` puts it into a solid for any pair of face surfaces that meet in a corner beside the blend: both faces are trimmed along the contact curves and the blend face is put between them. The blend runs where the contacts of the ball lie on both faces. A case with no geometric solution is declined with the name `ChFi3d_FaceBlendDecline` (#698).
 
+### Fixed
+
+- Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).
+
 ## [0.19.0] - 2026-12-26
 
 ### Added
