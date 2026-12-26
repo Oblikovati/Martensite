@@ -128,5 +128,9 @@ concave edges meet alternately. `MixedCornerOrder` controls resolution:
 - Profile geometry and elliptic setback checks in `tests/profiles_asymmetric_699.rs`.
 - Hole-crossing and swallowed-face regression solids in `tests/hole_and_tiny_face_699.rs`.
 - Alternating 6-edge saddle order and decline tests in `tests/teddy_bear_699.rs`.
+- Exact `< 1e-6` brep-bench checks for #698 conic/G2 sections (`conic-edge`,
+  `parabolic-cylinder-rim`, `g2-edge`) and #700 extrusion-surface fillets
+  (`elliptic-cylinder-rim`, `elliptic-hole-rim`, `elliptic-boss-root`,
+  `spline-boss-rim`) in `tests/brep_bench_conic_g2_extrusion_699.rs`.
 - Unit tests in `convex_polyhedron/{inradius, detect, shrink}.rs` for Chebyshev inradius,
   strict convexity, `orient2d` cap hulls, and segment clipping.
