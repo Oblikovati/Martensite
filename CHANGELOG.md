@@ -14,6 +14,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed `ChFi3dFilBuilder` in `martensite-tkfillet` for two edge-round failure modes: edges crossing an interior hole wire on a support face now fall back to a span-bounded face-face blend region that bridges the cutout and meets the hole walls, and adjacent same-convexity contours sharing a narrow face enclosed by the rolling ball between their outer faces now collapse into that outer face-face blend instead of conflicting in keep-edge overflow (#699).
 - Fixed `bop_tools::get_face_off` in `martensite-tkbo`, which misclassified an exterior tangent face as internal when the shared edge's 3D curve sat slightly outside a conical face's UV bounds within edge tolerance; `find_point` failed on the initial projection and its `approx_normal` fallback measured from the 3D edge point rather than the face surface, tilting the binormal and causing boolean fuse to drop the outer shell of a plate-and-cone solid silently (#703).
 
 ## [0.19.0] - 2026-12-26

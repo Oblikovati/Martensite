@@ -2,6 +2,8 @@
 //! ([`ChFi3dBuilder`]) and the shape of the sections, and implements the virtual members
 //! of the root ([`ChFi3dBuilderOps`]) with the fillet functions of BlendFunc and
 //! BRepBlend: constant radius, or a law of evolution of the radius.
+mod boolean_blends;
+mod boolean_blends_swallow;
 mod contours;
 mod extent;
 mod functions;
@@ -156,7 +158,7 @@ impl ChFi3dFilBuilder {
     /// `Compute()`: the fillets of all the contours, the corners and the result;
     /// `b.compute()?`.
     pub fn compute(&mut self) -> Result<(), Failure> {
-        (self as &mut dyn ChFi3dBuilderOps).compute()
+        self.compute_with_boolean_blends()
     }
 }
 

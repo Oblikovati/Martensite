@@ -3,7 +3,7 @@
 //! sections, the walking and the approximation are the ones of the edge blend, so every
 //! section law applies.
 mod boundary;
-mod guide;
+pub(crate) mod guide;
 mod prism;
 #[cfg(test)]
 mod prism_tests;
@@ -13,6 +13,7 @@ mod solid;
 mod trace;
 mod walk;
 
+pub(crate) use solid::apply_region;
 pub use solid::{BRepFilletAPIMakeFaceBlend, BallSide};
 
 use guide::FaceBlendGuide;
@@ -24,6 +25,7 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::Geom2dCurve;
 use martensite_tkg3d::geom::{GeomBSplineSurface, GeomGeometry, GeomSurface};
 use martensite_tkmath::geom_abs::Shape as Continuity;
+use martensite_tkmath::gp::Point3;
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeFace;
 
 /// The kind name of every face-blend decline, so a host can refuse the case by name.
@@ -130,12 +132,31 @@ impl FaceBlend {
         radius: f64,
         options: FaceBlendOptions,
     ) -> Result<Self, Failure> {
-        if radius.is_nan() || radius <= 0. {
+        if !radius.is_finite() || radius <= 0. {
             return Err(face_blend_decline(&format!(
                 "radius = {radius}, expected a positive finite radius"
             )));
         }
         let guide = FaceBlendGuide::compute(face1, face2, radius, options.side)?;
+        walk::walk_and_approximate(&guide, radius, options)
+    }
+
+    /// The blend of radius `radius` between `face1` and `face2` over the explicit 3d span
+    /// `span_endpoints`, bridging interior hole wires (#699).
+    pub(crate) fn compute_over_span(
+        face1: &Face,
+        face2: &Face,
+        radius: f64,
+        span_endpoints: [Point3; 2],
+        options: FaceBlendOptions,
+    ) -> Result<Self, Failure> {
+        if !radius.is_finite() || radius <= 0. {
+            return Err(face_blend_decline(&format!(
+                "radius = {radius}, expected a positive finite radius"
+            )));
+        }
+        let guide =
+            FaceBlendGuide::compute_over_span(face1, face2, radius, options.side, span_endpoints)?;
         walk::walk_and_approximate(&guide, radius, options)
     }
 

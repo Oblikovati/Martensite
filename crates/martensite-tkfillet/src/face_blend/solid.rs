@@ -259,6 +259,23 @@ fn validate_blended_solid(result: &Shape, radius: f64) -> Result<(), Failure> {
     check_self_intersection(result, radius)
 }
 
+/// Builds the closed corner region for `blend` on `faces`, applies it to `solid`, and
+/// validates the resulting solid (#699).
+pub(crate) fn apply_region(
+    solid: &Shape,
+    blend: &FaceBlend,
+    faces: [&Face; 2],
+    radius: f64,
+    side: BallSide,
+    tol: f64,
+) -> Result<Shape, Failure> {
+    let pair = FacePair::new(faces)?;
+    let reg = region::corner_region(blend, &pair, tol)?;
+    let (result, _history) = combined(solid, &reg, side)?;
+    validate_blended_solid(&result, radius)?;
+    Ok(result)
+}
+
 /// `BRepFilletAPIMakeFaceBlend`: the solid `shape` with a face-face blend of radius
 /// `radius` between its faces `face1` and `face2`, which share no edge, of any surface
 /// types whose surfaces meet in a corner beside the blend.

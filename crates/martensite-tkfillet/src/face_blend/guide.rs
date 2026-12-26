@@ -5,10 +5,11 @@ use super::trace::intersect_surfaces;
 use super::{BallSide, FACE_BLEND_DECLINE, FacePair, face_blend_decline};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::Face;
+use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomCurve, GeomOffsetSurface, GeomSurface};
 use martensite_tkg3d::top_abs::Orientation;
-use martensite_tkgeomalgo::geom_api::ProjectPointOnSurf;
+use martensite_tkgeomalgo::geom_api::{ProjectPointOnCurve, ProjectPointOnSurf};
 use martensite_tkgeombase::extrema::ExtAlgo;
 use martensite_tkmath::gp::{Point3, Vector3};
 
@@ -23,7 +24,7 @@ pub(crate) enum NormalSide {
 
 impl NormalSide {
     /// The side of the surface normal on which the ball rolls for `face` and `ball_side`.
-    fn for_face(face: &Face, ball_side: BallSide) -> Self {
+    pub(crate) fn for_face(face: &Face, ball_side: BallSide) -> Self {
         let reversed = face.orientation() == Orientation::Reversed;
         let inside = ball_side == BallSide::Inside;
         if reversed ^ inside {
@@ -34,7 +35,7 @@ impl NormalSide {
     }
 
     /// The unit sign factor (`+1.0` for `Outward`, `-1.0` for `Inward`).
-    fn sign(self) -> f64 {
+    pub(crate) fn sign(self) -> f64 {
         match self {
             Self::Outward => 1.,
             Self::Inward => -1.,
@@ -56,6 +57,8 @@ pub(crate) struct FaceBlendGuide {
     pub(crate) range: (f64, f64),
     /// The choice of the fillet solution (`BlendFuncConstRad::Set(Radius, Choix)`).
     pub(crate) choix: i32,
+    /// Whether walking classifies sections against the faces' wire domains.
+    pub(crate) classify_domains: bool,
 }
 
 /// The odd choice that puts the center on `sides[i]` of each surface normal (the parity
@@ -71,7 +74,7 @@ pub(crate) fn choice_of(sides: [NormalSide; 2]) -> i32 {
 }
 
 /// The signed surface normal of `base` at the foot of `center`, pointing toward `side`.
-fn surface_normal_at(
+pub(crate) fn surface_normal_at(
     base: &Handle<dyn GeomSurface>,
     index: usize,
     center: Point3,
@@ -183,27 +186,123 @@ fn single_guide(
     }
 }
 
+/// Projects `point` onto `curve`, checking finite curve bounds when interior extrema miss.
+pub(crate) fn project_onto_curve(
+    curve: &Handle<dyn GeomCurve>,
+    point: Point3,
+) -> Result<Option<(f64, f64)>, Failure> {
+    let proj = ProjectPointOnCurve::with_curve(point, curve)?;
+    let mut best = if proj.nb_points() > 0 {
+        Some((proj.lower_distance_parameter()?, proj.lower_distance()?))
+    } else {
+        None
+    };
+    let Some(c) = curve.get() else {
+        return Ok(best);
+    };
+    for bound in [c.first_parameter(), c.last_parameter()] {
+        if precision::is_infinite(bound) {
+            continue;
+        }
+        let dist = c.value(bound)?.distance(&point);
+        if best.is_none_or(|(_, d)| dist < d) {
+            best = Some((bound, dist));
+        }
+    }
+    Ok(best)
+}
+
+/// Parameter span on a candidate guide paired with its summed endpoint distance.
+type ScoredSpan = ((f64, f64), f64);
+
+/// Offset directions and offset surfaces for a face pair.
+type OffsetPair = ([NormalSide; 2], [Handle<dyn GeomSurface>; 2]);
+
+/// Projects `span_endpoints` onto `curve`, returning the ordered parameter range and the
+/// summed projection distance when the span is non-degenerate.
+fn span_range_on_curve(
+    curve: &Handle<dyn GeomCurve>,
+    span_endpoints: [Point3; 2],
+) -> Result<Option<ScoredSpan>, Failure> {
+    let c = curve.get().ok_or_else(|| {
+        Failure::with_message(
+            "Standard_NullObject",
+            "FaceBlend: candidate guide handle is null, expected a GeomCurve",
+        )
+    })?;
+    let Some((t0, d0)) = project_onto_curve(curve, span_endpoints[0])? else {
+        return Ok(None);
+    };
+    if c.is_periodic() && span_endpoints[0].distance(&span_endpoints[1]) <= precision::confusion() {
+        return Ok(Some(((c.first_parameter(), c.last_parameter()), 2. * d0)));
+    }
+    let Some((t1, d1)) = project_onto_curve(curve, span_endpoints[1])? else {
+        return Ok(None);
+    };
+    let (lo, hi) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+    if hi - lo <= precision::p_confusion() {
+        return Ok(None);
+    }
+    Ok(Some(((lo, hi), d0 + d1)))
+}
+
+/// Selects the offset intersection curve closest to `span_endpoints` without trimming
+/// against interior face wires.
+fn span_guide(
+    offsets: &[Handle<dyn GeomSurface>; 2],
+    radius: f64,
+    span_endpoints: [Point3; 2],
+) -> Result<CoveredGuide, Failure> {
+    let candidates = intersect_surfaces(&offsets[0], &offsets[1])?;
+    if candidates.is_empty() {
+        return Err(face_blend_decline(&format!(
+            "the faces offset by radius = {radius} do not meet, expected a ball of the radius that touches both faces"
+        )));
+    }
+    let mut best: Option<(CoveredGuide, f64)> = None;
+    for curve in candidates {
+        let Some((range, score)) = span_range_on_curve(&curve, span_endpoints)? else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(_, prev)| score < *prev) {
+            best = Some(((curve, range), score));
+        }
+    }
+    best.map(|(guide, _)| guide).ok_or_else(|| {
+        face_blend_decline(&format!(
+            "no offset intersection curve for radius = {radius} projects to a non-degenerate span for {span_endpoints:?}"
+        ))
+    })
+}
+
 impl FaceBlendGuide {
-    /// The guide of the blend of radius `radius` between `face1` and `face2`.
-    pub(crate) fn compute(
-        face1: &Face,
-        face2: &Face,
+    /// Computes the two face offsets for `radius` on `side`.
+    fn offset_surfaces(
+        pair: &FacePair<'_>,
         radius: f64,
         side: BallSide,
-    ) -> Result<Self, Failure> {
-        let pair = FacePair::new([face1, face2])?;
+    ) -> Result<OffsetPair, Failure> {
         let sides = [
-            NormalSide::for_face(face1, side),
-            NormalSide::for_face(face2, side),
+            NormalSide::for_face(pair.faces[0], side),
+            NormalSide::for_face(pair.faces[1], side),
         ];
         let offsets = [
             offset_of(&pair.bases[0], sides[0].sign() * radius)?,
             offset_of(&pair.bases[1], sides[1].sign() * radius)?,
         ];
-        let (curve, range) = single_guide(&offsets, &pair, radius)?;
+        Ok((sides, offsets))
+    }
+
+    /// Assembles the guide from its resolved curve, range, and walking classification mode.
+    fn finish(
+        pair: FacePair<'_>,
+        sides: [NormalSide; 2],
+        (curve, range): CoveredGuide,
+        classify_domains: bool,
+    ) -> Result<Self, Failure> {
         let surfaces = [
-            Handle::new(BRepAdaptorSurface::with_face(face1, true)?),
-            Handle::new(BRepAdaptorSurface::with_face(face2, true)?),
+            Handle::new(BRepAdaptorSurface::with_face(pair.faces[0], true)?),
+            Handle::new(BRepAdaptorSurface::with_face(pair.faces[1], true)?),
         ];
         let choix = oriented_choice(&pair.bases, &curve, 0.5 * (range.0 + range.1), sides)?;
         Ok(Self {
@@ -212,7 +311,36 @@ impl FaceBlendGuide {
             curve,
             range,
             choix,
+            classify_domains,
         })
+    }
+
+    /// The guide of the blend of radius `radius` between `face1` and `face2`.
+    pub(crate) fn compute(
+        face1: &Face,
+        face2: &Face,
+        radius: f64,
+        side: BallSide,
+    ) -> Result<Self, Failure> {
+        let pair = FacePair::new([face1, face2])?;
+        let (sides, offsets) = Self::offset_surfaces(&pair, radius, side)?;
+        let covered = single_guide(&offsets, &pair, radius)?;
+        Self::finish(pair, sides, covered, true)
+    }
+
+    /// The guide of the blend of radius `radius` between `face1` and `face2` over the
+    /// explicit 3d span `span_endpoints`, bridging interior hole wires (#699).
+    pub(crate) fn compute_over_span(
+        face1: &Face,
+        face2: &Face,
+        radius: f64,
+        side: BallSide,
+        span_endpoints: [Point3; 2],
+    ) -> Result<Self, Failure> {
+        let pair = FacePair::new([face1, face2])?;
+        let (sides, offsets) = Self::offset_surfaces(&pair, radius, side)?;
+        let covered = span_guide(&offsets, radius, span_endpoints)?;
+        Self::finish(pair, sides, covered, false)
     }
 }
 
