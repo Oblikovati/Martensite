@@ -43,6 +43,7 @@ impl AdaptiveRun<'_, '_> {
         domain: &mut BRepGPropDomain,
     ) -> Result<Option<Inertia>, Failure> {
         let mut total = Inertia::default();
+        self.input.boundary_count = self.boundary_count(domain)?;
         while self.input.natural || domain.more() {
             let Some(boundary) = self.boundary(surface, domain)? else {
                 return Ok(None);
@@ -54,6 +55,25 @@ impl AdaptiveRun<'_, '_> {
             domain.next()?;
         }
         Ok(Some(total))
+    }
+
+    /// Number of boundary edges in `domain` for `Vinert` strict refinement (#718), so the
+    /// summed per-boundary errors stay within the face's requested `epsilon`; returns 1
+    /// otherwise to preserve `Sinert` and legacy behavior.
+    fn boundary_count(&self, domain: &mut BRepGPropDomain) -> Result<usize, Failure> {
+        if !self.strict_refinement || self.gauss.kind != super::gauss::GaussType::Vinert {
+            return Ok(1);
+        }
+        if self.input.natural {
+            return Ok(1);
+        }
+        let mut count = 0usize;
+        while domain.more() {
+            count += 1;
+            domain.next()?;
+        }
+        domain.init()?;
+        Ok(count.max(1))
     }
 
     /// The Gauss rules, knots and range of the next boundary: the V range of a natural
@@ -188,7 +208,8 @@ impl AdaptiveRun<'_, '_> {
             return self.state.eps_l;
         }
         let floor = 0.1 * self.input.epsilon * self.input.face_mass_scale;
-        self.state.eps_l.max(floor)
+        let per_boundary = self.state.eps_l.max(floor) / (self.input.boundary_count as f64);
+        per_boundary.max(self.input.face_roundoff_floor)
     }
 
     /// The epsilon corrected by the current mass (`DDim = |sum of masses * Eps|`).

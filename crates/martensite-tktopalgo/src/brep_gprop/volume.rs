@@ -83,7 +83,8 @@ impl BRepGProp {
 
     /// `VolumeProperties(S, VProps, Eps, OnlyClosed, SkipShared)`: the adaptive
     /// integration of each face with the relative error `eps` (non-adaptive above
-    /// 0.001); the largest error reached;
+    /// 0.001; numerical behavior 2 of #407, #700, and #718, so exhausted refinement
+    /// returns `StdFail_NotDone`); the largest error reached;
     /// `BRepGProp::volume_properties_eps(&shape, &mut props, 1e-6, false, false)?`.
     pub fn volume_properties_eps(
         shape: &Shape,
@@ -171,7 +172,7 @@ pub(super) fn volume_faces(
     mesh.set_location(centre);
     let (mut tool, mut domain) = (BRepGPropFace::new(false), BRepGPropDomain::new());
     let mut seen = OrientedFaces::default();
-    let mut error_max = 0.0;
+    let (mut error_max, mut abs_error_total, mut non_finite) = (0.0, 0.0, false);
     for shape in sub_shapes(shape, ShapeEnum::Face)? {
         let face = topods::face(&shape)?;
         if flags.skip_shared && seen.seen(&face) {
@@ -190,7 +191,16 @@ pub(super) fn volume_faces(
         if error_max < error {
             error_max = error;
         }
+        if error.is_finite() {
+            abs_error_total += error * volume.mass().abs();
+        } else {
+            non_finite = true;
+        }
         props.add(&volume, 1.0)?;
+    }
+    let total_mass = props.mass().abs();
+    if eps < 1.0 && !non_finite && total_mass > martensite_tkernel::standard::real::epsilon(1.0) {
+        return Ok(abs_error_total / total_mass);
     }
     Ok(error_max)
 }
@@ -209,8 +219,8 @@ fn volume_face(
         domain.init_face(face)?;
     }
     if eps < 1.0 {
-        volume.perform_domain_eps(tool, domain, eps)?;
-        return Ok(volume.get_epsilon());
+        let (error, _) = volume.perform_domain_eps_observed(tool, domain, eps)?;
+        return Ok(error);
     }
     if is_natural {
         volume.perform(tool)?;

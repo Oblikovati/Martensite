@@ -57,5 +57,19 @@ The faulty offset of the known case `bugs_modalg_4::bug8842_5` cannot be integra
 target (estimate 4e11). The IGES case harness now prints this refusal and reports NaN, which
 keeps the known area error, and does not panic.
 
-There is no surface-type branch, retry, mesh fallback or wider tolerance. The
-volume integrator is not changed.
+There is no surface-type branch, retry, mesh fallback or wider tolerance.
+
+## Extension for `BRepGProp::volume_properties_eps` (#718)
+
+`BRepGProp::volume_properties_eps` also uses numerical behavior 2 when `eps < 1.0`.
+Inner U spans, natural V spans and boundary pcurves split at `CN` continuity breaks of
+the surface adaptor under the same rules above. For `GaussType::Vinert`, the box and
+trimmed-face scale estimates come from fixed-order `Vinert` integration in volume units,
+each boundary edge takes an equal share of the face budget, and a `1e-13` floor on the
+unsigned box volume scale prevents signed cancellation noise from exhausting refinement.
+`volume_faces` reports the summed absolute face errors divided by the total volume,
+matching `volume_properties_gk`. Exhausted refinement returns `StdFail_NotDone`.
+Legacy behavior-1 arithmetic remains available through `BRepGPropVinert::perform_domain_eps`
+and `BRepGPropGauss::compute_adaptive`, and `BRepGProp::volume_properties` continues to
+use Gauss-Kronrod integration. The 17 corrected volume baselines are recorded in
+[baselines.md](baselines.md).

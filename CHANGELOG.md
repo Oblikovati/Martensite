@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `BRepGProp::volume_properties_eps` in `martensite-tktopalgo`, which returned wrong volumes on solids with periodic B-spline `SurfaceOfExtrusion` faces even at tight `eps` (1279.191 in place of 1292.6 on the `spline-boss-rim` prism at `eps = 1e-8`, and 1269.697 in place of 1280.739 on the filleted solid). `volume_properties_eps` now runs the behavior-2 adaptive Gauss integrator from #407 and #700, splitting inner U spans and boundary pcurves at surface `CN` continuity breaks and scaling the inner and boundary budgets from fixed-order `Vinert` box and face volumes; exhausted refinement returns `StdFail_NotDone`. The OCCT-faithful behavior-1 path stays available on `BRepGPropVinert::perform_domain_eps` and `BRepGPropGauss::compute_adaptive` (#718).
+
 ## [0.19.1] - 2026-12-26
 
 ### Added

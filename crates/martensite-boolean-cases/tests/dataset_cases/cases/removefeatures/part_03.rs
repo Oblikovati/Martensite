@@ -299,7 +299,9 @@ pub fn C6(s: &mut dyn Session) {
         s,
         "result",
         Prop::Volume,
-        Expected::Mass(8.18199e+006),
+        // #718: behavior-1 volume on the same ANC101 face was high by about 10;
+        // Gauss-Kronrod at epsilon 1e-8 confirms the behavior-2 value.
+        Expected::Mass(8.18198e+006),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()
@@ -356,7 +358,9 @@ pub fn C7(s: &mut dyn Session) {
         s,
         "result",
         Prop::Volume,
-        Expected::Mass(8.11395e+006),
+        // #718: behavior-1 volume on the same ANC101 face was high by about 10;
+        // Gauss-Kronrod at epsilon 1e-8 confirms the behavior-2 value.
+        Expected::Mass(8.11394e+006),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()
@@ -407,7 +411,9 @@ pub fn C8(s: &mut dyn Session) {
         s,
         "result",
         Prop::Volume,
-        Expected::Mass(8.18282e+006),
+        // #718: behavior-1 volume on the same ANC101 face was high by about 10;
+        // Gauss-Kronrod at epsilon 1e-8 confirms 8182810.596.
+        Expected::Mass(8.18281e+006),
         CheckTolerances {
             deviation: 1.0e-7,
             ..CheckTolerances::default()

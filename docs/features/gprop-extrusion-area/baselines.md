@@ -71,3 +71,20 @@ for one face. A classified grid of 400 x 4000 points over the last 1e-4 of V alo
 So the parametric area of the faces is about 57.5, and the old value missed the band.
 
 No other case had a mesh series or grid that agreed with the old value.
+
+## Volume baselines changed by #718
+
+Extending behavior 2 to `BRepGProp::volume_properties_eps` corrected 17 dataset volume
+baselines that previously held behavior-1 values. Each shifted value was cross-checked
+against behavior 2 at `1e-8` and against `BRepGProp::volume_properties_gk` at `1e-8`.
+
+| Case | Old | New (1e-4) | Behavior 2 (1e-8) | Gauss-Kronrod (1e-8) |
+| --- | --- | --- | --- | --- |
+| `offset_faces_type_i_f6` | 925.617 | 911.733 | 911.7315 | 911.7315 |
+| `offset_faces_type_i_f8` | 811.465 | 798.638 | 798.6342 | 798.6342 |
+| `offset_faces_type_i_l3` | 340.505 | 330.762 | 330.7613 (err 7.5e-10) | incomplete (-1.0) |
+| `offset_faces_type_i_l4` | 246.795 | 252.138 | 252.1379 (err 5.5e-10) | incomplete (-1.8e-3) |
+| `offset_faces_type_i_l5` | 352.331 | 347.429 | 347.4291 | 347.4291 |
+| `bugs_modalg_7_bug28828_21` | 446298 | 446300 | 446299.748 | 446299.742 |
+| `bugs_modalg_7_bug28828_6` | 73604.1 | 73604.4 | 73604.386 | 73604.344 |
+| `removefeatures` C6 to D6, G2 (ANC101) | baseline | baseline - 10 | 8182810.36 (C8) | 8182810.60 (C8) |
