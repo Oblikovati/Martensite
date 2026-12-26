@@ -4,7 +4,7 @@ mod radius;
 
 use super::spine::{SpineData, SpineObject};
 use super::{ElSpine, errors::domain_error};
-use crate::blend_func::SectionLaw;
+use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw};
 use crate::chfi3d::SETBACK_DECLINE;
 use martensite_tkbrep::topods::Vertex;
 use martensite_tkernel::impl_transient;
@@ -55,6 +55,8 @@ pub struct FilSpine {
     laws: Vec<Handle<dyn LawFunction>>,
     /// The section law of the contour (#698).
     section_law: SectionLaw,
+    /// Asymmetric setback distances `(d1, d2)` on `(face1, face2)` when set (#699).
+    setback_dists: Option<(f64, f64)>,
     /// The corner setbacks at the end vertices of the contour (#698).
     setbacks: Vec<(Vertex, SetbackDistance)>,
 }
@@ -84,6 +86,7 @@ impl FilSpine {
             par_and_rad: Vec::new(),
             laws: Vec::new(),
             section_law: SectionLaw::Circular,
+            setback_dists: None,
             setbacks: Vec::new(),
         }
     }
@@ -91,7 +94,49 @@ impl FilSpine {
     /// The section law of the contour (#698), circular by default;
     /// `spine.section_law().is_circular()`.
     pub fn section_law(&self) -> SectionLaw {
-        self.section_law
+        self.section_law.clone()
+    }
+
+    /// Sets asymmetric setback distances `(d1, d2)` on `(face1, face2)` (#699), seeding
+    /// the radius pairs with `d1.max(d2)` so spine extent and reset helpers stay consistent;
+    /// declines with `SECTION_LAW_DECLINE` when either distance is not finite and positive.
+    ///
+    /// ```
+    /// use martensite_tkfillet::chfi_ds::FilSpine;
+    /// let mut spine = FilSpine::new();
+    /// spine.set_setback_distances(1.0, 3.0)?;
+    /// assert_eq!(spine.setback_distances(), Some((1.0, 3.0)));
+    /// assert!(spine.is_asymmetric());
+    /// # Ok::<(), martensite_tkernel::standard::Failure>(())
+    /// ```
+    pub fn set_setback_distances(&mut self, d1: f64, d2: f64) -> Result<(), Failure> {
+        if !d1.is_finite() || d1 <= 0. || !d2.is_finite() || d2 <= 0. {
+            return Err(Failure::with_message(
+                SECTION_LAW_DECLINE,
+                &format!("setback distances = ({d1}, {d2}), expected finite distances > 0.0"),
+            ));
+        }
+        self.setback_dists = Some((d1, d2));
+        let max_d = d1.max(d2);
+        if self.spine.nb_edges() > 0 {
+            self.set_radius(max_d)?;
+        } else {
+            self.par_and_rad.clear();
+            self.par_and_rad.push(Xy::new(0., max_d));
+        }
+        Ok(())
+    }
+
+    /// The asymmetric setback distances `(d1, d2)` on `(face1, face2)`, or `None` for a
+    /// symmetric radius fillet (#699); `spine.setback_distances()`.
+    pub fn setback_distances(&self) -> Option<(f64, f64)> {
+        self.setback_dists
+    }
+
+    /// Whether the contour uses two asymmetric setback distances (#699);
+    /// `spine.is_asymmetric()`.
+    pub fn is_asymmetric(&self) -> bool {
+        self.setback_dists.is_some()
     }
 
     /// The corner setback of the contour at `vertex` (#698): the distance from the
@@ -174,6 +219,7 @@ impl SpineObject for FilSpine {
         self.laws.clear();
         if all_data {
             self.par_and_rad.clear();
+            self.setback_dists = None;
             return Ok(());
         }
         self.complete_par_and_rad()

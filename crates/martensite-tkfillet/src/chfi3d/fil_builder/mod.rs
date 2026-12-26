@@ -84,9 +84,26 @@ pub(crate) fn section_law_of(spine: &SpineHandle) -> SectionLaw {
         .map_or(SectionLaw::Circular, FilSpine::section_law)
 }
 
-/// A named decline when the contour of `spine` has a non-circular section law and
-/// `operation` builds circular sections only (#698); `require_circular_law(&spine, "x")?`.
+/// The asymmetric setback distances `(d1, d2)` of `spine`, if configured (#699);
+/// `setback_distances_of(&spine)`.
+pub(crate) fn setback_distances_of(spine: &SpineHandle) -> Option<(f64, f64)> {
+    lock(spine)
+        .as_fil_spine()
+        .and_then(FilSpine::setback_distances)
+}
+
+/// A named decline when the contour of `spine` has a non-circular section law or
+/// asymmetric setback distances and `operation` builds symmetric circular sections only
+/// (#698, #699); `require_circular_law(&spine, "x")?`.
 pub(crate) fn require_circular_law(spine: &SpineHandle, operation: &str) -> Result<(), Failure> {
+    if let Some((d1, d2)) = setback_distances_of(spine) {
+        return Err(Failure::with_message(
+            SECTION_LAW_DECLINE,
+            &format!(
+                "{operation}: asymmetric setbacks ({d1}, {d2}) are not supported, expected a symmetric circular fillet"
+            ),
+        ));
+    }
     let law = section_law_of(spine);
     if law.is_circular() {
         return Ok(());
@@ -99,11 +116,12 @@ pub(crate) fn require_circular_law(spine: &SpineHandle, operation: &str) -> Resu
     ))
 }
 
-/// Whether the contours of all `stripes` have circular sections, the only ones the
-/// closed-form corners (torus, sphere) and the rolling-ball corner walk join (#698).
+/// Whether the contours of all `stripes` have symmetric circular sections, the only ones
+/// the closed-form corners (torus, sphere) and the rolling-ball corner walk join (#698, #699).
 pub(crate) fn stripes_circular(stripes: &[StripeHandle]) -> Result<bool, Failure> {
     for st in stripes {
-        if !section_law_of(&spine_of(st)?).is_circular() {
+        let sp = spine_of(st)?;
+        if !section_law_of(&sp).is_circular() || setback_distances_of(&sp).is_some() {
             return Ok(false);
         }
     }

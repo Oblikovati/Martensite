@@ -1,7 +1,9 @@
 //! `ChFiKPartComputeData`: the fillets and chamfers of the particular cases (planes,
 //! cylinders and cones) dispatched to the `Make*` functions, and the corners.
 use super::fil_pln_con::make_fillet_pln_con;
-use super::fil_pln_cyl::{make_fillet_pln_cyl_circle, make_fillet_pln_cyl_line};
+use super::fil_pln_cyl::{
+    make_elliptic_fillet_pln_cyl_circle, make_fillet_pln_cyl_circle, make_fillet_pln_cyl_line,
+};
 use super::pln_pln::make_fillet_pln_pln;
 use crate::chfi_ds::{SpineHandle, SurfDataHandle, lock};
 use martensite_tkbool::top_ope_brep_ds::TopOpeBRepDSDataStructure;
@@ -134,16 +136,69 @@ impl ChFiKPartComputeData {
         let ofs = (face_orientation(s1), face_orientation(s2));
         let is_fil = lock(sp).as_fil_spine().is_some();
         if is_fil {
-            let radius = lock(sp)
-                .as_fil_spine()
-                .expect("fillet spine")
-                .radius_on_edge_index(iedge)?;
+            let (setbacks, radius) = {
+                let g = lock(sp);
+                let fsp = g.as_fil_spine().ok_or_else(|| {
+                    Failure::with_message(
+                        "Standard_ConstructionError",
+                        "ChFiKPartComputeData: not a fillet spine",
+                    )
+                })?;
+                (fsp.setback_distances(), fsp.radius_on_edge_index(iedge)?)
+            };
+            if let Some(dists) = setbacks {
+                return Self::asymmetric_fillet(
+                    dstr,
+                    data,
+                    (a1, a2),
+                    types,
+                    (or1, or2),
+                    ofs,
+                    dists,
+                    &spine,
+                );
+            }
             return Self::fillet(dstr, data, (a1, a2), types, (or1, or2), ofs, radius, &spine);
         }
         if lock(sp).as_chamf_spine().is_none() {
             return Ok(false);
         }
         Self::chamfer(dstr, data, (a1, a2), types, (or1, or2), ofs, sp, &spine)
+    }
+
+    /// Asymmetric fillet particular cases (revolved quarter-ellipse on a plane-cylinder rim, #699).
+    #[allow(clippy::too_many_arguments)]
+    fn asymmetric_fillet(
+        dstr: &mut TopOpeBRepDSDataStructure,
+        data: &SurfDataHandle,
+        s: (&dyn Adaptor3dSurface, &dyn Adaptor3dSurface),
+        types: (SurfaceType, SurfaceType),
+        ors: (Orientation, Orientation),
+        ofs: (Orientation, Orientation),
+        (d1, d2): (f64, f64),
+        spine: &SpineCurve<'_>,
+    ) -> Result<bool, Failure> {
+        let Some(c) = plane_case(s, types, ors, ofs)? else {
+            return Err(not_written());
+        };
+        if c.other.get_type()? != SurfaceType::Cylinder || spine.ctyp != CurveType::Circle {
+            return Err(not_written());
+        }
+        let range = (c.other.first_u_parameter()?, c.other.last_u_parameter()?);
+        let cyl = c.other.cylinder()?;
+        let (d_pln, d_cyl) = if c.plandab { (d1, d2) } else { (d2, d1) };
+        make_elliptic_fillet_pln_cyl_circle(
+            dstr,
+            data,
+            (&c.pln, &cyl),
+            range,
+            c.ors,
+            (d_pln, d_cyl),
+            &spine.circle()?,
+            0.,
+            c.of,
+            c.plandab,
+        )
     }
 
     /// The fillet cases.

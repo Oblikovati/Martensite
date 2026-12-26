@@ -4,6 +4,7 @@
 //! Every function implements the [`crate::blend`] traits. The native caches of
 //! `ComputeValues` are kept, including the `static thread_local` scratch variables shared
 //! by all objects of a class in a thread.
+mod asym_fillet;
 mod ch_asym;
 mod ch_asym_inv;
 mod chamf_inv;
@@ -36,6 +37,7 @@ mod tensor;
 pub(crate) mod test_fixtures;
 pub(crate) mod two_surfaces;
 
+pub use asym_fillet::AsymFillet;
 pub use ch_asym::ChAsym;
 pub use ch_asym_inv::ChAsymInv;
 pub use chamf_inv::ChamfInv;
@@ -53,5 +55,5 @@ pub use package::{
     SectionCounts, SectionShape, compute_d_normal, compute_normal, get_minimal_weights, get_shape,
     next_shape,
 };
-pub use section_law::{ConicRho, SECTION_LAW_DECLINE, SectionLaw};
+pub use section_law::{ConicRho, PlanarSectionProfile, SECTION_LAW_DECLINE, SectionLaw};
 pub use tensor::Tensor;

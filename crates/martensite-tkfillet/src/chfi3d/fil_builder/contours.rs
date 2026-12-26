@@ -1,10 +1,12 @@
 //! The contours of the fillet builder and their radii: constant, by edge, by vertex,
 //! by `(parameter, radius)` pairs or by laws; and the simulation of a contour.
 use super::{ChFi3dFilBuilder, not_fillet_spine};
-use crate::blend_func::SectionLaw;
+use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw};
 use crate::chfi_ds::{CircSection, FilSpine, SpineHandle, Stripe, lock, shared};
 use crate::chfi3d::builder::ChFi3dBuilderOps;
 use crate::chfi3d::setback::setback_decline;
+use crate::chfi3d::{concave_side, conexfaces};
+use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face, Vertex};
 use martensite_tkernel::ncollection::HArray1;
 use martensite_tkernel::standard::{Failure, Handle};
@@ -12,9 +14,36 @@ use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkmath::gp::Xy;
 
+/// Matched edge and adjacent face pair for `set_setbacks` side orientation.
+struct ContourFaceMatch {
+    first_edge: Edge,
+    edge: Edge,
+    faces: (Face, Face),
+}
+
 /// Standard_OutOfRange for the contour index `ic` outside `1..=nb`.
 fn contour_out_of_range(ic: i32, nb: i32) -> Failure {
     Failure::out_of_range(&format!("contour {ic}, expected 1..={nb}"))
+}
+
+/// Validates finite, positive setback distances `(d1, d2)` with `SECTION_LAW_DECLINE`.
+fn validate_setback_distances(d1: f64, d2: f64) -> Result<(), Failure> {
+    if d1.is_finite() && d1 > 0. && d2.is_finite() && d2 > 0. {
+        return Ok(());
+    }
+    Err(Failure::with_message(
+        SECTION_LAW_DECLINE,
+        &format!("setback distances = ({d1}, {d2}), expected finite distances > 0.0"),
+    ))
+}
+
+/// The concave-side choice of `e` with face `f1` first and `f2` second.
+fn concave_choice(f1: &Face, f2: &Face, e: &Edge) -> Result<i32, Failure> {
+    let (sb1, sb2) = (
+        BRepAdaptorSurface::with_face(f1, true)?,
+        BRepAdaptorSurface::with_face(f2, true)?,
+    );
+    Ok(concave_side(&sb1, &sb2, e)?.0)
 }
 
 impl ChFi3dFilBuilder {
@@ -68,6 +97,108 @@ impl ChFi3dFilBuilder {
             self.set_radius_on_edge(radius, ic, e)?;
         }
         Ok(())
+    }
+
+    /// Adds a contour through `e` with asymmetric setback distance `d1` on reference face
+    /// `f` and `d2` on the opposite adjacent face (#699); declines with
+    /// `SECTION_LAW_DECLINE` when either distance is not finite and positive, and returns
+    /// `Standard_DomainError` when `f` is not adjacent to `e`;
+    /// `b.add_with_setbacks(1.0, 3.0, &edge, &face)?`.
+    pub fn add_with_setbacks(
+        &mut self,
+        d1: f64,
+        d2: f64,
+        e: &Edge,
+        f: &Face,
+    ) -> Result<(), Failure> {
+        validate_setback_distances(d1, d2)?;
+        if self.base.contains(e)? != 0 || !self.base.my_ef_map.contains(e.as_ref()) {
+            return Ok(());
+        }
+        let (f1, f2) = conexfaces(e, &self.base.my_ef_map)?;
+        if !f1.is_same(f) && !f2.is_same(f) {
+            return Err(Failure::with_message(
+                "Standard_DomainError",
+                "add_with_setbacks: reference face is not adjacent to the edge, expected one of its two adjacent faces",
+            ));
+        }
+        let spine: SpineHandle = shared(FilSpine::with_tolerance(self.base.tolesp));
+        let mut stripe = Stripe::new();
+        *stripe.change_spine() = Some(spine.clone());
+        let mut e_wnt = e.clone();
+        e_wnt.set_orientation(Orientation::Forward);
+        lock(&spine).set_edges(&e_wnt);
+        if self.base.perform_element(&spine, -1., f)? {
+            self.base.perform_extremity(&spine)?;
+            lock(&spine).load()?;
+            if let Some(fsp) = lock(&spine).as_fil_spine_mut() {
+                fsp.set_setback_distances(d1, d2)?;
+            }
+            self.base.my_list_stripe.push(shared(stripe));
+        }
+        Ok(())
+    }
+
+    /// Sets asymmetric setback distances `(d1, d2)` on contour `ic`, with `d1` on face `f`
+    /// and `d2` on the opposite face (swapped when `f` lies on the opposite side relative
+    /// to the contour's first edge) (#699); `b.set_setbacks(1.0, 3.0, 1, &face)?`.
+    pub fn set_setbacks(&mut self, d1: f64, d2: f64, ic: i32, f: &Face) -> Result<(), Failure> {
+        validate_setback_distances(d1, d2)?;
+        let nb = self.base.nb_elements();
+        if !(1..=nb).contains(&ic) {
+            return Err(contour_out_of_range(ic, nb));
+        }
+        let sp = self
+            .base
+            .value(ic)?
+            .ok_or_else(|| not_fillet_spine("ChFi3dFilBuilder: contour without spine"))?;
+        let matched = self.find_contour_face(&sp, f)?;
+        let (mut ff1, mut ff2) = conexfaces(&matched.first_edge, &self.base.my_ef_map)?;
+        if ff2.is_same(&self.base.first_face_of(&matched.first_edge)?.into_shape()) {
+            std::mem::swap(&mut ff1, &mut ff2);
+        }
+        let ((f1, f2), e) = (matched.faces, matched.edge);
+        let same_side = concave_choice(&ff1, &ff2, &matched.first_edge)? % 2
+            == concave_choice(&f1, &f2, &e)? % 2;
+        let (a, b) = if same_side { (d1, d2) } else { (d2, d1) };
+        self.with_fil_spine(ic, |fsp| fsp.set_setback_distances(a, b))?;
+        Ok(())
+    }
+
+    /// The asymmetric setback distances `(d1, d2)` of contour `ic`, or `None` when symmetric
+    /// (#699); `b.setback_distances(1)?`.
+    pub fn setback_distances(&self, ic: i32) -> Result<Option<(f64, f64)>, Failure> {
+        self.with_fil_spine(ic, |f| Ok(f.setback_distances()))?
+            .ok_or_else(|| contour_out_of_range(ic, self.base.nb_elements()))
+    }
+
+    /// Finds the first edge of `sp` adjacent to `f`, returning the contour's first edge,
+    /// the matched edge, and `(f, opposite_face)`.
+    fn find_contour_face(&self, sp: &SpineHandle, f: &Face) -> Result<ContourFaceMatch, Failure> {
+        let g = lock(sp);
+        let first_edge = g.edges(1)?.clone();
+        for i in 1..=g.nb_edges() {
+            let edge = g.edges(i)?.clone();
+            let (f1, f2) = conexfaces(&edge, &self.base.my_ef_map)?;
+            if f1.is_same(f) {
+                return Ok(ContourFaceMatch {
+                    first_edge,
+                    edge,
+                    faces: (f1, f2),
+                });
+            }
+            if f2.is_same(f) {
+                return Ok(ContourFaceMatch {
+                    first_edge,
+                    edge,
+                    faces: (f2, f1),
+                });
+            }
+        }
+        Err(Failure::with_message(
+            "Standard_DomainError",
+            "set_setbacks: reference face is not common to any edge of the contour, expected an adjacent face",
+        ))
     }
 
     /// `SetRadius(C, IC, IinC)`: the law of evolution of the radius of the contour `ic`;

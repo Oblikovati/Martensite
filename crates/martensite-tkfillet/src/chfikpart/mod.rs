@@ -11,6 +11,7 @@ mod corner_spine;
 mod fcts;
 mod fil_pln_con;
 mod fil_pln_cyl;
+mod fil_pln_cyl_elliptic;
 mod pln_pln;
 mod sphere_rotule;
 
@@ -22,6 +23,8 @@ pub use compute_data::ChFiKPartComputeData;
 pub use corner_spine::corner_spine;
 pub use fcts::{in_period, pcurve, proj_pc};
 pub use fil_pln_con::make_fillet_pln_con;
-pub use fil_pln_cyl::{make_fillet_pln_cyl_circle, make_fillet_pln_cyl_line};
+pub use fil_pln_cyl::{
+    make_elliptic_fillet_pln_cyl_circle, make_fillet_pln_cyl_circle, make_fillet_pln_cyl_line,
+};
 pub use pln_pln::{make_ch_asym_pln_pln, make_chamfer_pln_pln, make_fillet_pln_pln};
 pub use sphere_rotule::{make_rotule, sphere};

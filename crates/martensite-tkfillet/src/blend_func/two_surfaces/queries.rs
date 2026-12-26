@@ -165,7 +165,7 @@ impl TwoSurfaceCore {
         weights: &mut Array1<'_, f64>,
     ) -> Result<(), Failure> {
         if !self.law.is_circular() {
-            for (i, w) in (weights.lower()..).zip(law_weights(self.law)) {
+            for (i, w) in (weights.lower()..).zip(law_weights(&self.law)) {
                 put(weights, i, w)?;
             }
             return Ok(());
@@ -174,16 +174,17 @@ impl TwoSurfaceCore {
         get_minimal_weights(self.shape, self.tconv, self.minang, self.maxang, weights)
     }
 
-    /// Whether the sections are rational: a circular arc not written as a polynomial, or
-    /// a conic (#698).
+    /// Whether the sections are rational: a circular arc not written as a polynomial, a
+    /// conic, or a custom planar profile with non-unit weights (#698, #699).
     pub(crate) fn is_rational_impl(&self) -> bool {
-        match self.law {
+        match &self.law {
             SectionLaw::Circular => matches!(
                 self.shape,
                 SectionShape::Rational | SectionShape::QuasiAngular
             ),
             SectionLaw::Conic(_) => true,
             SectionLaw::CurvatureContinuous => false,
+            SectionLaw::CustomPlanar(profile) => profile.is_rational(),
         }
     }
 
@@ -198,7 +199,7 @@ impl TwoSurfaceCore {
 
     /// `Mults(TMults)`: `degree + 1` at both ends of the span of a non-circular law.
     pub(crate) fn mults_impl(&self, mults: &mut Array1<'_, i32>) -> Result<(), Failure> {
-        let Some(degree) = law_degree(self.law) else {
+        let Some(degree) = law_degree(&self.law) else {
             return geom_fill::mults(self.tconv, mults);
         };
         put(mults, mults.lower(), degree + 1)?;
@@ -206,7 +207,7 @@ impl TwoSurfaceCore {
     }
 
     pub(crate) fn get_shape_impl(&mut self) -> (i32, i32, i32, i32) {
-        if let Some(degree) = law_degree(self.law) {
+        if let Some(degree) = law_degree(&self.law) {
             return (degree + 1, 2, degree, 2);
         }
         let SectionCounts {
