@@ -401,7 +401,7 @@ pub(super) fn run_stage2(
         stage2.add_with_radius(spec.radius, &remapped)?;
         let ic = stage2.base.contains(&remapped)?;
         if ic != 0 && !spec.law.is_circular() {
-            stage2.set_section_law(spec.law, ic)?;
+            stage2.set_section_law(spec.law.clone(), ic)?;
         }
     }
     stage2.compute()?;

@@ -264,11 +264,12 @@ fn apply_deferred_blends(
     let mut current = start_solid;
     for item in deferred {
         let opts = FaceBlendOptions {
-            law: item.law,
+            law: item.law.clone(),
             continuity: builder.base.my_conti,
             side: item.side,
             ..FaceBlendOptions::default()
         };
+        let tol3d = opts.tol3d;
         let blend = match item.span {
             Some(span) => FaceBlend::compute_over_span(
                 &item.faces[0],
@@ -279,7 +280,7 @@ fn apply_deferred_blends(
             )?,
             None => FaceBlend::compute(&item.faces[0], &item.faces[1], item.radius, opts)?,
         };
-        let tol = blend.tolerance().max(opts.tol3d);
+        let tol = blend.tolerance().max(tol3d);
         current = apply_region(
             &current,
             &blend,
