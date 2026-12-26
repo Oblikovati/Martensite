@@ -58,17 +58,22 @@ reproduction in the issue.
 
 ## Face-face blend
 
-`FaceBlend::compute(face1, face2, radius, options)` (module `face_blend`) makes a blend
-between two faces that share no edge. The ball is on the side of the outer normal of
-each face. Each face surface is offset by the radius along that normal. The guide is the
-one curve where the two offsets meet, trimmed to the range where both ball contacts lie
-on the two faces (`face_blend/range.rs`). Then the `ConstRad` walking, its inverse and the sweep approximation of the edge
-blend make the surface and the contact curves on both faces, so every section law
-applies. The function returns the surface, its contact pcurves and the reached
-tolerance, and `FaceBlend::face` gives it as a face. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid for every pair of faces, the
-way the edge blend puts its stripes into a solid: each face is trimmed along the contact
-curve of the blend, the corner side is taken away, and the blend face is put between the
-trimmed faces.
+`FaceBlend::compute(face1, face2, radius, options)` (module `face_blend`, also re-exported
+from `brep_fillet_api`) makes a blend between two faces that share no edge. The ball rolls
+on `options.side` of the material, using `options.law` and `options.continuity` (`G1`/`G2`
+map to `C1`/`C2` for the sweep approximator). Each face surface is offset by the radius
+along that normal. The guide is the curve where the two offsets meet, trimmed to the range
+where both ball contacts lie on the two faces (`face_blend/range.rs`). When the offsets
+meet in more than one curve (such as a plane with a half-cylinder or a coaxial torus), each
+candidate is filtered by `covered_range` on the trimmed faces and the call declines as
+ambiguous only if more than one covered guide remains. Then the `ConstRad` walking (with
+`tol_guide` derived from `spine.resolution(options.tol3d)`), its inverse and the sweep
+approximation of the edge blend build the surface and the contact curves on both faces, so
+every section law applies. `FaceBlend` exposes `surface()`, `contacts()` (both returning
+independent copies so shared references cannot mutate published state), `tolerance()`, and
+`face()`. `BRepFilletAPIMakeFaceBlend` puts the blend into a solid for any pair of faces
+whose surfaces meet in a corner beside the blend, and exposes `modified`, `generated`, and
+`is_deleted` history queries.
 
 The corner region is a closed solid (`face_blend/region.rs`). In the plane of a blend
 section, each face surface leaves a trace (the intersection of the plane and the
@@ -108,13 +113,21 @@ its start and at its middle into two spans, so that no trimmed face goes around 
 turn. Each edge is made once and shared by its two faces, with a pcurve on each face: an
 iso line on the blend face, the walking pcurve for a contact curve, and a projection for
 a trace or a corner curve. Each face has its own copy of its surface, because two pcurves
-of one edge on one surface read as a seam. The faces are oriented from the first one
-across their shared edges. Every pcurve is registered at the confusion and then measured
-(`SameParameter` from the confusion, then `UpdateTolerances`): the tolerance a
-projection reports is not a measured deviation, and the search tolerance of the walking
-must not become an edge tolerance, and the region must pass `BRepCheck`. It is then fused into the
-solid (`BallSide::Outside`, which adds material) or cut from it (`BallSide::Inside`,
-which removes material), and the result must pass `BRepCheck`.
+of one edge on one surface read as a seam. Wire orientation in parameter space uses the
+exact `orient2d` predicate at the lexicographically minimum 2d vertex rather than a
+floating-point area sum. The faces are oriented from the first one across their shared
+edges. Every pcurve is registered at the confusion and then measured (`SameParameter` from
+the confusion, then `UpdateTolerances`): the tolerance a projection reports is not a
+measured deviation, and the search tolerance of the walking must not become an edge
+tolerance, and the region must pass `BRepCheck`. It is then fused into the solid
+(`BallSide::Outside`, which adds material) or cut from it (`BallSide::Inside`, which
+removes material). When an outside fuse bridges a closed ring groove, the corner region's
+base seals the groove pocket into an internal void shell; any non-outer shell containing a
+face derived from the corner region is stripped with `BRepToolsReShape` (preserving any
+pre-existing cavities of the input solid) and its removed faces, edges, and vertices are
+merged into the operation history, so a closed groove is filled solid with one outer shell
+while an open through-groove stays a through-tunnel. The result must pass both
+`BRepCheckAnalyzer` and `BRepAlgoAPICheck` self-interference analysis.
 
 Two planar faces have a straight guide and the same section everywhere. For them the
 region is the extrusion of the first section (`face_blend/prism.rs`). This is a fast path
@@ -141,7 +154,8 @@ geometric solution:
 
 - the radius is not positive;
 - the offsets do not meet, so no ball of the radius touches both faces;
-- the offsets meet in more than one curve, so the guide is ambiguous;
+- the offsets meet in more than one curve that is covered by both trimmed faces, so the
+  guide is ambiguous;
 - the faces cover no length of the guide;
 - the walking finds no section at the middle of the guide;
 - in a section plane, a face trace does not pass through its contact point, or more than
@@ -186,41 +200,45 @@ the caller of `build` instead of being kept as a faulty vertex:
 - three G2 blends at a box corner give a valid solid through the filling.
 
 `tests/face_blend_698.rs`: a floor and a wall that do not touch give a quarter
-cylinder of radius 2 (its area is `pi/2 * 2 * 10` within 1e-3, and its points are at
-distance 2 from the closed-form axis). A wall that leans by 0.3 rad gives the arc
-`(pi/2 - 0.3) * 2 * 10`. A G2 face blend lies between the arc and the two legs. Faces
-that are parallel and too far apart, and a negative radius, are declined by name.
+cylinder of radius 2 (its area is `pi/2 * 2 * 10` within 1e-3, its points are at
+distance 2 from the closed-form axis, and mutating the returned `surface()` copy does not
+change the published blend). A wall that leans by 0.3 rad gives the arc
+`(pi/2 - 0.3) * 2 * 10`. A G2 face blend lies between the arc and the two legs. A plate
+and a trimmed half-cylinder produce two offset intersection lines and select the one
+covered guide with exact area `R acos(2/7) L`. Faces that are parallel and too far apart,
+and a negative radius, are declined by name.
 
-In `tests/face_blend_698.rs`, a floor and a wall across a groove gain
-`(1 - pi/4) R^2 L` within 1e-3. A block with a 1 mm chamfer and a 3 mm ball inside
-loses `((1 - pi/4) 9 - 0.5) L` within 1e-3. A plate and a coaxial boss of radius 5 across a ring groove gain the revolved
-spandrel by Pappus, `R^2 (1 - pi/4) 2 pi (5 + R (10 - 3 pi)/(12 - 3 pi))`, within
-1e-3. All three now go through the general region.
+In `tests/face_blend_698.rs`, a floor and a wall across an open through-groove gain
+`(1 - pi/4) R^2 L` (circular), `0.1 R^2 L` (G2 quartic with `Continuity::G2`), and
+`R^2 / 6 * L` (parabolic conic with `rho = 0.5`), each valid with 1 shell and non-empty
+`modified` history on both faces. A block with a 1 mm chamfer and a 3 mm ball inside
+loses `((1 - pi/4) 9 - 0.5) L` within 1e-3 with 1 shell. A plate and a coaxial boss of
+radius 5 across a closed ring groove (r in [5, 5.5], depth 1) yield 1 shell with the
+groove floor marked `is_deleted`, gaining the revolved spandrel by Pappus plus the filled
+groove volume `pi (5.5^2 - 5^2)` within 1e-3.
 
 `tests/face_blend_revolved_698.rs` checks a plate with a coaxial cone (half angle 0.3) and
-a plate with a sphere on the axis (radius 6, center 2 below the plate) against Pappus. The
-moment of the meridian section of the rolling-ball region comes from a quadrature written
-in the test from its definition (the points in no ball of radius 2 whose center is 2 above
-the plate and 2 clear of the boss). It is split at the kinks of the height: the boss
-contact, the foot of the boss on the plate and the plate contact. At a cone angle of 0 it
-gives the closed form of the cylinder. The sphere solid adds 9.359459 and the quadrature
-gives 9.359465, a difference of 5.4e-6. The cone blend face has the area
+a plate with a sphere on the axis (radius 6, center 2 below the plate) against Pappus plus
+the closed-form volume of each filled closed ring groove, asserting 1 shell on each result.
+The moment of the meridian section of the rolling-ball region comes from a quadrature
+written in the test from its definition (the points in no ball of radius 2 whose center is
+2 above the plate and 2 clear of the boss). It is split at the kinks of the height: the
+boss contact, the foot of the boss on the plate and the plate contact. At a cone angle of
+0 it gives the closed form of the cylinder. The cone blend face has the area
 `2 pi R (rc (pi/2 - alpha) + R (sin alpha - 1))` of its revolved arc within 1e-3, where
 `rc = r0 + R (1 - sin alpha) / cos alpha` is the radius of the ball center at the corner.
+A plate annulus and a coaxial torus (`R1 = 8`, `R2 = 3`) intersect in two offset circles,
+select the covered outer circle, and match its Pappus arc area within 1e-3.
 In `tests/face_blend_698.rs`, the wall over [2, 8] of a floor over [0, 10] gives a quarter
 cylinder of length 6.
 
 `tests/face_blend_tilted_698.rs` has no closed form. A plate tilted by 0.2 rad from the
-normal of the axis of a boss of radius 5, with a groove between them, takes a 2 mm ball.
-The oracle is a quadrature written in the test from the definition of the rolling-ball
-region: the points of the corner that are in no ball of radius 2 whose center is at least
-7 from the axis and at least 2 above the plate. Over the angle it uses the periodic
-trapezoid rule (24 steps). Over the radius it uses composite Gauss-Legendre (12 panels of
-16 points) with `rho = 5 + 6 s^2`, which removes the square root at the boss contact. The
-height at each node is found by bisection. Without tilt, the same quadrature gives the
-Pappus value within 3.9e-6. With tilt, the added volume is 31.03560 and the quadrature
-gives 31.03548, a difference of 1.1e-4, within the 1e-3 of the test. The result is a
-valid solid.
+normal of the axis of a boss of radius 5, with a closed ring groove between them, takes a
+2 mm ball. The oracle is a quadrature written in the test from the definition of the
+rolling-ball region (sharing `gauss_legendre` with `face_blend_revolved_698.rs`) plus the
+filled ring groove volume `3 pi (5.5^2 - 5^2)` (the linear tilt term cancels by symmetry
+over the annulus). Without tilt, the quadrature gives the Pappus value within 3.9e-6. With
+tilt, the result is a valid single-shell solid matching the oracle within 1e-3.
 
 `tests/corner_setback_698.rs` uses a 20 mm box with three 5 mm blends and 8 mm setbacks:
 
@@ -240,7 +258,7 @@ the sharp box" does not hold. A setback of 2 is declined, because the blends mee
 
 ## Not done
 
-- Tori and free-form faces go through the same path, but no test covers them yet.
+- Free-form faces go through the same path, but no test covers them yet.
 - Exact derivatives of the curved-face G2 section, which need the third derivatives of
   the faces.
 - Non-circular laws on the restriction paths and in `SimulSurf` (these are declined

@@ -45,6 +45,12 @@ impl ConicRho {
 
     /// The weight of the apex pole of the rational quadratic section,
     /// `w = rho / (1 - rho)`; a parabola (`rho = 0.5`) has `w = 1`.
+    ///
+    /// ```
+    /// use martensite_tkfillet::blend_func::ConicRho;
+    /// assert_eq!(ConicRho::new(0.5)?.apex_weight(), 1.0);
+    /// # Ok::<(), martensite_tkernel::standard::Failure>(())
+    /// ```
     pub fn apex_weight(self) -> f64 {
         self.0 / (1. - self.0)
     }

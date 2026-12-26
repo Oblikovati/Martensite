@@ -1,7 +1,7 @@
-//! Face-face blends between a plate and a coaxial cone or sphere boss (#698). The added
-//! volume is checked by Pappus against the area moment of the meridian section of the
-//! rolling-ball region, integrated here from its definition.
-use super::face_blend_698::in_a_solid::{valid, volume, z_cylinder};
+//! Face-face blends between a plate and a coaxial cone, sphere, or torus (#698). The
+//! added volume is checked by Pappus against the area moment of the meridian section of
+//! the rolling-ball region (plus the filled closed groove), integrated from its definition.
+use super::face_blend_698::in_a_solid::{nb_shells, valid, volume, z_cylinder};
 use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topexp::Explorer;
@@ -12,7 +12,9 @@ use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkgeombase::gprop::GProps;
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{Axis2, Direction3, Point3};
-use martensite_tkprim::brep_prim_api::{BRepPrimAPIMakeCone, BRepPrimAPIMakeSphere};
+use martensite_tkprim::brep_prim_api::{
+    BRepPrimAPIMakeCone, BRepPrimAPIMakeSphere, BRepPrimAPIMakeTorus,
+};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape;
 use martensite_tktopalgo::brep_gprop::BRepGProp;
 
@@ -149,8 +151,8 @@ fn height(boss: Boss, r: f64) -> f64 {
     lo - z0
 }
 
-/// The 16-point Gauss-Legendre rule on [-1, 1].
-fn gauss_legendre() -> Vec<(f64, f64)> {
+/// The 16-point Gauss-Legendre rule on [-1, 1], shared with the tilted face-blend test.
+pub(super) fn gauss_legendre() -> Vec<(f64, f64)> {
     let n = 16;
     (1..=n)
         .map(|i| {
@@ -237,6 +239,7 @@ fn added_volume(s: &Shape, kind: SurfaceType) -> f64 {
     let made =
         BRepFilletAPIMakeFaceBlend::new(s, &plate, &boss, R, FaceBlendOptions::default()).unwrap();
     assert!(valid(made.shape()));
+    assert_eq!(nb_shells(made.shape()), 1);
     volume(made.shape()) - volume(s)
 }
 
@@ -287,16 +290,18 @@ fn plate_and_coaxial_cone_blend_has_the_pappus_area_of_its_arc() {
 }
 
 #[test]
-fn plate_and_coaxial_cone_gain_the_revolved_spandrel() {
+fn plate_and_coaxial_cone_gain_the_revolved_spandrel_and_fill_the_closed_groove() {
     let (r0, alpha) = (5., 0.3);
     let s = plate_and_cone(r0, alpha);
-    let expected = region_volume(Boss::Cone { r0, alpha });
+    let r_bot = r0 + 3. * martensite_cmath::tan(alpha);
+    let groove = PI * 3. * (6.2 * 6.2 - (r0 * r0 + r0 * r_bot + r_bot * r_bot) / 3.);
+    let expected = region_volume(Boss::Cone { r0, alpha }) + groove;
     let got = added_volume(&s, SurfaceType::Cone);
     assert!((got - expected).abs() < 1e-3, "{got} vs {expected}");
 }
 
 #[test]
-fn plate_and_sphere_on_the_axis_gain_the_revolved_spandrel() {
+fn plate_and_sphere_on_the_axis_gain_the_revolved_spandrel_and_fill_the_closed_groove() {
     let (zc, radius) = (-2., 6.);
     let sphere = BRepPrimAPIMakeSphere::at_center(Point3::new(0., 0., zc), radius)
         .unwrap()
@@ -304,7 +309,45 @@ fn plate_and_sphere_on_the_axis_gain_the_revolved_spandrel() {
         .unwrap()
         .clone();
     let s = plate_with(&sphere, 6.3);
-    let expected = region_volume(Boss::Sphere { zc, radius });
+    let (u0, u1) = (-3. - zc, 0. - zc);
+    let sphere_zone = PI * (radius * radius * (u1 - u0) - (u1 * u1 * u1 - u0 * u0 * u0) / 3.);
+    let groove = PI * 3. * 6.3 * 6.3 - sphere_zone;
+    let expected = region_volume(Boss::Sphere { zc, radius }) + groove;
     let got = added_volume(&s, SurfaceType::Sphere);
     assert!((got - expected).abs() < 1e-3, "{got} vs {expected}");
+}
+
+#[test]
+fn plate_and_coaxial_torus_selects_the_outer_offset_guide() {
+    // A plate annulus (r in [11.5, 20], z = 0) and a coaxial torus (R1 = 8, R2 = 3, z = 0):
+    // the offset plane z = 2 meets the offset torus (R1 = 8, R2 = 5) in two concentric
+    // circles r = 8 +/- sqrt(21); only the outer circle has its plate contact on the annulus.
+    let plate_solid =
+        BRepAlgoAPICut::from_shapes(&z_cylinder(20., -5., 0.), &z_cylinder(11.5, -3., 1.))
+            .unwrap()
+            .shape()
+            .to_shape();
+    let torus_solid = BRepPrimAPIMakeTorus::with_axes(
+        Axis2::new(Point3::default(), Direction3::Z).unwrap(),
+        8.,
+        3.,
+    )
+    .unwrap()
+    .shape()
+    .unwrap()
+    .clone();
+    let plate = largest(&plate_solid, SurfaceType::Plane);
+    let torus = largest(&torus_solid, SurfaceType::Torus);
+    let blend = FaceBlend::compute(&plate, &torus, R, FaceBlendOptions::default()).unwrap();
+    let rc = 8. + 21.0_f64.sqrt();
+    let sin_a = 2. / 5.;
+    let alpha = martensite_cmath::asin(sin_a);
+    let expected = 2. * PI * R * (rc * (PI / 2. - alpha) + R * (sin_a - 1.));
+    let mut p = GProps::new();
+    BRepGProp::surface_properties(&blend.face().unwrap(), &mut p, false, false).unwrap();
+    assert!(
+        (p.mass() - expected).abs() < 1e-3,
+        "{} vs {expected}",
+        p.mass()
+    );
 }

@@ -122,16 +122,21 @@ fn blend_faces(s: &Shape) -> Vec<BRepAdaptorSurface> {
         .collect()
 }
 
-/// The largest absolute principal curvature at `(u, v)` from the fundamental forms.
-fn max_abs_curvature(a: &BRepAdaptorSurface, u: f64, v: f64) -> f64 {
+/// The principal curvatures at `(u, v)`, `(H - s, H + s)` in absolute value, sorted.
+fn abs_principal_curvatures(a: &BRepAdaptorSurface, u: f64, v: f64) -> [f64; 2] {
     let d = a.d2(u, v).unwrap();
     let n = d.d1u.crossed(d.d1v).normalized().unwrap();
     let (e, f, g) = (d.d1u.dot(d.d1u), d.d1u.dot(d.d1v), d.d1v.dot(d.d1v));
     let (l, m, nn) = (d.d2u.dot(n), d.d2uv.dot(n), d.d2v.dot(n));
     let den = e * g - f * f;
-    let k = (l * nn - m * m) / den;
-    let h = (e * nn - 2. * f * m + g * l) / (2. * den);
-    h.abs() + (h * h - k).max(0.).sqrt()
+    let (k, h) = (
+        (l * nn - m * m) / den,
+        (e * nn - 2. * f * m + g * l) / (2. * den),
+    );
+    let s = (h * h - k).max(0.).sqrt();
+    let mut out = [(h - s).abs(), (h + s).abs()];
+    out.sort_by(f64::total_cmp);
+    out
 }
 
 /// The curvature at the middle of each border of `a` where the blend is tangent to a
@@ -152,7 +157,7 @@ fn tangent_border_curvatures(a: &BRepAdaptorSurface) -> Vec<f64> {
         let n = d.d1u.crossed(d.d1v).normalized().unwrap();
         let along_axis = [n.x(), n.y(), n.z()].iter().any(|c| c.abs() > 1. - 1e-9);
         if along_axis {
-            out.push(max_abs_curvature(a, u, v));
+            out.push(abs_principal_curvatures(a, u, v)[1]);
         }
     }
     out
@@ -243,23 +248,6 @@ fn geometric_internal_continuity_walks_as_its_parametric_counterpart() {
         assert!(api.is_done(), "{conti:?}: {:?}", api.stripe_status(1));
         assert!(is_valid(api.shape().unwrap()));
     }
-}
-
-/// The principal curvatures at `(u, v)`, `(H - s, H + s)` in absolute value, sorted.
-fn abs_principal_curvatures(a: &BRepAdaptorSurface, u: f64, v: f64) -> [f64; 2] {
-    let d = a.d2(u, v).unwrap();
-    let n = d.d1u.crossed(d.d1v).normalized().unwrap();
-    let (e, f, g) = (d.d1u.dot(d.d1u), d.d1u.dot(d.d1v), d.d1v.dot(d.d1v));
-    let (l, m, nn) = (d.d2u.dot(n), d.d2uv.dot(n), d.d2v.dot(n));
-    let den = e * g - f * f;
-    let (k, h) = (
-        (l * nn - m * m) / den,
-        (e * nn - 2. * f * m + g * l) / (2. * den),
-    );
-    let s = (h * h - k).max(0.).sqrt();
-    let mut out = [(h - s).abs(), (h + s).abs()];
-    out.sort_by(f64::total_cmp);
-    out
 }
 
 /// Half of a sphere of radius 10 with its true equator edge (circle parallel to the XY
@@ -407,7 +395,7 @@ fn three_curvature_continuous_blends_meet_at_a_filled_corner() {
     use martensite_tkbrep::topexp;
     let s = cube();
     let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Polynomial).unwrap();
-    let mut ex = Explorer::new(&s, ShapeEnum::Vertex, ShapeEnum::Shape).unwrap();
+    let ex = Explorer::new(&s, ShapeEnum::Vertex, ShapeEnum::Shape).unwrap();
     let corner = topods::vertex(ex.current()).unwrap();
     let mut ee = Explorer::new(&s, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
     let mut nb = 0;
@@ -424,8 +412,6 @@ fn three_curvature_continuous_blends_meet_at_a_filled_corner() {
             .unwrap();
         nb += 1;
     }
-    {}
-    ex.next().unwrap();
     assert_eq!(nb, 3);
     api.build(&ProgressRange::default()).unwrap();
     assert!(api.is_done(), "{:?}", api.stripe_status(1));
@@ -438,4 +424,39 @@ fn three_curvature_continuous_blends_meet_at_a_filled_corner() {
             && got > martensite_cmath::powi(SIDE, 3) - 3. * RADIUS * RADIUS * SIDE,
         "{got}"
     );
+}
+
+#[test]
+fn non_circular_law_hitting_a_restriction_returns_section_law_decline() {
+    use martensite_tkbrep::brep::BRepTool;
+    use martensite_tkbrep::topexp;
+    // A thin slab (height 3) blended on a top horizontal edge with radius 5 overflows the
+    // 3 mm vertical side face onto its bottom sharp edge (a restriction), where non-circular
+    // section laws must decline explicitly through `build()` (#698).
+    let slab = BRepPrimAPIMakeBox::from_sizes(SIDE, SIDE, 3.)
+        .unwrap()
+        .shape()
+        .unwrap()
+        .clone();
+    let mut ex = Explorer::new(&slab, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
+    let mut top_edge = None;
+    while ex.more() {
+        let e = topods::edge(ex.current()).unwrap();
+        let (v1, v2) = topexp::vertices(&e, false);
+        let (p1, p2) = (BRepTool::pnt(&v1).unwrap(), BRepTool::pnt(&v2).unwrap());
+        if (p1.z() - 3.).abs() < 1e-9 && (p2.z() - 3.).abs() < 1e-9 {
+            top_edge = Some(e);
+            break;
+        }
+        ex.next().unwrap();
+    }
+    let edge = top_edge.expect("slab has a top edge at z = 3");
+    let mut api = BRepFilletAPIMakeFillet::new(&slab, FilletShape::Polynomial).unwrap();
+    api.add_with_radius(RADIUS, &edge).unwrap();
+    api.set_section_law(SectionLaw::CurvatureContinuous, 1)
+        .unwrap();
+    let err = api.build(&ProgressRange::default()).unwrap_err();
+    assert_eq!(err.exception_type(), SECTION_LAW_DECLINE, "{err:?}");
+    assert!(!api.is_done());
+    assert!(!api.builder_of_fillets().builder_base().is_done());
 }

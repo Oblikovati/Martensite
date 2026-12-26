@@ -1,7 +1,11 @@
 //! A face-face blend between a plate tilted from the axis of a boss and the boss (#698).
 //! No closed form gives this region, so the added volume is checked against an
-//! independent quadrature of the rolling-ball region, written here from its definition.
-use super::face_blend_698::in_a_solid::{cuboid, face_at, largest_of, valid, volume, z_cylinder};
+//! independent quadrature of the rolling-ball region (plus the filled closed groove),
+//! written here from its definition.
+use super::face_blend_698::in_a_solid::{
+    cuboid, face_at, largest_of, nb_shells, valid, volume, z_cylinder,
+};
+use super::face_blend_revolved_698::gauss_legendre;
 use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
 use martensite_tkbrep::topods::Shape;
 use martensite_tkfillet::face_blend::{BRepFilletAPIMakeFaceBlend, FaceBlendOptions};
@@ -141,30 +145,6 @@ fn height(k: Corner, rho: f64, phi: f64) -> f64 {
     lo - z0
 }
 
-/// The nodes and weights of the 16-point Gauss-Legendre rule on [-1, 1], by Newton on
-/// the Legendre polynomial.
-fn gauss_legendre() -> Vec<(f64, f64)> {
-    let n = 16;
-    (1..=n)
-        .map(|i| {
-            let mut x = martensite_cmath::cos(
-                std::f64::consts::PI * (f64::from(i) - 0.25) / (f64::from(n) + 0.5),
-            );
-            let mut dp = 0.;
-            for _ in 0..100 {
-                let (mut p0, mut p1) = (1., x);
-                for k in 2..=n {
-                    let k = f64::from(k);
-                    (p0, p1) = (p1, ((2. * k - 1.) * x * p1 - (k - 1.) * p0) / k);
-                }
-                dp = f64::from(n) * (x * p1 - p0) / (x * x - 1.);
-                x -= p1 / dp;
-            }
-            (x, 2. / ((1. - x * x) * dp * dp))
-        })
-        .collect()
-}
-
 /// The volume of the region: over the angle by the periodic trapezoid rule, over the
 /// radius by composite Gauss-Legendre with rho = BOSS + L s^2, which removes the square
 /// root of the height at the boss contact.
@@ -190,7 +170,7 @@ fn region_volume(k: Corner, n_phi: i32) -> f64 {
 }
 
 #[test]
-fn tilted_plate_and_boss_gain_the_rolling_ball_region() {
+fn tilted_plate_and_boss_gain_the_rolling_ball_region_and_fill_the_closed_groove() {
     let s = tilted_plate_groove_boss();
     let n = Corner::new(TILT).normal();
     let plate = face_at(&s, Point3::default(), (n[0], n[1], n[2]));
@@ -198,7 +178,11 @@ fn tilted_plate_and_boss_gain_the_rolling_ball_region() {
     let made =
         BRepFilletAPIMakeFaceBlend::new(&s, &plate, &boss, R, FaceBlendOptions::default()).unwrap();
     assert!(valid(made.shape()));
-    let expected = region_volume(Corner::new(TILT), ANGLE_STEPS);
+    assert_eq!(nb_shells(made.shape()), 1);
+    // By symmetry of the annulus r in [5, 5.5] under x -> -x, the linear tilt term
+    // integrates to zero, so the filled groove volume is exactly 3 pi (5.5^2 - 5^2).
+    let groove = 3. * std::f64::consts::PI * (5.5 * 5.5 - BOSS * BOSS);
+    let expected = region_volume(Corner::new(TILT), ANGLE_STEPS) + groove;
     let got = volume(made.shape()) - volume(&s);
     assert!((got - expected).abs() < 1e-3, "{got} vs {expected}");
 }

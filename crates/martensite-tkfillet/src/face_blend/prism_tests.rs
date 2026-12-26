@@ -2,9 +2,8 @@
 //! on the same blend both must give the same faces, the same volume within 1e-6 and a
 //! valid solid, so the fast path is a shortcut and not a second algorithm.
 use super::solid::combined;
-use super::{BallSide, FaceBlend, FaceBlendOptions, prism, region};
+use super::{BallSide, FaceBlend, FaceBlendOptions, FacePair, prism, region};
 use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
-use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Face, Shape};
@@ -84,17 +83,14 @@ fn assert_same_result(s: &Shape, faces: [&Face; 2], radius: f64, side: BallSide)
     };
     let blend = FaceBlend::compute(faces[0], faces[1], radius, options).unwrap();
     let tol = blend.tolerance.max(options.tol3d);
-    let fast = prism::constant_section_region(&blend, faces)
+    let pair = FacePair::new(faces).unwrap();
+    let fast = prism::constant_section_region(&blend, &pair)
         .unwrap()
         .unwrap();
-    let bases = [
-        BRepTool::surface(faces[0]).unwrap(),
-        BRepTool::surface(faces[1]).unwrap(),
-    ];
-    let general = region::general_region(&blend, &bases, tol).unwrap();
+    let general = region::general_region(&blend, &pair.bases, tol).unwrap();
     let (a, b) = (
-        combined(s, &fast, side).unwrap(),
-        combined(s, &general, side).unwrap(),
+        combined(s, &fast, side).unwrap().0,
+        combined(s, &general, side).unwrap().0,
     );
     assert_eq!(faces_of(&fast).len(), faces_of(&general).len());
     assert_eq!(faces_of(&a).len(), faces_of(&b).len());

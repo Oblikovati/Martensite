@@ -218,7 +218,12 @@ fn setback_is_kept_per_vertex_and_replaced() {
         .unwrap();
     let mut spine = FilSpine::new();
     assert_eq!(spine.setback(&a), None);
-    spine.set_setback(&a, 2.);
-    spine.set_setback(&a, 3.);
+    spine.set_setback(&a, 2.).unwrap();
+    spine.set_setback(&a, 3.).unwrap();
     assert_eq!((spine.setback(&a), spine.setback(&b)), (Some(3.), None));
+    for bad in [0., -1., f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = spine.set_setback(&a, bad).unwrap_err();
+        assert_eq!(err.exception_type(), SETBACK_DECLINE, "{bad}");
+    }
+    assert_eq!(spine.setback(&a), Some(3.));
 }

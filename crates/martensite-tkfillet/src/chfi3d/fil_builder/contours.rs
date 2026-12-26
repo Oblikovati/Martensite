@@ -100,11 +100,6 @@ impl ChFi3dFilBuilder {
     /// `SETBACK_DECLINE` for a distance that is not positive or a vertex that does not
     /// end the contour; `b.set_setback(1, &vertex, 8.0)?`.
     pub fn set_setback(&mut self, ic: i32, v: &Vertex, distance: f64) -> Result<(), Failure> {
-        if distance.is_nan() || distance <= 0. {
-            return Err(setback_decline(&format!(
-                "setback = {distance}, expected a positive distance"
-            )));
-        }
         let nb = self.base.nb_elements();
         self.with_fil_spine(ic, |f| {
             let ends = (f.first_vertex()?, f.last_vertex()?);
@@ -113,8 +108,7 @@ impl ChFi3dFilBuilder {
                     "setback at a vertex that does not end contour {ic}, expected one of its two end vertices"
                 )));
             }
-            f.set_setback(v, distance);
-            Ok(())
+            f.set_setback(v, distance)
         })?
         .ok_or_else(|| contour_out_of_range(ic, nb))
     }

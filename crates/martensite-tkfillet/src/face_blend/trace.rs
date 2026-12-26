@@ -3,14 +3,19 @@
 //! two traces meet, and the corner curve where the two face surfaces meet. These bound
 //! the corner region between the blend and the faces for any pair of face surfaces.
 use super::face_blend_decline;
+use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::geom::{GeomCurve, GeomPlane, GeomSurface};
 use martensite_tkgeomalgo::geom_api::{IntCS, ProjectPointOnCurve};
 use martensite_tkgeomalgo::geom_int::{GeomIntIntSS, GeomIntIntSSApprox};
 use martensite_tkmath::gp::{Direction3, Point3, Vector3};
 
-/// The tolerance of the surface intersections; tol:modelling, the confusion of the kernel.
-const INTERSECTION_TOLERANCE: f64 = 1e-7;
+/// The tolerance of surface-surface intersections; tol:modelling, the confusion of the kernel.
+const INTERSECTION_TOLERANCE: f64 = precision::confusion();
+
+/// The arc length from a point at which two curves through it are compared; tol:none,
+/// a multiple of the contact tolerance so crossing curves separate well beyond `tol`.
+const COINCIDENCE_REACH: f64 = 100.;
 
 /// A curve with the parameter of one of its points.
 #[derive(Clone)]
@@ -37,19 +42,8 @@ pub(super) struct CornerSection {
     pub(super) corner: Point3,
 }
 
-/// The unit normal of the plane of three points of a section; a decline when they are
-/// on one line, since a straight section has no plane.
-fn plane_normal(a: Point3, m: Point3, b: Point3) -> Result<Direction3, Failure> {
-    let n = Vector3::between(m, a).crossed(Vector3::between(m, b));
-    Direction3::from_vector(n).map_err(|_| {
-        face_blend_decline(&format!(
-            "the blend section through {a:?}, {m:?}, {b:?} is straight, expected a curved section in one plane"
-        ))
-    })
-}
-
 /// The curves where the surfaces `s1` and `s2` meet; none when they do not.
-fn meeting_curves(
+pub(super) fn intersect_surfaces(
     s1: &Handle<dyn GeomSurface>,
     s2: &Handle<dyn GeomSurface>,
 ) -> Result<Vec<Handle<dyn GeomCurve>>, Failure> {
@@ -65,6 +59,17 @@ fn meeting_curves(
     (1..=inter.nb_lines()).map(|i| inter.line(i)).collect()
 }
 
+/// The unit normal of the plane of three points of a section; a decline when they are
+/// on one line, since a straight section has no plane.
+fn plane_normal(a: Point3, m: Point3, b: Point3) -> Result<Direction3, Failure> {
+    let n = Vector3::between(m, a).crossed(Vector3::between(m, b));
+    Direction3::from_vector(n).map_err(|_| {
+        face_blend_decline(&format!(
+            "the blend section through {a:?}, {m:?}, {b:?} is straight, expected a curved section in one plane"
+        ))
+    })
+}
+
 /// The parameter of `p` on `curve` when `p` lies on it within `tol`.
 fn parameter_on(
     curve: &Handle<dyn GeomCurve>,
@@ -78,14 +83,14 @@ fn parameter_on(
     Ok(Some(proj.lower_distance_parameter()?))
 }
 
-/// The one curve of `curves` through every point of `points`, with the parameter of
-/// each point; a decline naming `what` when no curve, or more than one, passes there.
-fn curve_through(
+type CurveWithParams = (Handle<dyn GeomCurve>, Vec<f64>);
+
+/// Collects every curve of `curves` passing within `tol` of all `points`.
+fn matching_curves(
     curves: &[Handle<dyn GeomCurve>],
     points: &[Point3],
     tol: f64,
-    what: &str,
-) -> Result<(Handle<dyn GeomCurve>, Vec<f64>), Failure> {
+) -> Result<Vec<CurveWithParams>, Failure> {
     let mut found = Vec::new();
     for c in curves {
         let params: Option<Vec<f64>> = points
@@ -96,6 +101,18 @@ fn curve_through(
             found.push((c.clone(), params));
         }
     }
+    Ok(found)
+}
+
+/// The one curve of `curves` through every point of `points`, with the parameter of
+/// each point; a decline naming `what` when no curve, or more than one, passes there.
+fn curve_through(
+    curves: &[Handle<dyn GeomCurve>],
+    points: &[Point3],
+    tol: f64,
+    what: &str,
+) -> Result<(Handle<dyn GeomCurve>, Vec<f64>), Failure> {
+    let mut found = matching_curves(curves, points, tol)?;
     if found.len() == 1 {
         return Ok(found.remove(0));
     }
@@ -112,11 +129,6 @@ fn curve_through(
     )))
 }
 
-/// The arc length from a point at which two curves through it are compared; tol:none,
-/// it is a multiple of the contact tolerance, so that a crossing curve leaves the other
-/// by far more than the tolerance there while a tangent curvature defect stays below it.
-const COINCIDENCE_REACH: f64 = 100.;
-
 /// The point of `curve` at the arc length `s` (to first order) from its parameter `t`.
 fn point_along(curve: &dyn GeomCurve, t: f64, s: f64) -> Result<Point3, Failure> {
     let (_, d) = curve.d1(t)?;
@@ -127,6 +139,46 @@ fn point_along(curve: &dyn GeomCurve, t: f64, s: f64) -> Result<Point3, Failure>
     curve.value(t + s / speed)
 }
 
+/// Whether `curve` at parameter `t` runs along `reference` on both sides of `point`.
+fn matches_on_both_sides(
+    reference: &Handle<dyn GeomCurve>,
+    curve: &dyn GeomCurve,
+    t: f64,
+    point: Point3,
+    tol: f64,
+) -> Result<bool, Failure> {
+    let reach = COINCIDENCE_REACH * tol;
+    for s in [-reach, reach] {
+        let q = point_along(curve, t, s)?;
+        if parameter_on(reference, q, tol)?.is_none() || q.distance(&point) <= tol {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `curve` runs along `reference` on both sides of every point in `points`.
+fn matches_curve_near(
+    reference: &Handle<dyn GeomCurve>,
+    curve: &Handle<dyn GeomCurve>,
+    params: &[f64],
+    points: &[Point3],
+    tol: f64,
+) -> Result<bool, Failure> {
+    let g = curve.get().ok_or_else(|| {
+        Failure::with_message(
+            "Standard_NullObject",
+            "FaceBlend: candidate trace curve handle is null, expected a GeomCurve",
+        )
+    })?;
+    for (&t, &point) in params.iter().zip(points) {
+        if !matches_on_both_sides(reference, g, t, point, tol)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether every curve of `found` runs along the first one on both sides of each
 /// point of `points`.
 fn one_curve_near(
@@ -134,18 +186,9 @@ fn one_curve_near(
     points: &[Point3],
     tol: f64,
 ) -> Result<bool, Failure> {
-    let reach = COINCIDENCE_REACH * tol;
-    for (c, params) in &found[1..] {
-        let g = c
-            .get()
-            .ok_or_else(|| Failure::new("FaceBlend: null curve"))?;
-        for (i, &t) in params.iter().enumerate() {
-            for s in [-reach, reach] {
-                let q = point_along(g, t, s)?;
-                if parameter_on(&found[0].0, q, tol)?.is_none() || q.distance(&points[i]) <= tol {
-                    return Ok(false);
-                }
-            }
+    for (curve, params) in &found[1..] {
+        if !matches_curve_near(&found[0].0, curve, params, points, tol)? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -174,7 +217,7 @@ fn trace_through(
     p: Point3,
     tol: f64,
 ) -> Result<CurveAt, Failure> {
-    let curves = meeting_curves(plane, surface)?;
+    let curves = intersect_surfaces(plane, surface)?;
     let (curve, at) = curve_through(&curves, &[p], tol, "face trace in the section plane")?;
     Ok(CurveAt { curve, at: at[0] })
 }
@@ -192,10 +235,15 @@ fn forward_distance(curve: &dyn GeomCurve, from: f64, to: f64, sign: f64) -> Res
 
 /// The sign of the run along `trace` from its point that goes the way of `toward`.
 fn run_sign(trace: &CurveAt, toward: Vector3) -> Result<f64, Failure> {
-    let c = trace
-        .curve
-        .get()
-        .ok_or_else(|| Failure::new("FaceBlend: null trace"))?;
+    let c = trace.curve.get().ok_or_else(|| {
+        Failure::with_message(
+            "Standard_NullObject",
+            &format!(
+                "FaceBlend: trace handle is null at parameter {}, expected a GeomCurve",
+                trace.at
+            ),
+        )
+    })?;
     Ok(if c.d1(trace.at)?.1.dot(toward) < 0. {
         -1.
     } else {
@@ -206,19 +254,38 @@ fn run_sign(trace: &CurveAt, toward: Vector3) -> Result<f64, Failure> {
 /// The parameter reached from the point of `trace` by the run of sign `sign` to the
 /// parameter `to` (on a periodic trace, the first turn of that run).
 fn run_end(trace: &CurveAt, to: f64, sign: f64) -> Result<f64, Failure> {
-    let c = trace
-        .curve
-        .get()
-        .ok_or_else(|| Failure::new("FaceBlend: null trace"))?;
+    let c = trace.curve.get().ok_or_else(|| {
+        Failure::with_message(
+            "Standard_NullObject",
+            &format!(
+                "FaceBlend: trace handle is null at parameter {}, expected a GeomCurve",
+                trace.at
+            ),
+        )
+    })?;
     Ok(trace.at + sign * forward_distance(c, trace.at, to, sign)?)
 }
 
+/// Nearest forward intersection of `trace` (in direction `sign`) with `second`.
+fn nearest_intersection(
+    trace: &CurveAt,
+    sign: f64,
+    second: &Handle<dyn GeomSurface>,
+) -> Result<Option<(f64, Point3)>, Failure> {
+    let inter = IntCS::with_curve(&trace.curve, second)?;
+    let mut best: Option<(f64, f64, Point3)> = None;
+    for i in 1..=inter.nb_points()? {
+        let end = run_end(trace, inter.parameters(i)?.2, sign)?;
+        let d = (end - trace.at) * sign;
+        if d > 0. && best.is_none_or(|(e, _, _)| d < e) {
+            best = Some((d, end, inter.point(i)?));
+        }
+    }
+    Ok(best.map(|(_, end, corner)| (end, corner)))
+}
+
 /// The first point where the trace `t[0]` of the first face meets the surface
-/// `second` of the second face, from its contact in the direction `toward[0]`: the run
-/// ends on both traces (the second from its contact in the direction `toward[1]`); a
-/// decline when the trace does not meet that surface that way, so the faces close no
-/// corner beside the blend. The trace meets a surface rather than the other trace, since
-/// a curve-surface intersection does not depend on how the two traces are parametrized.
+/// `second` of the second face, from its contact in the direction `toward[0]`.
 fn first_meeting(
     t: &[CurveAt; 2],
     toward: [Vector3; 2],
@@ -226,16 +293,7 @@ fn first_meeting(
     tol: f64,
 ) -> Result<([f64; 2], Point3), Failure> {
     let sign = run_sign(&t[0], toward[0])?;
-    let inter = IntCS::with_curve(&t[0].curve, second)?;
-    let mut best: Option<(f64, f64, Point3)> = None;
-    for i in 1..=inter.nb_points()? {
-        let w = inter.parameters(i)?.2;
-        let d = (run_end(&t[0], w, sign)? - t[0].at) * sign;
-        if d > 0. && best.is_none_or(|(e, _, _)| d < e) {
-            best = Some((d, run_end(&t[0], w, sign)?, inter.point(i)?));
-        }
-    }
-    let Some((_, end, corner)) = best else {
+    let Some((end, corner)) = nearest_intersection(&t[0], sign, second)? else {
         return Err(face_blend_decline(&format!(
             "the face trace from {:?} does not meet the other face toward {:?}, expected faces that close a corner beside the blend",
             t[0].curve.get().map(|c| c.value(t[0].at)),
@@ -243,7 +301,9 @@ fn first_meeting(
         )));
     };
     let on_second = parameter_on(&t[1].curve, corner, tol)?.ok_or_else(|| {
-        face_blend_decline(&format!("the corner {corner:?} is not on the trace of the second face, expected the traces to meet there"))
+        face_blend_decline(&format!(
+            "the corner {corner:?} is not on the trace of the second face within tol = {tol}, expected the traces to meet there"
+        ))
     })?;
     Ok((
         [end, run_end(&t[1], on_second, run_sign(&t[1], toward[1])?)?],
@@ -260,9 +320,12 @@ impl CornerSection {
         bases: &[Handle<dyn GeomSurface>; 2],
         tol: f64,
     ) -> Result<Self, Failure> {
-        let c = section
-            .get()
-            .ok_or_else(|| Failure::new("FaceBlend: null section"))?;
+        let c = section.get().ok_or_else(|| {
+            Failure::with_message(
+                "Standard_NullObject",
+                &format!("FaceBlend: section handle is null on [{u0}, {u1}], expected a GeomCurve"),
+            )
+        })?;
         let ((a, da), (b, db), m) = (c.d1(u0)?, c.d1(u1)?, c.value(0.5 * (u0 + u1))?);
         let plane: Handle<dyn GeomSurface> =
             Handle::new(GeomPlane::from_point(a, plane_normal(a, m, b)?)?).into_upcast();
@@ -283,6 +346,18 @@ impl CornerSection {
     }
 }
 
+/// Chooses the directed parameter range from `t[0]` to `t[2]` passing through `t[1]`.
+fn directed_range(c: &dyn GeomCurve, t: &[f64]) -> Result<(f64, f64), Failure> {
+    if !c.is_periodic() {
+        return Ok((t[0], t[2]));
+    }
+    // On a closed corner curve, run the way that meets the middle before the end.
+    let ahead = forward_distance(c, t[0], t[1], 1.)? < forward_distance(c, t[0], t[2], 1.)?;
+    let sign = if ahead { 1. } else { -1. };
+    let to = t[0] + sign * forward_distance(c, t[0], t[2], sign)?;
+    Ok((t[0], to))
+}
+
 /// The corner curve where the face surfaces meet, through the corners `ends` and
 /// `middle` of a span of the guide: its run from `ends[0]` to `ends[1]` through
 /// `middle`; a decline when no single curve of the meeting passes through them.
@@ -292,25 +367,18 @@ pub(super) fn corner_curve(
     middle: Point3,
     tol: f64,
 ) -> Result<CurveRun, Failure> {
-    let curves = meeting_curves(&bases[0], &bases[1])?;
+    let curves = intersect_surfaces(&bases[0], &bases[1])?;
     let (curve, t) = curve_through(&curves, &[ends[0], middle, ends[1]], tol, "face surfaces")?;
-    let c = curve
-        .get()
-        .ok_or_else(|| Failure::new("FaceBlend: null corner curve"))?;
-    if !c.is_periodic() {
-        return Ok(CurveRun {
-            curve: curve.clone(),
-            range: (t[0], t[2]),
-        });
-    }
-    // On a closed corner curve, run the way that meets the middle before the end.
-    let ahead = forward_distance(c, t[0], t[1], 1.)? < forward_distance(c, t[0], t[2], 1.)?;
-    let sign = if ahead { 1. } else { -1. };
-    let to = t[0] + sign * forward_distance(c, t[0], t[2], sign)?;
-    Ok(CurveRun {
-        curve: curve.clone(),
-        range: (t[0], to),
-    })
+    let c = curve.get().ok_or_else(|| {
+        Failure::with_message(
+            "Standard_NullObject",
+            &format!(
+                "FaceBlend: corner curve handle is null for ends {ends:?}, expected a GeomCurve"
+            ),
+        )
+    })?;
+    let range = directed_range(c, &t)?;
+    Ok(CurveRun { curve, range })
 }
 
 /// A run of a curve from its first parameter to its second (the first is above the

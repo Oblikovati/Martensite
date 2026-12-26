@@ -2,11 +2,14 @@
 //! checked against the closed-form cylinder of two planes.
 use martensite_tkbrep::topods::Face;
 use martensite_tkernel::standard::Handle;
-use martensite_tkfillet::blend_func::SectionLaw;
-use martensite_tkfillet::face_blend::{FACE_BLEND_DECLINE, FaceBlend, FaceBlendOptions};
-use martensite_tkg3d::geom::{GeomPlane, GeomSurface};
+use martensite_tkfillet::blend_func::{ConicRho, SectionLaw};
+use martensite_tkfillet::brep_fillet_api::{
+    BRepFilletAPIMakeFaceBlend, BallSide, FACE_BLEND_DECLINE, FaceBlend, FaceBlendOptions,
+};
+use martensite_tkg3d::geom::{GeomCylindricalSurface, GeomGeometry, GeomPlane, GeomSurface};
 use martensite_tkgeombase::gprop::GProps;
-use martensite_tkmath::gp::{Axis3, Direction3, Point3};
+use martensite_tkmath::geom_abs::Shape as Continuity;
+use martensite_tkmath::gp::{Axis3, Direction3, Point3, Vector3};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeFace;
 use martensite_tktopalgo::brep_gprop::BRepGProp;
 
@@ -76,8 +79,13 @@ fn vertical_wall_gives_a_quarter_cylinder_of_the_radius() {
         "{} vs {expected}",
         area(&face)
     );
-    let s = b.surface.get().unwrap();
+    assert!(b.tolerance() < 1e-3, "tol = {}", b.tolerance());
+    let contacts = b.contacts().unwrap();
+    assert!(contacts[0].get().is_some() && contacts[1].get().is_some());
+    let surf = b.surface().unwrap();
+    let s = surf.get().unwrap();
     let (u0, u1, v0, v1) = s.bounds();
+    let before = s.value(u0, v0).unwrap();
     for (u, v) in [(u0, v0), (u1, v1), (0.5 * (u0 + u1), 0.5 * (v0 + v1))] {
         let p = s.value(u, v).unwrap();
         let d = (martensite_cmath::powi(p.x() - axis_x(0.), 2)
@@ -85,6 +93,18 @@ fn vertical_wall_gives_a_quarter_cylinder_of_the_radius() {
         .sqrt();
         assert!((d - R).abs() < 1e-3, "{p:?} at {d}");
     }
+    // Mutating the returned copy must not disturb the published blend.
+    s.translate(Vector3::new(100., 0., 0.)).unwrap();
+    let fresh = b.surface().unwrap();
+    assert!(
+        fresh
+            .get()
+            .unwrap()
+            .value(u0, v0)
+            .unwrap()
+            .distance(&before)
+            < 1e-12
+    );
 }
 
 #[test]
@@ -127,6 +147,32 @@ fn the_range_ends_where_the_contacts_leave_the_shorter_face() {
 }
 
 #[test]
+fn plate_and_half_cylinder_selects_the_covered_offset_guide() {
+    // Plate z = 0 over x in [5, 16], y in [0, 10] and an upper-right cylindrical arc of
+    // radius 5 about the Y axis (u in [0, 1.45]): the offset plane z = 2 meets the offset
+    // cylinder x^2 + z^2 = 49 in two parallel lines x = +/- sqrt(45), and only the +x
+    // guide is covered by the two trimmed faces.
+    let plate = plane_face(
+        Point3::new(5., 0., 0.),
+        Direction3::Z,
+        Direction3::X,
+        (0., 11., 0., LENGTH),
+    );
+    let cyl_frame = Axis3::new(Point3::default(), Direction3::Y, Direction3::Z).unwrap();
+    let cyl_surf: Handle<dyn GeomSurface> =
+        Handle::new(GeomCylindricalSurface::new(cyl_frame, 5.).unwrap()).into_upcast();
+    let half_cyl =
+        BRepBuilderAPIMakeFace::from_surface_bounds(&cyl_surf, (0., 1.45, 0., LENGTH), 1e-7)
+            .unwrap()
+            .face()
+            .unwrap();
+    let b = FaceBlend::compute(&plate, &half_cyl, R, FaceBlendOptions::default()).unwrap();
+    let expected = R * martensite_cmath::acos(2. / 7.) * LENGTH;
+    let got = area(&b.face().unwrap());
+    assert!((got - expected).abs() < 1e-3, "{got} vs {expected}");
+}
+
+#[test]
 fn parallel_faces_too_far_apart_are_declined_by_name() {
     let top = plane_face(
         Point3::new(0., 0., 10.),
@@ -156,7 +202,6 @@ pub mod in_a_solid {
     use martensite_tkbrep::topods::{self, Shape};
     use martensite_tkernel::message::ProgressRange;
     use martensite_tkfillet::brep_fillet_api::BRepFilletAPIMakeChamfer;
-    use martensite_tkfillet::face_blend::{BRepFilletAPIMakeFaceBlend, BallSide};
     use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
     use martensite_tkg3d::top_abs::ShapeEnum;
     use martensite_tkmath::geom_abs::SurfaceType;
@@ -178,6 +223,17 @@ pub mod in_a_solid {
         let mut p = GProps::new();
         BRepGProp::volume_properties(s, &mut p, false, false, false).unwrap();
         p.mass()
+    }
+
+    /// Number of shells inside `s` (1 for a solid without trapped internal void cavities).
+    pub fn nb_shells(s: &Shape) -> usize {
+        let mut count = 0;
+        let mut ex = Explorer::new(s, ShapeEnum::Shell, ShapeEnum::Shape).unwrap();
+        while ex.more() {
+            count += 1;
+            ex.next().unwrap();
+        }
+        count
     }
 
     /// The largest planar face of `s` whose plane passes through `p` with the normal
@@ -208,8 +264,8 @@ pub mod in_a_solid {
             .unwrap_or_else(|| panic!("no face through {p:?}"))
     }
 
-    /// A floor slab and a wall block with a groove between them, so the floor top
-    /// (z = 0, x <= 11.5) and the wall face (x = 12, z >= -1) share no edge.
+    /// A floor slab and a wall block with an open through-groove between them, so the floor
+    /// top (z = 0, x <= 11.5) and the wall face (x = 12, z >= -1) share no edge.
     fn floor_groove_wall() -> Shape {
         let slab = cuboid((0., 0., -5.), (12., LENGTH, 0.));
         let wall = cuboid((12., 0., -5.), (15., LENGTH, 10.));
@@ -241,9 +297,52 @@ pub mod in_a_solid {
             BRepFilletAPIMakeFaceBlend::new(&s, &floor, &wall, R, FaceBlendOptions::default())
                 .unwrap();
         assert!(valid(made.shape()));
+        assert_eq!(nb_shells(made.shape()), 1);
+        assert!(made.blend().tolerance() < 1e-3);
+        assert!(!made.modified(&floor).unwrap().is_empty());
+        assert!(!made.modified(&wall).unwrap().is_empty());
+        assert!(!made.is_deleted(&floor).unwrap());
+        assert!(made.generated(&floor).is_ok());
         let added = (1. - std::f64::consts::FRAC_PI_4) * R * R * LENGTH;
         let got = volume(made.shape()) - volume(&s);
         assert!((got - added).abs() < 1e-3, "{got} vs {added}");
+    }
+
+    #[test]
+    fn g2_and_conic_face_blends_build_valid_solids() {
+        let s = floor_groove_wall();
+        let floor = face_at(&s, Point3::new(5., 5., 0.), (0., 0., 1.));
+        let wall = face_at(&s, Point3::new(12., 5., 5.), (1., 0., 0.));
+
+        let g2_opts = FaceBlendOptions {
+            law: SectionLaw::CurvatureContinuous,
+            continuity: Continuity::G2,
+            ..FaceBlendOptions::default()
+        };
+        let g2 = BRepFilletAPIMakeFaceBlend::new(&s, &floor, &wall, R, g2_opts).unwrap();
+        assert!(valid(g2.shape()) && nb_shells(g2.shape()) == 1);
+        // Flat-face quartic G2 section spandrel area is exactly R^2 / 10.
+        let g2_expected = 0.1 * R * R * LENGTH;
+        let g2_got = volume(g2.shape()) - volume(&s);
+        assert!(
+            (g2_got - g2_expected).abs() < 1e-3,
+            "{g2_got} vs {g2_expected}"
+        );
+
+        let conic_opts = FaceBlendOptions {
+            law: SectionLaw::Conic(ConicRho::new(0.5).unwrap()),
+            continuity: Continuity::G1,
+            ..FaceBlendOptions::default()
+        };
+        let conic = BRepFilletAPIMakeFaceBlend::new(&s, &floor, &wall, R, conic_opts).unwrap();
+        assert!(valid(conic.shape()) && nb_shells(conic.shape()) == 1);
+        // Parabolic conic (rho = 0.5) spandrel area is exactly R^2 / 6.
+        let conic_expected = (R * R / 6.) * LENGTH;
+        let conic_got = volume(conic.shape()) - volume(&s);
+        assert!(
+            (conic_got - conic_expected).abs() < 1e-3,
+            "{conic_got} vs {conic_expected}"
+        );
     }
 
     #[test]
@@ -275,7 +374,9 @@ pub mod in_a_solid {
             ..FaceBlendOptions::default()
         };
         let made = BRepFilletAPIMakeFaceBlend::new(&s, &top, &side, 3., options).unwrap();
-        assert!(valid(made.shape()));
+        assert!(valid(made.shape()) && nb_shells(made.shape()) == 1);
+        assert!(!made.modified(&top).unwrap().is_empty());
+        assert!(!made.modified(&side).unwrap().is_empty());
         let removed = ((1. - std::f64::consts::FRAC_PI_4) * 9. - 0.5) * LENGTH;
         let got = volume(&s) - volume(made.shape());
         assert!((got - removed).abs() < 1e-3, "{got} vs {removed}");
@@ -334,19 +435,26 @@ pub mod in_a_solid {
     }
 
     #[test]
-    fn plate_and_coaxial_boss_gain_the_torus_spandrel_by_pappus() {
+    fn plate_and_coaxial_boss_gain_the_torus_spandrel_and_fill_the_closed_groove() {
         let s = plate_groove_boss();
         let plate = largest_of(&s, SurfaceType::Plane);
         let boss = largest_of(&s, SurfaceType::Cylinder);
+        let groove_floor = face_at(&s, Point3::new(5.25, 0., -1.), (0., 0., 1.));
         let made =
             BRepFilletAPIMakeFaceBlend::new(&s, &plate, &boss, R, FaceBlendOptions::default())
                 .unwrap();
         assert!(valid(made.shape()));
-        // The spandrel between the arc and the corner: area R^2 (1 - pi/4), centroid at
-        // R (10 - 3 pi) / (12 - 3 pi) from the corner, revolved about Z from r = 5.
+        assert_eq!(nb_shells(made.shape()), 1);
+        assert!(made.is_deleted(&groove_floor).unwrap());
+        assert!(!made.modified(&plate).unwrap().is_empty());
+        assert!(!made.modified(&boss).unwrap().is_empty());
+        // The closed ring groove is filled solid (no trapped cavity), plus the Pappus
+        // spandrel between the arc and the corner revolved about Z from r = 5.
         let pi = std::f64::consts::PI;
         let centroid = 5. + R * (10. - 3. * pi) / (12. - 3. * pi);
-        let added = R * R * (1. - pi / 4.) * 2. * pi * centroid;
+        let spandrel = R * R * (1. - pi / 4.) * 2. * pi * centroid;
+        let groove = pi * (5.5 * 5.5 - 5. * 5.) * 1.;
+        let added = spandrel + groove;
         let got = volume(made.shape()) - volume(&s);
         assert!((got - added).abs() < 1e-3, "{got} vs {added}");
     }

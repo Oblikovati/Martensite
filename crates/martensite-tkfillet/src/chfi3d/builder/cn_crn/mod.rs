@@ -118,6 +118,8 @@ pub(super) struct Corner {
     pub maxapp1: f64,
     /// The corner setback of each contour at the vertex (#698).
     pub setback: Vec<Option<f64>>,
+    /// Pre-setback neighbour meeting flags (`oksea` snapshot before setback clearing, #698).
+    pub met: Vec<bool>,
 }
 
 impl Corner {
@@ -188,6 +190,7 @@ impl Corner {
             maxapp: 0.0,
             maxapp1: 0.0,
             setback: vec![None; n],
+            met: vec![false; n],
         }
     }
 

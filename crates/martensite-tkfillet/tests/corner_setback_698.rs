@@ -197,7 +197,7 @@ fn setback_inputs_are_declined_by_name() {
     let (corner, edges) = origin_corner(&s);
     let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Rational).unwrap();
     api.add_with_radius(RADIUS, &edges[0]).unwrap();
-    for distance in [0., -1., f64::NAN] {
+    for distance in [0., -1., f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let error = api.set_setback(1, &corner, distance).unwrap_err();
         assert!(format!("{error:?}").contains(SETBACK_DECLINE));
     }
@@ -279,4 +279,118 @@ fn setback_on_the_rim_arc_is_measured_by_arc_length() {
         "{start} vs {}",
         setback / 10.
     );
+}
+
+/// A square pyramid (`BRepPrimAPIMakeWedge` 10x10x10 to apex `(5, 10, 5)`): the 4-edge
+/// apex vertex and its four incident lateral edges.
+fn pyramid_apex() -> (Shape, Vertex, Vec<Edge>) {
+    use martensite_tkprim::brep_prim_api::BRepPrimAPIMakeWedge;
+    let s = BRepPrimAPIMakeWedge::with_limits(10., 10., 10., [5., 5., 5., 5.])
+        .unwrap()
+        .shape()
+        .unwrap()
+        .clone();
+    let target = martensite_tkmath::gp::Point3::new(5., 10., 5.);
+    let apex = all_of(&s, ShapeEnum::Vertex)
+        .into_iter()
+        .map(|v| topods::vertex(&v).unwrap())
+        .find(|v| BRepTool::pnt(v).unwrap().distance(&target) < 1e-9)
+        .unwrap();
+    let mut edges: Vec<Edge> = Vec::new();
+    for e in all_of(&s, ShapeEnum::Edge) {
+        let e = topods::edge(&e).unwrap();
+        let (a, b) = topexp::vertices(&e, false);
+        if (a.is_same(&apex) || b.is_same(&apex)) && !edges.iter().any(|k| k.is_same(&e)) {
+            edges.push(e);
+        }
+    }
+    (s, apex, edges)
+}
+
+#[test]
+fn setback_on_three_blended_edges_at_a_four_edge_vertex_keeps_the_fourth_sharp() {
+    let (s, apex, edges) = pyramid_apex();
+    assert_eq!(edges.len(), 4);
+    let (radius, setback) = (0.5, 3.);
+    let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Rational).unwrap();
+    for e in &edges[..3] {
+        api.add_with_radius(radius, e).unwrap();
+    }
+    for ic in 1..=api.nb_contours() {
+        api.set_setback(ic, &apex, setback).unwrap();
+    }
+    api.build(&ProgressRange::default()).unwrap();
+    assert!(
+        api.is_done(),
+        "4-edge setback not done, {} faulty vertices",
+        api.nb_faulty_vertices()
+    );
+    let out = api.shape().unwrap().clone();
+    assert!(valid(&out));
+    let apex_pt = BRepTool::pnt(&apex).unwrap();
+    let cyls = faces_of_type(&out, |t| t == SurfaceType::Cylinder);
+    assert_eq!(cyls.len(), 3);
+    for a in &cyls {
+        let axis = a.cylinder().unwrap().axis().direction();
+        let (u0, u1) = (
+            a.first_u_parameter().unwrap(),
+            a.last_u_parameter().unwrap(),
+        );
+        let (v0, v1) = (
+            a.first_v_parameter().unwrap(),
+            a.last_v_parameter().unwrap(),
+        );
+        let um = 0.5 * (u0 + u1);
+        let along = |v: f64| {
+            let p = a.value(um, v).unwrap();
+            let dv = martensite_tkmath::gp::Vector3::between(apex_pt, p);
+            (dv.x() * axis.x() + dv.y() * axis.y() + dv.z() * axis.z()).abs()
+        };
+        let nearest = along(v0).min(along(v1));
+        assert!(
+            (nearest - setback).abs() < 1e-4,
+            "cylinder end {nearest} != setback {setback}"
+        );
+    }
+}
+
+#[test]
+fn partial_setback_on_a_three_edge_corner_is_valid_and_non_overlapping() {
+    for (count, setback) in [(1, 8.), (2, 8.), (1, 6.5)] {
+        let s = cube();
+        let (corner, edges) = origin_corner(&s);
+        let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Rational).unwrap();
+        for e in &edges {
+            api.add_with_radius(RADIUS, e).unwrap();
+        }
+        for ic in 1..=count {
+            api.set_setback(ic, &corner, setback).unwrap();
+        }
+        api.build(&ProgressRange::default()).unwrap();
+        assert!(
+            api.is_done(),
+            "count={count} setback={setback}: {} faulty vertices",
+            api.nb_faulty_vertices()
+        );
+        let out = api.shape().unwrap().clone();
+        assert!(valid(&out), "count={count} setback={setback}");
+        let mut ends: Vec<f64> = blend_ends(&out).into_iter().map(|e| e.2).collect();
+        ends.sort_by(f64::total_cmp);
+        assert_eq!(ends.len(), 3, "count={count} setback={setback}");
+        let unset = 3 - count as usize;
+        // Unset contours must stop at or beyond their meeting distance (RADIUS), never
+        // overlapping at the vertex; setback contours stop at `setback`.
+        for &d in &ends[..unset] {
+            assert!(
+                d >= RADIUS - 1e-4,
+                "count={count} setback={setback}: unset contour overlaps at {d} < {RADIUS} ({ends:?})"
+            );
+        }
+        for &d in &ends[unset..] {
+            assert!(
+                (d - setback).abs() < 1e-6,
+                "count={count} setback={setback}: setback contour at {d} != {setback} ({ends:?})"
+            );
+        }
+    }
 }
