@@ -114,7 +114,7 @@ fn blend_functions(
     let [s1, s2] = &ws.surfaces;
     let mut func = ConstRad::new(s1, s2, &hguide)?;
     func.set_radius(radius, guide.choix);
-    func.set_section_law(options.law);
+    func.set_section_law(options.law.clone());
     let mut finv = ConstRadInv::new(s1, s2, &hguide);
     finv.set_radius(radius, guide.choix);
     Ok((func, finv))

@@ -290,11 +290,12 @@ impl BRepFilletAPIMakeFaceBlend {
         radius: f64,
         options: FaceBlendOptions,
     ) -> Result<Self, Failure> {
+        let (tol3d, side) = (options.tol3d, options.side);
         let blend = FaceBlend::compute(face1, face2, radius, options)?;
-        let tol = blend.tolerance.max(options.tol3d);
+        let tol = blend.tolerance.max(tol3d);
         let pair = FacePair::new([face1, face2])?;
         let region = region::corner_region(&blend, &pair, tol)?;
-        let (result, history) = combined(shape, &region, options.side)?;
+        let (result, history) = combined(shape, &region, side)?;
         validate_blended_solid(&result, radius)?;
         Ok(Self {
             blend,

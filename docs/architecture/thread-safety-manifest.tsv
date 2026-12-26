@@ -1633,6 +1633,7 @@ martensite-tkfeat	StatusError	shareable	immutable value or Send + Sync handle/bu
 martensite-tkfeat	WiresOnShape	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	AppSurfaceOptions	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Arete	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	AsymFillet	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendAppFuncRoot	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendAppSurface	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	BRepBlendBlendTool	shareable	immutable value or Send + Sync handle/builder contract
@@ -1704,6 +1705,7 @@ martensite-tkfillet	InFront	shareable	immutable value or Send + Sync handle/buil
 martensite-tkfillet	IntersectionCurves	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Map	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	MixedCornerOrder	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	PlanarSectionProfile	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Regul	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstCall	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstRef	shareable	immutable value or Send + Sync handle/builder contract

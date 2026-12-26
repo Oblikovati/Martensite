@@ -50,7 +50,7 @@ fn blended(law: SectionLaw) -> Shape {
     let mut api = BRepFilletAPIMakeFillet::new(&s, FilletShape::Polynomial).unwrap();
     api.set_continuity(Continuity::G2, 1e-2);
     api.add_with_radius(RADIUS, &first_edge(&s)).unwrap();
-    api.set_section_law(law, 1).unwrap();
+    api.set_section_law(law.clone(), 1).unwrap();
     api.build(&ProgressRange::default()).unwrap();
     assert!(
         api.is_done(),

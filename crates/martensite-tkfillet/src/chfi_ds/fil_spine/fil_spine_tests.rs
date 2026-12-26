@@ -286,3 +286,18 @@ fn setback_is_kept_per_vertex_and_replaced() {
     }
     assert_eq!(spine.setback(&a), Some(3.));
 }
+
+#[test]
+fn setback_distances_seed_radius_and_decline_non_positive_values() {
+    let mut spine = loaded_spine();
+    assert!(!spine.is_asymmetric());
+    assert_eq!(spine.setback_distances(), None);
+    spine.set_setback_distances(1.0, 3.0).unwrap();
+    assert!(spine.is_asymmetric());
+    assert_eq!(spine.setback_distances(), Some((1.0, 3.0)));
+    assert_eq!(spine.radius().unwrap(), 3.0);
+    for (d1, d2) in [(0., 1.), (1., -2.), (f64::NAN, 1.), (1., f64::INFINITY)] {
+        let err = spine.set_setback_distances(d1, d2).unwrap_err();
+        assert_eq!(err.exception_type(), SECTION_LAW_DECLINE, "({d1}, {d2})");
+    }
+}

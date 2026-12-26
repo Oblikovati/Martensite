@@ -102,6 +102,11 @@ impl Corde {
         self.plane.nplan
     }
 
+    /// The derivative of the guide plane normal along the guide of the last `SetParam`.
+    pub(crate) fn dn_plan(&self) -> Vector3 {
+        self.plane.dnplan()
+    }
+
     /// `IsTangencyPoint()`: whether the last `IsSolution` could not compute the tangent.
     pub fn is_tangency_point(&self) -> bool {
         self.istangent

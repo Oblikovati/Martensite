@@ -74,6 +74,8 @@ pub mod modalg_7_bug25478_1;
 pub mod modalg_7_bug25478_2;
 #[path = "../modalg_7_bug25879.rs"]
 pub mod modalg_7_bug25879;
+#[path = "../profiles_asymmetric_699.rs"]
+pub mod profiles_asymmetric_699;
 #[path = "../public_builder_surface.rs"]
 pub mod public_builder_surface;
 #[path = "../set_continuity_701.rs"]

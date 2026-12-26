@@ -22,6 +22,8 @@ use martensite_tkmath::gp::{
 };
 use std::f64::consts::PI;
 
+pub use super::fil_pln_cyl_elliptic::make_elliptic_fillet_pln_cyl_circle;
+
 /// The origin of the fillet: the point of the offsets' intersection nearest to the
 /// spine origin, and its direction (None when they do not cut).
 fn offsets_fillet_line(
@@ -187,7 +189,7 @@ pub fn make_fillet_pln_cyl_line(
 
 /// The frame of the fillet along a circle spine: the point of the spine (moved off the
 /// seam when the spine crosses it), its tangent and the parameters on the cylinder.
-fn circle_spine_point(
+pub(super) fn circle_spine_point(
     cyl: &Cylinder3,
     spine: &Circle3,
     first: f64,

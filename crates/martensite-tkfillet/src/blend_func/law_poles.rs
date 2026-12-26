@@ -42,23 +42,39 @@ pub(crate) struct LawPoles {
 }
 
 /// The Bezier degree of a non-circular law, None for the circular law (its counts come
-/// from `BlendFunc::GetShape`); `law_degree(SectionLaw::CurvatureContinuous) == Some(4)`.
-pub(crate) fn law_degree(law: SectionLaw) -> Option<i32> {
+/// from `BlendFunc::GetShape`); `law_degree(&SectionLaw::CurvatureContinuous) == Some(4)`.
+pub(crate) fn law_degree(law: &SectionLaw) -> Option<i32> {
     match law {
         SectionLaw::Circular => None,
         SectionLaw::Conic(_) => Some(2),
         SectionLaw::CurvatureContinuous => Some(4),
+        SectionLaw::CustomPlanar(profile) => Some(profile.degree() as i32),
     }
 }
 
 /// The weights of the poles of a non-circular law; constant along the guide, so they are
 /// also the minimal weights of the approximation.
-pub(crate) fn law_weights(law: SectionLaw) -> Vec<f64> {
+pub(crate) fn law_weights(law: &SectionLaw) -> Vec<f64> {
     match law {
         SectionLaw::Conic(rho) => vec![1., rho.apex_weight(), 1.],
         SectionLaw::CurvatureContinuous => vec![1.; 5],
+        SectionLaw::CustomPlanar(profile) => profile.poles().iter().map(|p| p[2]).collect(),
         SectionLaw::Circular => Vec::new(),
     }
+}
+
+/// The apex weight `sin(phi / 2)` of the elliptic rational quadratic `[P1, T, P2]`,
+/// where `phi` is the interior angle between `P1 - T` and `P2 - T` (at `90°`, `sqrt(2)/2`).
+pub(crate) fn elliptic_apex_weight(p1: Vector3, t: Vector3, p2: Vector3) -> Result<f64, Failure> {
+    let u = (p1 - t).normalized()?;
+    let v = (p2 - t).normalized()?;
+    let w = 0.5 * (u - v).magnitude();
+    if !w.is_finite() || w <= f64::EPSILON {
+        return Err(section_law_decline(&format!(
+            "degenerate corner angle: elliptic apex weight = {w}, expected > 0"
+        )));
+    }
+    Ok(w)
 }
 
 /// The jet of the apex of the end tangents; a decline when the faces are tangent (the
@@ -78,25 +94,69 @@ pub(crate) fn apex(ends: &LawEnds) -> Result<VectorJet, Failure> {
     Ok(ends.center.plus(u.scaled_by(rr.times(uu.recip()?))))
 }
 
+/// The poles of any section law from the corner tangent triangle `(P1, T, P2)`;
+/// `SectionLaw::Circular` yields the rational quadratic elliptic arc of weight `sin(phi / 2)`.
+pub(crate) fn law_poles_from_triangle(
+    law: &SectionLaw,
+    p1: VectorJet,
+    t: VectorJet,
+    p2: VectorJet,
+) -> Result<LawPoles, Failure> {
+    match law {
+        SectionLaw::Circular => Ok(LawPoles {
+            poles: vec![p1, t, p2],
+            weights: vec![1., elliptic_apex_weight(p1.v, t.v, p2.v)?, 1.],
+            exact_derivatives: true,
+        }),
+        SectionLaw::Conic(rho) => Ok(conic_poles(p1, t, p2, *rho)),
+        SectionLaw::CurvatureContinuous => {
+            let toward = |p: VectorJet| p.plus(t.minus(p).scaled(QUARTIC_TANGENT_FRACTION));
+            Ok(LawPoles {
+                poles: vec![p1, toward(p1), t, toward(p2), p2],
+                weights: law_weights(law),
+                exact_derivatives: true,
+            })
+        }
+        SectionLaw::CustomPlanar(profile) => {
+            let poles = profile
+                .poles()
+                .iter()
+                .map(|&[xi, eta, _]| {
+                    p1.scaled(1. - xi)
+                        .plus(t.scaled(xi - eta))
+                        .plus(p2.scaled(eta))
+                })
+                .collect();
+            Ok(LawPoles {
+                poles,
+                weights: law_weights(law),
+                exact_derivatives: true,
+            })
+        }
+    }
+}
+
 /// The poles of the law; Standard_ProgramError for the circular law, which
-/// `GeomFill::GetCircle` writes; `law_poles(SectionLaw::CurvatureContinuous, &ends)?`.
-pub(crate) fn law_poles(law: SectionLaw, ends: &LawEnds) -> Result<LawPoles, Failure> {
+/// `GeomFill::GetCircle` writes; `law_poles(&SectionLaw::CurvatureContinuous, &ends)?`.
+pub(crate) fn law_poles(law: &SectionLaw, ends: &LawEnds) -> Result<LawPoles, Failure> {
     let t = apex(ends)?;
     match law {
         SectionLaw::Circular => Err(Failure::with_message(
             "Standard_ProgramError",
             "law_poles: the circular law is written by GeomFill::GetCircle",
         )),
-        SectionLaw::Conic(rho) => Ok(conic_poles(ends, t, rho)),
+        SectionLaw::Conic(_) | SectionLaw::CustomPlanar(_) => {
+            law_poles_from_triangle(law, ends.p1, t, ends.p2)
+        }
         SectionLaw::CurvatureContinuous => quartic_poles(ends, t),
     }
 }
 
 /// The rational quadratic conic `[P1, T, P2]` with the apex weight of `rho`.
-fn conic_poles(ends: &LawEnds, t: VectorJet, rho: ConicRho) -> LawPoles {
+fn conic_poles(p1: VectorJet, t: VectorJet, p2: VectorJet, rho: ConicRho) -> LawPoles {
     LawPoles {
-        poles: vec![ends.p1, t, ends.p2],
-        weights: law_weights(SectionLaw::Conic(rho)),
+        poles: vec![p1, t, p2],
+        weights: law_weights(&SectionLaw::Conic(rho)),
         exact_derivatives: true,
     }
 }
@@ -109,7 +169,7 @@ fn quartic_poles(ends: &LawEnds, t: VectorJet) -> Result<LawPoles, Failure> {
     let middle = if flat { t } else { quartic_middle(ends, t.v)? };
     Ok(LawPoles {
         poles: vec![ends.p1, toward(ends.p1), middle, toward(ends.p2), ends.p2],
-        weights: law_weights(SectionLaw::CurvatureContinuous),
+        weights: law_weights(&SectionLaw::CurvatureContinuous),
         exact_derivatives: flat,
     })
 }

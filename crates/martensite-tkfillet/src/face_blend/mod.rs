@@ -65,7 +65,7 @@ impl<'a> FacePair<'a> {
 /// assert_eq!(opts.tol3d, 1e-4);
 /// assert_eq!(opts.continuity, Continuity::C1);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FaceBlendOptions {
     /// The 3d tolerance of the walking and of the approximation.
     pub tol3d: f64,
