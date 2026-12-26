@@ -1,8 +1,8 @@
 //! Miri-checked lifetimes of the lent destructor borrow: nested destructor scopes and an
 //! unwind through the scope guard. Run under Miri with the cargo-miri runner in place of the
 //! workspace's validation runner:
-//! `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$(rustup +nightly-2026-09-25 which cargo-miri) runner"
-//! cargo +nightly-2026-09-25 miri test -p martensite-tkv3d --lib retirement_stash`.
+//! `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$(rustup +nightly-2026-12-24 which cargo-miri) runner"
+//! cargo +nightly-2026-12-24 miri test -p martensite-tkv3d --lib retirement_stash`.
 use super::*;
 use crate::ais::{AisTexturedShape, AisTexturedShapeMembers as _};
 use martensite_tkbrep::topods::Shape;

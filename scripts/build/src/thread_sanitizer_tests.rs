@@ -27,24 +27,24 @@ fn expected_control_commands() -> Vec<String> {
     let manifest =
         Path::new("/repo").join("scripts/build/tests/fixtures/thread_sanitizer_startup/Cargo.toml");
     vec![
-            "rustc +nightly-2026-09-25 -Vv".to_owned(),
-            format!("cargo +nightly-2026-09-25 run --locked -Zbuild-std --target x86_64-unknown-linux-gnu --manifest-path {}", manifest.display()),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkg2d --package martensite-tkg3d --lib cache_inputs_tests -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkservice --test toolkit -- capture_buffer_reference_checks --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkservice --test toolkit -- graphic3d_group graphic3d_stable_group_nodes --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkbrep --lib brep::face_input_capture -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tktopalgo --test toolkit -- closed_face_validation --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkmath --lib predicates::roots::open_extrusion -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkmath --lib predicates::roots::sketch_incidence::vertex_neighborhood -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tklcaf --lib tdf::sparse_commit::tests -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --test surface_sketch -- replay::parallel_operations_match_sequential_value_metadata --exact --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkv3d --lib brep_font::text_capture::tests::stress -- --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib surface_sketch::wrapped_profile::family::replay_tests::stress::different_geometry_with_shared_authored_ids_replays_under_contention -- --exact --ignored --test-threads=1 --show-output".to_owned(),
-            format!("cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib {WRAPPED_CONE_TEST} -- --exact --test-threads=1 --show-output"),
-            format!("cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkv3d --test toolkit -- {CERTIFIED_CONE_ATTACHMENT_TEST} --exact --ignored --test-threads=1 --show-output"),
-            format!("cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib {CERTIFIED_CYLINDER_ATTACHMENT_TEST} -- --exact --test-threads=1 --show-output"),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkbo --lib -- bop_algo::context_tasks int_tools::context::cache sketch_region_validation::self_check_tests --test-threads=1 --show-output".to_owned(),
-            "cargo +nightly-2026-09-25 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkernel --lib -- osd::parallel::launcher osd::parallel::thread::tests --test-threads=1 --show-output".to_owned(),
+            "rustc +nightly-2026-12-24 -Vv".to_owned(),
+            format!("cargo +nightly-2026-12-24 run --locked -Zbuild-std --target x86_64-unknown-linux-gnu --manifest-path {}", manifest.display()),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkg2d --package martensite-tkg3d --lib cache_inputs_tests -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkservice --test toolkit -- capture_buffer_reference_checks --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkservice --test toolkit -- graphic3d_group graphic3d_stable_group_nodes --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkbrep --lib brep::face_input_capture -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tktopalgo --test toolkit -- closed_face_validation --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkmath --lib predicates::roots::open_extrusion -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkmath --lib predicates::roots::sketch_incidence::vertex_neighborhood -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tklcaf --lib tdf::sparse_commit::tests -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --test surface_sketch -- replay::parallel_operations_match_sequential_value_metadata --exact --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkv3d --lib brep_font::text_capture::tests::stress -- --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib surface_sketch::wrapped_profile::family::replay_tests::stress::different_geometry_with_shared_authored_ids_replays_under_contention -- --exact --ignored --test-threads=1 --show-output".to_owned(),
+            format!("cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib {WRAPPED_CONE_TEST} -- --exact --test-threads=1 --show-output"),
+            format!("cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkv3d --test toolkit -- {CERTIFIED_CONE_ATTACHMENT_TEST} --exact --ignored --test-threads=1 --show-output"),
+            format!("cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tksketch --lib {CERTIFIED_CYLINDER_ATTACHMENT_TEST} -- --exact --test-threads=1 --show-output"),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkbo --lib -- bop_algo::context_tasks int_tools::context::cache sketch_region_validation::self_check_tests --test-threads=1 --show-output".to_owned(),
+            "cargo +nightly-2026-12-24 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu --no-fail-fast --package martensite-tkernel --lib -- osd::parallel::launcher osd::parallel::thread::tests --test-threads=1 --show-output".to_owned(),
     ]
 }
 
@@ -128,7 +128,7 @@ fn workflow_runs_the_pinned_sanitizer_and_requires_its_actual_job_result() {
     let workflow = include_str!("../../../.github/workflows/martensite.yml").replace("\r\n", "\n");
     assert!(workflow.contains("  thread-sanitizer:\n    needs: plan\n"));
     assert!(workflow.contains(
-        "rustup toolchain install nightly-2026-09-25 --profile minimal --component rust-src"
+        "rustup toolchain install nightly-2026-12-24 --profile minimal --component rust-src"
     ));
     assert!(workflow.contains("run: cargo xtask ci thread-sanitizer"));
     assert!(
