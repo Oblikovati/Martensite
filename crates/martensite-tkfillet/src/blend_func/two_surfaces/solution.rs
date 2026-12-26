@@ -2,7 +2,6 @@
 //! and the angle bookkeeping of the approximation.
 use super::super::linalg::vget;
 use super::super::normal_terms::EPS;
-use super::canal::{canal_circle_d0, oriented_const_normal_d0};
 use super::{Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::native::std_min;
@@ -70,31 +69,13 @@ impl TwoSurfaceCore {
         self.tg22d = Vector2::new(s[2], s[3]);
     }
 
-    /// The angle of the current section (projected in normal-section mode; 3D rolling-ball
-    /// or characteristic canal circle in rolling-ball mode).
-    pub(crate) fn current_angle(&self, radii: Radii) -> f64 {
-        if self.rolling_ball {
-            if radii.is_evolutive() && !self.istangent {
-                let mut dnorm1w = Vector3::default();
-                dnorm1w.set_linear_form_offset(
-                    self.tg12d.x(),
-                    self.s1.normal.dndu,
-                    self.tg12d.y(),
-                    self.s1.normal.dndv,
-                    self.s1.normal.dnw,
-                );
-                let frame = self.circle_frame(radii);
-                let tgc = self.center_derivative(radii, dnorm1w, frame.ns1);
-                if let Ok(c) = canal_circle_d0(&self.canal_inputs_d0(radii, tgc)) {
-                    return section_angle_oriented(c.ns1, c.ns2, c.nplan);
-                }
-            }
-            let frame = self.circle_frame(radii);
-            let u1 = Self::orient_ball_vector(radii, false, frame.ns1);
-            let u2 = Self::orient_ball_vector(radii, true, frame.ns2);
-            let np_ref = self.reference_plane_normal();
-            let np = oriented_const_normal_d0(u1, u2, np_ref, np_ref);
-            return section_angle_oriented(u1, u2, np);
+    /// The `(angle, effective_radius)` of the current section: projected angle and sphere
+    /// radius in normal-section mode, or active rolling-ball / canal characteristic circle
+    /// angle and `rho` in rolling-ball mode.
+    pub(crate) fn current_angle_and_radius(&self, radii: Radii) -> Result<(f64, f64), Failure> {
+        if self.is_rolling_ball() {
+            let c = self.active_rolling_circle_d0(radii, !self.istangent)?;
+            return Ok((section_angle_oriented(c.ns1, c.ns2, c.nplan), c.rayon));
         }
         let np = self.plane.nplan;
         let mut ns1 = project_normal(np, self.s1.nsurf);
@@ -105,7 +86,16 @@ impl TwoSurfaceCore {
         if radii.positive(true) {
             ns2.reverse();
         }
-        section_angle(ns1, ns2, np, self.choix)
+        Ok((
+            section_angle(ns1, ns2, np, self.choix),
+            radii.circle_radius(),
+        ))
+    }
+
+    /// The angle of the current section (propagates `CANAL_ENVELOPE_DECLINE` when a
+    /// rolling-ball canal envelope is singular/supersonic).
+    pub(crate) fn current_angle(&self, radii: Radii) -> Result<f64, Failure> {
+        Ok(self.current_angle_and_radius(radii)?.0)
     }
 
     /// The update of `maxang` and `minang`.

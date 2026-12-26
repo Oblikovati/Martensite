@@ -19,7 +19,9 @@ mod mixed_corner_miter;
 pub use mixed_corner::{MIXED_CORNER_DECLINE, MixedCornerOrder};
 mod concave_side;
 mod fillet_shape;
-pub use fillet_shape::{FilletSectionMode, FilletShape};
+pub use fillet_shape::{
+    CANAL_ENVELOPE_DECLINE, FilletSectionMode, FilletShape, ROLLING_BALL_DECLINE,
+};
 mod connection;
 mod hatching;
 mod search_sing;
@@ -32,7 +34,7 @@ mod orientation;
 pub use orientation::{next_side, next_side_on_face, same_side};
 
 mod tangency;
-pub use tangency::is_tangent_faces;
+pub use tangency::{is_tangent_faces, is_tangent_faces_with_angle};
 
 mod public_compute;
 pub use public_compute::compute_builder;

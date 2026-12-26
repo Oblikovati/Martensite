@@ -3,7 +3,9 @@
 use super::{ChFi3dBuilder, ChFi3dBuilderOps};
 use crate::blend_func::SECTION_LAW_DECLINE;
 use crate::chfi_ds::{ErrorStatus, Map, SpineHandle, State, StripeHandle, lock};
-use crate::chfi3d::{fil_ds, number_of_sharp_edges, stripe_edge_inter};
+use crate::chfi3d::{
+    CANAL_ENVELOPE_DECLINE, ROLLING_BALL_DECLINE, fil_ds, number_of_sharp_edges, stripe_edge_inter,
+};
 use martensite_tkbool::top_ope_brep_ds::{
     TopOpeBRepDSCurveExplorer, TopOpeBRepDSCurvePointInterference, TopOpeBRepDSDataStructure,
     TopOpeBRepDSHDataStructure, TopOpeBRepDSKind, TopOpeBRepDSPointIterator,
@@ -260,10 +262,13 @@ impl ChFi3dBuilder {
     }
 }
 
-/// Whether `error` is a section-law decline, which must reach the caller by name instead
-/// of being recorded as a faulty contour (#698).
+/// Whether `error` is a caller-facing decline, which must reach the caller by name instead
+/// of being recorded as a faulty contour (#698, #699).
 fn is_section_law_decline(error: &Failure) -> bool {
-    error.exception_type() == SECTION_LAW_DECLINE
+    matches!(
+        error.exception_type(),
+        SECTION_LAW_DECLINE | CANAL_ENVELOPE_DECLINE | ROLLING_BALL_DECLINE
+    )
 }
 
 impl dyn ChFi3dBuilderOps + '_ {

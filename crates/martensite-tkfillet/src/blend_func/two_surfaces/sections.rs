@@ -10,9 +10,11 @@ use super::canal::{
     oriented_const_normal_d1,
 };
 use super::equations::center;
+use super::sections_d2::SecondOrderTangents;
 use super::solution::project_normal;
 use super::{Radii, TwoSurfaceCore};
 use crate::blend::{BlendPoint, SectionPoles};
+use crate::chfi3d::CANAL_ENVELOPE_DECLINE;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::arrays::put;
@@ -102,7 +104,7 @@ impl TwoSurfaceCore {
     /// The surface normals (exact 3D in rolling-ball mode, else projected into `nplan`)
     /// and the sphere center of the section.
     pub(super) fn circle_frame(&self, radii: Radii) -> CircleFrame {
-        let (ns1, ns2) = if self.rolling_ball {
+        let (ns1, ns2) = if self.is_rolling_ball() {
             (
                 TrueNormal::new(self.s1.nsurf).unit_normal(),
                 TrueNormal::new(self.s2.nsurf).unit_normal(),
@@ -156,29 +158,63 @@ impl TwoSurfaceCore {
         }
     }
 
-    /// Computes the rolling-ball canal characteristic circle from the order-1 equations
-    /// (`DEDX * X' = -DEDT`), falling back to the constant-radius ball section if singular.
-    pub(super) fn solve_canal_circle_d0(&self, radii: Radii) -> Result<CircleD0, Failure> {
-        let near = self.s1.pts.is_equal(&self.s2.pts, 1.0e-4);
-        if let Some(s) = solve_derivatives(&self.eq.dedx, &self.eq.dedt, near)? {
-            let mut tg1 = Vector3::default();
-            tg1.set_linear_form(s[0], self.s1.jet.d1u, s[1], self.s1.jet.d1v);
-            let mut dnorm1w = Vector3::default();
-            dnorm1w.set_linear_form_offset(
-                s[0],
-                self.s1.normal.dndu,
-                s[1],
-                self.s1.normal.dndv,
-                self.s1.normal.dnw,
-            );
-            let frame = self.circle_frame(radii);
-            let tgc = Self::center_derivative_with(radii, dnorm1w, frame.ns1, tg1);
-            return canal_circle_d0(&self.canal_inputs_d0(radii, tgc));
+    /// Computes the active rolling-ball circle (canal characteristic circle for evolutive
+    /// radii, or great-circle ball plane for constant radii). Uses cached contact tangents
+    /// when `use_cached_tangents` is true, else solves `DEDX * X' = -DEDT`.
+    pub(super) fn active_rolling_circle_d0(
+        &self,
+        radii: Radii,
+        use_cached_tangents: bool,
+    ) -> Result<CircleD0, Failure> {
+        if !radii.is_evolutive() {
+            return Ok(self.rolling_const_circle_d0(radii));
         }
-        Ok(self.rolling_const_circle_d0(radii))
+        if use_cached_tangents {
+            return self.canal_circle_for_tangent(
+                radii,
+                [self.tg12d.x(), self.tg12d.y()],
+                self.tg1,
+            );
+        }
+        self.solve_canal_circle_d0(radii)
     }
 
-    /// Constant-radius rolling-ball circle (also used as fallback at singular canal points).
+    /// Evaluates the canal characteristic circle for a solved `(du1/dt, dv1/dt)` and `tg1`.
+    fn canal_circle_for_tangent(
+        &self,
+        radii: Radii,
+        s1_uv: [f64; 2],
+        tg1: Vector3,
+    ) -> Result<CircleD0, Failure> {
+        let mut dnorm1w = Vector3::default();
+        dnorm1w.set_linear_form_offset(
+            s1_uv[0],
+            self.s1.normal.dndu,
+            s1_uv[1],
+            self.s1.normal.dndv,
+            self.s1.normal.dnw,
+        );
+        let frame = self.circle_frame(radii);
+        let tgc = Self::center_derivative_with(radii, dnorm1w, frame.ns1, tg1);
+        canal_circle_d0(&self.canal_inputs_d0(radii, tgc))
+    }
+
+    /// Computes the rolling-ball canal characteristic circle from the order-1 equations
+    /// (`DEDX * X' = -DEDT`), declining with `CANAL_ENVELOPE_DECLINE` when singular.
+    pub(super) fn solve_canal_circle_d0(&self, radii: Radii) -> Result<CircleD0, Failure> {
+        let near = self.s1.pts.is_equal(&self.s2.pts, 1.0e-4);
+        let Some(s) = solve_derivatives(&self.eq.dedx, &self.eq.dedt, near)? else {
+            return Err(Failure::with_message(
+                CANAL_ENVELOPE_DECLINE,
+                "CanalCircle: singular derivative Jacobian (cannot determine ball center velocity C'); expected non-singular contact system",
+            ));
+        };
+        let mut tg1 = Vector3::default();
+        tg1.set_linear_form(s[0], self.s1.jet.d1u, s[1], self.s1.jet.d1v);
+        self.canal_circle_for_tangent(radii, [s[0], s[1]], tg1)
+    }
+
+    /// Constant-radius rolling-ball circle in the great-circle plane `unit(u1 x u2)`.
     fn rolling_const_circle_d0(&self, radii: Radii) -> CircleD0 {
         let frame = self.circle_frame(radii);
         let u1 = Self::orient_ball_vector(radii, false, frame.ns1);
@@ -218,12 +254,8 @@ impl TwoSurfaceCore {
         if self.shape == SectionShape::Linear {
             return linear_ends(out.poles, out.weights, [self.s1.pts, self.s2.pts]);
         }
-        if self.rolling_ball {
-            let circle = if radii.is_evolutive() {
-                self.solve_canal_circle_d0(radii)?
-            } else {
-                self.rolling_const_circle_d0(radii)
-            };
+        if self.is_rolling_ball() {
+            let circle = self.active_rolling_circle_d0(radii, false)?;
             return self.write_section_d0(&circle, out.poles, out.weights);
         }
         let frame = self.circle_frame(radii);
@@ -282,7 +314,7 @@ impl TwoSurfaceCore {
     }
 
     /// 1st-order canal section from order-2 equations (`C'` and `C''` via
-    /// `solve_second_derivatives`).
+    /// `solve_second_derivatives`); declines with `CANAL_ENVELOPE_DECLINE` when singular.
     fn canal_section_d1(
         &mut self,
         sol: &Vector<'_>,
@@ -294,20 +326,34 @@ impl TwoSurfaceCore {
         let tangents = solved.map(|(s1, s2)| self.second_order_tangents(s1, s2));
         put_2d(out.poles2d, values4(sol)?, Point2::new)?;
         if let Some((s1, _)) = solved {
-            let bounds = (out.poles2d.lower(), out.poles2d.upper());
-            put_2d_at(out.d_poles2d, bounds, s1)?;
+            put_2d_at(
+                out.d_poles2d,
+                (out.poles2d.lower(), out.poles2d.upper()),
+                s1,
+            )?;
         }
         if self.shape == SectionShape::Linear {
             return self.linear_d1(out, tangents.is_some());
         }
         let Some(t) = tangents else {
-            let fallback = self.rolling_const_circle_d0(radii);
-            self.write_section_d0(&fallback, out.poles, out.weights)?;
-            return Ok(false);
+            return Err(Failure::with_message(
+                CANAL_ENVELOPE_DECLINE,
+                "CanalCircle: singular second-order Jacobian (cannot determine ball center acceleration C''); expected non-singular contact system",
+            ));
         };
+        self.write_canal_d1(&t, out, radii)
+    }
+
+    /// Writes 1st-order canal poles and weights from solved second-order tangents.
+    fn write_canal_d1(
+        &self,
+        t: &SecondOrderTangents,
+        out: SweepD1<'_, '_>,
+        radii: Radii,
+    ) -> Result<bool, Failure> {
         let frame = self.circle_frame(radii);
         let tgc = self.center_derivative(radii, t.dnorm1w, frame.ns1);
-        let dtgc = Self::center_second_derivative(radii, &t, frame.ns1);
+        let dtgc = Self::center_second_derivative(radii, t, frame.ns1);
         let d1_inp = CanalInputsD1 {
             d0: self.canal_inputs_d0(radii, tgc),
             d2_center: dtgc,
@@ -394,7 +440,7 @@ impl TwoSurfaceCore {
             ns2.reverse();
             dnorm2w.reverse();
         }
-        let (np, dnp) = if self.rolling_ball {
+        let (np, dnp) = if self.is_rolling_ball() {
             let np_ref = self.reference_plane_normal();
             if derivatives {
                 oriented_const_normal_d1(ns1, dnorm1w, ns2, dnorm2w, np_ref, tgc)

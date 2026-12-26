@@ -12,6 +12,7 @@ use super::linalg::{vget, vset, widen};
 use super::normal_terms::EPS;
 use super::package::{compute_normal, live_curve, live_surface};
 use super::true_normal::TrueNormal;
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
@@ -51,7 +52,7 @@ pub(crate) struct InverseCore {
     pub(crate) csurf: Handle<dyn Adaptor2dCurve2d>,
     pub(crate) choix: i32,
     pub(crate) first: bool,
-    pub(crate) rolling_ball: bool,
+    pub(crate) section_mode: FilletSectionMode,
     pub(crate) class: &'static str,
 }
 
@@ -70,9 +71,14 @@ impl InverseCore {
             csurf: Handle::default(),
             choix: 0,
             first: false,
-            rolling_ball: false,
+            section_mode: FilletSectionMode::NormalSection,
             class,
         }
+    }
+
+    /// Whether this inverse function uses exact 3D rolling-ball normals.
+    pub(crate) fn is_rolling_ball(&self) -> bool {
+        self.section_mode == FilletSectionMode::RollingBall
     }
 
     /// `Set(OnFirst, COnSurf)`.
@@ -130,7 +136,7 @@ impl InverseCore {
             nplan,
             (ns1, ns2),
             (pts1, pts2),
-            self.rolling_ball,
+            self.section_mode,
         );
         vset(f, 2, resul.x())?;
         vset(f, 3, resul.y())?;
@@ -202,21 +208,20 @@ fn plane_residual(nplan: Vector3, the_d: f64, pts1: Point3, pts2: Point3) -> f64
 }
 
 /// `resul.SetLinearForm(ray1, ns1, -1., pts2, -ray2, ns2, pts1)` with either exact 3D
-/// normals (`rolling_ball`) or normals projected into `nplan`: `F(2..4)` of `Value`.
+/// normals (`FilletSectionMode::RollingBall`) or normals projected into `nplan`: `F(2..4)`.
 fn section_residual(
     (ray1, ray2): (f64, f64),
     nplan: Vector3,
     (ns1, ns2): (Vector3, Vector3),
     (pts1, pts2): (Point3, Point3),
-    rolling_ball: bool,
+    mode: FilletSectionMode,
 ) -> Vector3 {
-    let (ns1, ns2) = if rolling_ball {
-        (
+    let (ns1, ns2) = match mode {
+        FilletSectionMode::RollingBall => (
             TrueNormal::new(ns1).unit_normal(),
             TrueNormal::new(ns2).unit_normal(),
-        )
-    } else {
-        (project(nplan, ns1), project(nplan, ns2))
+        ),
+        FilletSectionMode::NormalSection => (project(nplan, ns1), project(nplan, ns2)),
     };
     let mut resul = Vector3::default();
     resul.set_linear_form_three_offset(

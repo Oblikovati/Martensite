@@ -14,15 +14,26 @@ pub enum FilletShape {
     Polynomial = 2,
 }
 
+/// Exception type returned when an evolutive rolling-ball canal surface becomes singular
+/// or supersonic (`|R'/|C'|| >= 1`, `|C'| == 0`, or a singular contact Jacobian).
+pub const CANAL_ENVELOPE_DECLINE: &str = "ChFi3d_CanalEnvelopeDecline";
+
+/// Exception type returned when [`FilletSectionMode::RollingBall`] is requested on a
+/// blend path that does not support exact 3D rolling-ball geometry (such as restriction
+/// walks).
+pub const ROLLING_BALL_DECLINE: &str = "ChFi3d_RollingBallDecline";
+
 /// Geometric definition of fillet cross-sections for both constant- and variable-radius
 /// blends.
 ///
-/// - [`FilletSectionMode::NormalSection`] (default): each section in the plane normal to
-///   the spine is a circular arc of radius `r(t)` tangent to the projected surface normals
-///   (matches legacy OCCT replay behavior).
-/// - [`FilletSectionMode::RollingBall`]: exact 3D rolling-ball geometry using unprojected
-///   3D surface normals (great-circle sections for constant radius, sphere-envelope canal
-///   characteristic circles for variable radius).
+/// [`FilletSectionMode::NormalSection`] is the default to preserve replay compatibility
+/// with legacy OCCT models and normal-section variable-radius specifications (where each
+/// section is a circular arc of radius `r(t)` in the plane normal to the spine guideline,
+/// tangent to projected surface normals).
+///
+/// [`FilletSectionMode::RollingBall`] computes exact 3D rolling-ball geometry using
+/// unprojected 3D surface normals: great-circle sections for constant radius and
+/// sphere-envelope canal characteristic circles for variable radius.
 ///
 /// ```
 /// use martensite_tkfillet::chfi3d::FilletSectionMode;
@@ -30,10 +41,12 @@ pub enum FilletShape {
 /// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FilletSectionMode {
-    /// Circular sections in planes normal to the spine guideline (default).
+    /// Circular sections in planes normal to the spine guideline (default for legacy OCCT
+    /// and normal-section variable-radius replay compatibility).
     #[default]
     NormalSection,
-    /// Exact 3D rolling-ball sections (sphere envelope / canal surface for variable radius).
+    /// Exact 3D rolling-ball sections (great circles for constant radius; sphere-envelope
+    /// canal characteristic circles for variable radius).
     RollingBall,
 }
 

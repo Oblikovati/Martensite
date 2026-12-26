@@ -6,7 +6,7 @@ use super::super::linalg::{vector, vget, vset, widen};
 use super::super::package::{SectionCounts, get_minimal_weights, get_shape, live_surface};
 use super::super::section_law::SectionLaw;
 use super::super::true_normal::TrueNormal;
-use super::canal::{canal_circle_d0, oriented_const_normal_d0};
+use super::canal::oriented_const_normal_d0;
 use super::equations::center;
 use super::solution::project_normal;
 use super::{Radii, TwoSurfaceCore};
@@ -96,8 +96,8 @@ impl TwoSurfaceCore {
             let d2 = live_surface(&self.surf2)?.d1(uv[2], uv[3])?;
             (d1.d1u.crossed(d1.d1v), d2.d1u.crossed(d2.d1v))
         };
-        let (tg_first, tg_last) = if self.rolling_ball {
-            self.rolling_ball_end_tangents(cached, (nm_f, nm_l), radii)
+        let (tg_first, tg_last) = if self.is_rolling_ball() {
+            self.rolling_ball_end_tangents(cached, (nm_f, nm_l), radii)?
         } else {
             let nplan = self.plane.nplan;
             let ns1 = project_with_inverse(nplan, nm_f);
@@ -118,32 +118,29 @@ impl TwoSurfaceCore {
         })
     }
 
-    /// Section end tangents in rolling-ball mode (using canal characteristic circle for
-    /// evolutive radii when cached and non-singular, else the constant-radius ball plane).
+    /// Section end tangents in rolling-ball mode, propagating canal envelope failures.
     fn rolling_ball_end_tangents(
         &self,
         cached: bool,
+        normals: (Vector3, Vector3),
+        radii: Radii,
+    ) -> Result<(Vector3, Vector3), Failure> {
+        if cached {
+            let c = self.active_rolling_circle_d0(radii, !self.istangent)?;
+            return Ok((
+                c.nplan.crossed(Vector3::between(c.center, self.s1.pts)),
+                c.nplan.crossed(Vector3::between(c.center, self.s2.pts)),
+            ));
+        }
+        Ok(self.const_rolling_end_tangents(normals, radii))
+    }
+
+    /// Constant-radius rolling-ball end tangents for uncached surface normals `(nm_f, nm_l)`.
+    fn const_rolling_end_tangents(
+        &self,
         (nm_f, nm_l): (Vector3, Vector3),
         radii: Radii,
     ) -> (Vector3, Vector3) {
-        if radii.is_evolutive() && cached && !self.istangent {
-            let mut dnorm1w = Vector3::default();
-            dnorm1w.set_linear_form_offset(
-                self.tg12d.x(),
-                self.s1.normal.dndu,
-                self.tg12d.y(),
-                self.s1.normal.dndv,
-                self.s1.normal.dnw,
-            );
-            let frame = self.circle_frame(radii);
-            let tgc = self.center_derivative(radii, dnorm1w, frame.ns1);
-            if let Ok(c) = canal_circle_d0(&self.canal_inputs_d0(radii, tgc)) {
-                return (
-                    c.nplan.crossed(Vector3::between(c.center, self.s1.pts)),
-                    c.nplan.crossed(Vector3::between(c.center, self.s2.pts)),
-                );
-            }
-        }
         let ns1 = TrueNormal::new(nm_f).unit_normal();
         let ns2 = TrueNormal::new(nm_l).unit_normal();
         let origin = center(self.s1.pts, radii.ray1(), ns1);
@@ -167,18 +164,9 @@ impl TwoSurfaceCore {
     /// The circle of `Section(Param, U1, V1, U2, V2, ...)` after `ComputeValues(X, order,
     /// true, Param)`.
     pub(crate) fn section_circle_impl(&self, radii: Radii) -> Result<CircleSection, Failure> {
-        let (origin, mut np, ns1, radius) = if self.rolling_ball {
-            if radii.is_evolutive() {
-                let c = self.solve_canal_circle_d0(radii)?;
-                (c.center, c.nplan, c.ns1, c.rayon)
-            } else {
-                let frame = self.circle_frame(radii);
-                let u1 = Self::orient_ball_vector(radii, false, frame.ns1);
-                let u2 = Self::orient_ball_vector(radii, true, frame.ns2);
-                let np_ref = self.reference_plane_normal();
-                let np = oriented_const_normal_d0(u1, u2, np_ref, np_ref);
-                (frame.center, np, u1, radii.circle_radius())
-            }
+        let (origin, mut np, ns1, radius) = if self.is_rolling_ball() {
+            let c = self.active_rolling_circle_d0(radii, false)?;
+            (c.center, c.nplan, c.ns1, c.rayon)
         } else {
             let nplan = self.plane.nplan;
             let mut ns1 = project_normal(nplan, self.s1.nsurf);

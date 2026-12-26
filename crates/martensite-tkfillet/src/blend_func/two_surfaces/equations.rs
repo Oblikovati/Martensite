@@ -37,7 +37,7 @@ pub(super) fn center(pts1: Point3, ray1: f64, ns1: Vector3) -> Point3 {
 
 impl TwoSurfaceCore {
     pub(super) fn surface_normals(&self) -> (SurfaceNormal, SurfaceNormal) {
-        if self.rolling_ball {
+        if self.is_rolling_ball() {
             return (
                 SurfaceNormal::True(TrueNormal::new(self.s1.nsurf)),
                 SurfaceNormal::True(TrueNormal::new(self.s2.nsurf)),

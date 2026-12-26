@@ -13,14 +13,36 @@ use martensite_tkgeomalgo::local_analysis::{
 use martensite_tkmath::{geom_abs::Shape, gp::Direction3};
 use martensite_tktopalgo::brep_top_adaptor::BRepTopAdaptorTopolTool;
 
-/// Check sampled surface continuity and oriented middle normals; `is_tangent_faces(&edge,&first,&second,Shape::G1)?`.
+/// Legacy G1 normal-angle tolerance in radians (~5.73 deg) kept by `is_tangent_faces`
+/// for offset analysis, walk overflow, chamfer contours, and BSpline contour chaining.
+const LEGACY_TANGENCY_G1_TOL: f64 = 0.1;
+
+/// Check sampled surface continuity and oriented middle normals using the legacy `0.1`
+/// rad G1 threshold; `is_tangent_faces(&edge,&first,&second,Shape::G1)?`.
 pub fn is_tangent_faces(
     edge: &Edge,
     first: &Face,
     second: &Face,
     order: Shape,
 ) -> Result<bool, Failure> {
-    if order == Shape::G1 && BRepTool::continuity_on_faces(edge, first, second)? != Shape::C0 {
+    is_tangent_faces_with_angle(edge, first, second, order, LEGACY_TANGENCY_G1_TOL)
+}
+
+/// Check sampled surface continuity and oriented middle normals using `g1_angle` (in
+/// radians) as the G1 normal-angle threshold;
+/// `is_tangent_faces_with_angle(&edge,&first,&second,Shape::G1,5.0e-3)?`.
+pub fn is_tangent_faces_with_angle(
+    edge: &Edge,
+    first: &Face,
+    second: &Face,
+    order: Shape,
+    g1_angle: f64,
+) -> Result<bool, Failure> {
+    validate_g1_angle(g1_angle)?;
+    if order == Shape::G1
+        && g1_angle >= 1.0e-3
+        && BRepTool::continuity_on_faces(edge, first, second)? != Shape::C0
+    {
         return Ok(true);
     }
     let tolerance = (1.5 * BRepTool::edge_tolerance(edge)?).max(0.001);
@@ -28,20 +50,35 @@ pub fn is_tangent_faces(
         return Ok(false);
     };
     let samples = sample_count(first)?.max(sample_count(second)?);
-    if !sample_continuity(&geometry, order, tolerance, samples)? {
+    let tolerances = continuity_tolerances(tolerance, g1_angle);
+    if !sample_continuity(&geometry, order, &tolerances, samples)? {
         return Ok(false);
     }
     compatible_normals(&geometry, first, second)
 }
+
+fn validate_g1_angle(g1_angle: f64) -> Result<(), Failure> {
+    if g1_angle.is_finite() && g1_angle >= 0.0 {
+        return Ok(());
+    }
+    Err(Failure::with_message(
+        "Standard_DomainError",
+        &format!(
+            "is_tangent_faces_with_angle: g1_angle = {g1_angle}, expected finite angle >= 0.0"
+        ),
+    ))
+}
+
 fn sample_count(face: &Face) -> Result<i32, Failure> {
     let surface: Handle<dyn Adaptor3dSurface> =
         Handle::new(BRepAdaptorSurface::with_face(face, true)?).into_upcast();
     BRepTopAdaptorTopolTool::with_surface(&surface)?.nb_samples()
 }
+
 fn sample_continuity(
     geometry: &FaceSurfaceCurves,
     order: Shape,
-    tolerance: f64,
+    tolerances: &SurfaceContinuityTolerances,
     samples: i32,
 ) -> Result<bool, Failure> {
     let delta = (geometry.last - geometry.first) / f64::from(samples - 1);
@@ -51,7 +88,7 @@ fn sample_continuity(
         if index == samples {
             parameter = geometry.last;
         }
-        match continuity_sample(geometry, parameter, order, tolerance)? {
+        match continuity_sample(geometry, parameter, order, tolerances)? {
             None => not_done += 1,
             Some(false) => return Ok(false),
             Some(true) => (),
@@ -60,20 +97,20 @@ fn sample_continuity(
     }
     Ok(not_done != samples)
 }
+
 fn continuity_sample(
     geometry: &FaceSurfaceCurves,
     parameter: f64,
     order: Shape,
-    tolerance: f64,
+    tolerances: &SurfaceContinuityTolerances,
 ) -> Result<Option<bool>, Failure> {
-    let tolerances = continuity_tolerances(tolerance);
     let analysis = LocalAnalysisSurfaceContinuity::on_curves(
         (&geometry.first_curve, &geometry.second_curve),
         parameter,
         &geometry.first_surface,
         &geometry.second_surface,
         order,
-        &tolerances,
+        tolerances,
     )?;
     if analysis.is_done() {
         return sample_satisfies(&analysis, order).map(Some);
@@ -83,18 +120,13 @@ fn continuity_sample(
         && analysis.status_error() == Some(LocalAnalysisStatusErrorType::NullSecondDerivative))
     .then_some(true))
 }
-/// Angular tolerance in radians below which adjacent face normals count as G1-tangent
-/// (~0.573 deg, matching the builder's default `angular` tolerance of 1e-2 rad). Replaces
-/// OCCT's 0.1 rad (5.73 deg) threshold that rejected nearly-flat sharp ridges such as a
-/// 179 deg roof ridge (#699).
-pub(crate) const TANGENCY_G1_TOL: f64 = 1.0e-2;
 
-fn continuity_tolerances(tolerance: f64) -> SurfaceContinuityTolerances {
+fn continuity_tolerances(c0_tolerance: f64, g1_angle: f64) -> SurfaceContinuityTolerances {
     SurfaceContinuityTolerances {
-        eps_c0: tolerance,
-        eps_c1: 0.1,
-        eps_c2: 0.1,
-        eps_g1: TANGENCY_G1_TOL,
+        eps_c0: c0_tolerance,
+        eps_c1: LEGACY_TANGENCY_G1_TOL,
+        eps_c2: LEGACY_TANGENCY_G1_TOL,
+        eps_g1: g1_angle,
         ..Default::default()
     }
 }

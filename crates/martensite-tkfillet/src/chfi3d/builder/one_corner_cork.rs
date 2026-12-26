@@ -6,7 +6,7 @@ use super::one_corner::Cork;
 use super::one_corner::OneCorner;
 use super::one_corner::pcurve_of;
 use super::one_corner::value_2d;
-use crate::chfi_ds::{State, lock};
+use crate::chfi_ds::{ElSpine, State, lock};
 use crate::chfi3d::{
     Arete, IntersectionCurves, boite, bound_fac, bound_surf, compute_arete, compute_curves,
     couture, index_point_in_ds,
@@ -19,13 +19,28 @@ use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{self, Edge, Face};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkg3d::geom::{GeomBoundedSurface, GeomCurve, GeomSurface, GeomTrimmedCurve};
 use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
 use martensite_tkg3d::top_abs::Orientation;
+use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkgeombase::extrema::{ExtAlgo, ExtCC, ExtFlag, ExtPS};
 use martensite_tkgeombase::geom_lib::extend_surf_by_length;
 use martensite_tkmath::gp::Point2;
+
+/// Evaluates the conservative canal-circle bow extension `2 * |R| * min(|R'|/|C'|, 0.95)`
+/// at parameter `raw_w` clamped into `els`'s domain.
+fn eval_bow_floor(els: &ElSpine, law: &dyn LawFunction, raw_w: f64) -> Result<f64, Failure> {
+    let w = raw_w.clamp(els.first_parameter()?, els.last_parameter()?);
+    let (r_end, dr_end) = law.d1(w)?;
+    let (_, d1_spine) = els.d1(w)?;
+    let speed = d1_spine.magnitude();
+    if speed <= 1.0e-12 || !r_end.is_finite() || !dr_end.is_finite() {
+        return Ok(0.0);
+    }
+    let slope = (dr_end.abs() / speed).min(0.95);
+    Ok(2.0 * r_end.abs() * slope)
+}
 
 impl ChFi3dBuilder {
     /// The cork: the intersection of the fillet with the face at the end between the ends
@@ -152,8 +167,14 @@ impl ChFi3dBuilder {
         let p_bs2 = bs.value(parfin[2], parfin[3])?;
         let d1 = gs.value(pardeb[0], pardeb[1])?.distance(&p_bs1);
         let d2 = gs.value(parfin[0], parfin[1])?.distance(&p_bs2);
-        let length = (10.0 * d1.max(d2)).max(10.0 * self.tolapp3d);
-        extend_surf_by_length(&mut s1, length, 1, false, !oc.isfirst)?;
+        let bow = self.canal_bow_extension(oc)?;
+        let length = (10.0 * d1.max(d2)).max(bow).max(10.0 * self.tolapp3d);
+        let (_, _, v0, v1) = surf
+            .get()
+            .ok_or_else(|| Failure::new("cork_curve_extended"))?
+            .bounds();
+        let after = (pardeb[1] - v1).abs() < (pardeb[1] - v0).abs();
+        extend_surf_by_length(&mut s1, length, 1, false, after)?;
         let gs1: Handle<dyn GeomSurface> = s1.upcast();
         let hgs_ext: Handle<dyn Adaptor3dSurface> =
             Handle::new(GeomAdaptorSurface::with_surface(&gs1)?).into_upcast();
@@ -198,6 +219,36 @@ impl ChFi3dBuilder {
         let tol = self.ds.surface(isurf).tolerance();
         *self.ds.change_surface(isurf) = TopOpeBRepDSSurface::new(&gs1, tol);
         Ok(true)
+    }
+
+    /// Conservative V-extension floor covering the tilted canal characteristic circle bow
+    /// (`2 * |R| * min(|R'|/|C'|, 0.95)`) when an evolutive fillet ends on a face (#699).
+    fn canal_bow_extension(&self, oc: &OneCorner) -> Result<f64, Failure> {
+        let spine = spine_of(&oc.stripe)?;
+        let sp = lock(&spine);
+        let Some(fsp) = sp.as_fil_spine() else {
+            return Ok(0.0);
+        };
+        if fsp.is_constant() || fsp.nb_edges() <= 0 {
+            return Ok(0.0);
+        }
+        let els_list = fsp.el_spines();
+        let els = if oc.isfirst {
+            els_list.first()
+        } else {
+            els_list.last()
+        };
+        let Some(els) = els else { return Ok(0.0) };
+        let law_handle = fsp.law(els)?;
+        let (Some(live_els), Some(live_law)) = (els.get(), law_handle.get()) else {
+            return Ok(0.0);
+        };
+        let raw_w = if oc.isfirst {
+            fsp.first_parameter().max(0.0)
+        } else {
+            fsp.last_parameter_of(fsp.nb_edges())?
+        };
+        eval_bow_floor(live_els, live_law, raw_w)
     }
 
     /// The cork split at the seam of the face when it crosses it inside.

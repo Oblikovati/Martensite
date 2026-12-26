@@ -11,4 +11,7 @@ pub mod face_blend;
 pub mod fillet_surf;
 pub mod two_stage_blend;
 
-pub use chfi3d::{FilletSectionMode, MIXED_CORNER_DECLINE, MixedCornerOrder};
+pub use chfi3d::{
+    CANAL_ENVELOPE_DECLINE, FilletSectionMode, MIXED_CORNER_DECLINE, MixedCornerOrder,
+    ROLLING_BALL_DECLINE,
+};

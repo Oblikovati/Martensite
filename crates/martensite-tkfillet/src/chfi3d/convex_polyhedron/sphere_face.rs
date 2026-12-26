@@ -1,38 +1,41 @@
 //! Pole-avoiding exact spherical face construction for arbitrary-valence vertices of `Q`.
-use super::shrink::ShrunkPolyhedron;
-use super::vec3::{
-    Vec3, add, cross, dot, normalize, perpendicular_unit, scale, sub, to_dir3, to_point3,
+use super::geom::{perpendicular_dir, walk_vertex_fan};
+use super::types::{
+    ArcEdgeInfo, EdgeEndpointKey, FanStep, GeneratedSurfaceRecord, ShrunkPolyhedron,
 };
 use martensite_tkbrep::brep::BRepBuilder;
-use martensite_tkbrep::topods::{Edge, Face, Wire};
+use martensite_tkbrep::topods::{Face, Wire};
 use martensite_tkernel::ncollection::{Array1, HArray1};
-use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::{Geom2dBSplineCurve, Geom2dCurve};
 use martensite_tkg3d::geom::{GeomSphericalSurface, GeomSurface};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkgeomalgo::geom2d_api::Interpolate;
-use martensite_tkmath::gp::{Axis3, Point2, Vector2};
+use martensite_tkmath::gp::{Axis3, Direction3, Point2, Point3, Vector2, Vector3};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-/// Shared circular arc edge connecting two adjacent faces of `Q` at one endpoint vertex.
-#[derive(Clone)]
-pub(crate) struct ArcEdgeInfo {
-    pub edge: Edge,
-    /// Unit radial direction at parameter `t = 0` (`n_left`).
-    pub x_axis: Vec3,
-    /// Unit radial direction at parameter `t = PI/2` (`u_e x n_left`).
-    pub y_axis: Vec3,
-    /// Arc sweep angle in `(0, PI)`.
-    pub angle: f64,
+/// Shared topology and tolerances needed to build spherical corner faces.
+pub(crate) struct SphereTopology<'a> {
+    pub half_edges: &'a BTreeMap<(usize, usize), usize>,
+    pub edge_by_pair: &'a BTreeMap<(usize, usize), usize>,
+    pub arc_edges: &'a BTreeMap<EdgeEndpointKey, ArcEdgeInfo>,
+    pub tol: f64,
+    pub param_tol: f64,
 }
 
-/// Sphere local right-handed basis where the polygon center lies on `-x_axis` (`u = PI, v = 0`).
+/// Sphere local right-handed basis where the polygon center lies on `-x` (`u = PI, v = 0`).
 struct SphereFrame {
-    x: Vec3,
-    y: Vec3,
-    z: Vec3,
+    x: Direction3,
+    y: Direction3,
+    z: Direction3,
+}
+
+/// One oriented boundary arc of a spherical corner polygon.
+struct SphereArcStep {
+    face: usize,
+    edge: usize,
+    forward: bool,
 }
 
 /// Builds the exact spherical corner face at vertex `v_idx` of `poly` (any valence `k >= 3`),
@@ -41,63 +44,90 @@ pub(crate) fn build_sphere_face(
     poly: &ShrunkPolyhedron,
     v_idx: usize,
     radius: f64,
-    half_edges: &BTreeMap<(usize, usize), usize>,
-    edge_by_pair: &BTreeMap<(usize, usize), usize>,
-    arc_edges: &BTreeMap<(usize, usize), ArcEdgeInfo>,
-) -> Result<Option<Face>, Failure> {
-    let Some(cycle) = incident_face_cycle(poly, v_idx, half_edges, edge_by_pair) else {
+    topo: &SphereTopology<'_>,
+) -> Result<Option<GeneratedSurfaceRecord>, Failure> {
+    let Some(cycle) = incident_arc_cycle(poly, v_idx, topo) else {
         return Ok(None);
     };
-    let normals: Vec<Vec3> = cycle
-        .iter()
-        .map(|&(fi, _, _)| poly.faces[fi].normal)
-        .collect();
+    let normals: Vec<Direction3> = cycle.iter().map(|s| poly.faces[s.face].normal).collect();
     let v_pos = poly.vertices[v_idx];
-    let Some(center_dir) = hemisphere_center(&normals, v_pos, poly.interior_point) else {
+    let Some(frame) =
+        hemisphere_center(&normals, v_pos, poly.interior_point).and_then(build_pole_free_frame)
+    else {
         return Ok(None);
     };
-    let Some(frame) = build_pole_free_frame(center_dir) else {
+    let surf: Handle<dyn GeomSurface> = Handle::new(GeomSphericalSurface::new(
+        Axis3::new(v_pos, frame.z, frame.x)?,
+        radius,
+    )?)
+    .into_upcast();
+    let Some(face) = build_trimmed_sphere_face(&surf, &frame, v_idx, &cycle, topo)? else {
         return Ok(None);
     };
-    let ax3 = Axis3::new(to_point3(v_pos), to_dir3(frame.z)?, to_dir3(frame.x)?)?;
-    let sphere_surf: Handle<dyn GeomSurface> =
-        Handle::new(GeomSphericalSurface::new(ax3, radius)?).into_upcast();
-    let tol = precision::confusion();
+    Ok(Some(GeneratedSurfaceRecord {
+        face,
+        surface: surf,
+        tolerance: topo.tol,
+    }))
+}
+
+fn build_trimmed_sphere_face(
+    sphere_surf: &Handle<dyn GeomSurface>,
+    frame: &SphereFrame,
+    v_idx: usize,
+    cycle: &[SphereArcStep],
+    topo: &SphereTopology<'_>,
+) -> Result<Option<Face>, Failure> {
     let builder = BRepBuilder::default();
     let mut face = Face::default();
-    builder.make_face_on_surface(&mut face, &sphere_surf, tol)?;
-
+    builder.make_face_on_surface(&mut face, sphere_surf, topo.tol)?;
     let mut wire = Wire::default();
     builder.make_wire(&mut wire);
-    for &(_fi, e_idx, forward) in &cycle {
-        let Some(info) = arc_edges.get(&(e_idx, v_idx)) else {
+    for step in cycle {
+        if !attach_sphere_arc(frame, v_idx, step, topo, &face, &mut wire)? {
             return Ok(None);
-        };
-        let Some(pcurve) = great_circle_pcurve(&frame, info)? else {
-            return Ok(None);
-        };
-        builder.update_edge_pcurve_on_face(&info.edge, &pcurve, &face, tol)?;
-        builder.range_on_face(&info.edge, &face, 0.0, info.angle)?;
-        let orient = if forward {
-            Orientation::Forward
-        } else {
-            Orientation::Reversed
-        };
-        builder.add(&mut wire, &info.edge.oriented(orient))?;
+        }
     }
     wire.set_closed(true)?;
     builder.add(&mut face, &wire)?;
     Ok(Some(face))
 }
 
-/// Walks the `k >= 3` faces incident to `v_idx` in CCW cyclic order viewed from outside `Q`,
-/// returning `(face_idx, shared_edge_to_next_face, arc_is_forward_on_sphere)`.
-fn incident_face_cycle(
+fn attach_sphere_arc(
+    frame: &SphereFrame,
+    v_idx: usize,
+    step: &SphereArcStep,
+    topo: &SphereTopology<'_>,
+    face: &Face,
+    wire: &mut Wire,
+) -> Result<bool, Failure> {
+    let Some(info) = topo.arc_edges.get(&EdgeEndpointKey {
+        edge: step.edge,
+        vertex: v_idx,
+    }) else {
+        return Ok(false);
+    };
+    let Some(pcurve) = great_circle_pcurve(frame, info, topo.param_tol)? else {
+        return Ok(false);
+    };
+    let builder = BRepBuilder::default();
+    builder.update_edge_pcurve_on_face(&info.edge, &pcurve, face, topo.tol)?;
+    builder.range_on_face(&info.edge, face, 0.0, info.angle)?;
+    let orient = if step.forward {
+        Orientation::Forward
+    } else {
+        Orientation::Reversed
+    };
+    builder.add(wire, &info.edge.oriented(orient))?;
+    Ok(true)
+}
+
+/// Walks the `k >= 3` faces incident to `v_idx` via the shared CCW vertex-fan walker.
+fn incident_arc_cycle(
     poly: &ShrunkPolyhedron,
     v_idx: usize,
-    half_edges: &BTreeMap<(usize, usize), usize>,
-    edge_by_pair: &BTreeMap<(usize, usize), usize>,
-) -> Option<Vec<(usize, usize, bool)>> {
+    topo: &SphereTopology<'_>,
+) -> Option<Vec<SphereArcStep>> {
     let inc_count = poly
         .faces
         .iter()
@@ -110,161 +140,214 @@ fn incident_face_cycle(
         .faces
         .iter()
         .position(|f| f.vertices.contains(&v_idx))?;
-    let mut cycle = Vec::with_capacity(inc_count);
-    let mut cur_face = start_face;
-    for _ in 0..inc_count {
-        let f = &poly.faces[cur_face];
-        let pos = f.vertices.iter().position(|&v| v == v_idx)?;
-        let prev_v = f.vertices[(pos + f.vertices.len() - 1) % f.vertices.len()];
-        let next_face = *half_edges.get(&(v_idx, prev_v))?;
-        let e_idx = *edge_by_pair.get(&(v_idx, prev_v))?;
-        let edge = poly.edges[e_idx];
-        // When `v_idx == edge.v_end`, `(prev_v -> v_idx)` is on `face_left`, so walking
-        // `cur_face -> next_face` goes `n_left -> n_right`, matching the canonical arc direction.
-        let forward = edge.v_end == v_idx;
-        let expected_cur = if forward {
-            edge.face_left
-        } else {
-            edge.face_right
-        };
-        let expected_next = if forward {
-            edge.face_right
-        } else {
-            edge.face_left
-        };
-        if cur_face != expected_cur || next_face != expected_next {
-            return None;
-        }
-        cycle.push((cur_face, e_idx, forward));
-        cur_face = next_face;
-    }
-    if cur_face != start_face {
-        return None;
-    }
-    Some(cycle)
+    let fan = walk_vertex_fan(v_idx, start_face, inc_count, &poly.faces, topo.half_edges)?;
+    fan.into_iter()
+        .map(|step| fan_step_to_arc(poly, v_idx, step, topo.edge_by_pair))
+        .collect()
 }
 
-/// Finds a unit direction `m` strictly inside the open hemisphere containing all `normals`
-/// (`min_j (n_j · m) > 0`), maximizing the angular margin from the equator / poles.
-fn hemisphere_center(normals: &[Vec3], v_pos: Vec3, interior_point: Vec3) -> Option<Vec3> {
-    let min_dot = |dir: Vec3| {
-        normals
-            .iter()
-            .map(|&n| dot(n, dir))
-            .fold(f64::INFINITY, f64::min)
+fn fan_step_to_arc(
+    poly: &ShrunkPolyhedron,
+    v_idx: usize,
+    step: FanStep,
+    edge_by_pair: &BTreeMap<(usize, usize), usize>,
+) -> Option<SphereArcStep> {
+    let edge_idx = *edge_by_pair.get(&(v_idx, step.prev_vertex))?;
+    let edge = poly.edges[edge_idx];
+    let forward = edge.v_end == v_idx;
+    let (expected_cur, expected_next) = if forward {
+        (edge.face_left, edge.face_right)
+    } else {
+        (edge.face_right, edge.face_left)
     };
-    let radial = normalize(sub(v_pos, interior_point))?;
-    let mut sum = [0.0; 3];
-    for &n in normals {
-        sum = add(sum, n);
-    }
-    let mut best = radial;
-    let mut best_min = min_dot(best);
-    if let Some(mean) = normalize(sum) {
-        let mean_min = min_dot(mean);
-        if mean_min > best_min {
-            best = mean;
-            best_min = mean_min;
-        }
-    }
-    // Iterative Chebyshev refinement moves `best` away from the tightest normal.
+    (step.face == expected_cur && step.next_face == expected_next).then_some(SphereArcStep {
+        face: step.face,
+        edge: edge_idx,
+        forward,
+    })
+}
+
+/// Finds a unit direction `m` strictly inside the open hemisphere containing all `normals`.
+fn hemisphere_center(
+    normals: &[Direction3],
+    v_pos: Point3,
+    interior_point: Point3,
+) -> Option<Direction3> {
+    let mut best = initial_hemisphere_guess(normals, v_pos, interior_point)?;
+    let mut best_min = min_normal_dot(normals, best);
     let mut step = 0.25;
     for _ in 0..24 {
-        let worst = normals
-            .iter()
-            .copied()
-            .min_by(|a, b| dot(*a, best).total_cmp(&dot(*b, best)))?;
-        if let Some(cand) = normalize(add(best, scale(worst, step))) {
-            let cand_min = min_dot(cand);
-            if cand_min > best_min {
-                best = cand;
-                best_min = cand_min;
-            } else {
-                step *= 0.5;
-            }
+        let worst = worst_normal(normals, best)?;
+        let cand_vec = Vector3::from(best) + Vector3::from(worst) * step;
+        if let Ok(cand) = Direction3::from_vector(cand_vec)
+            && min_normal_dot(normals, cand) > best_min
+        {
+            best = cand;
+            best_min = min_normal_dot(normals, cand);
         } else {
             step *= 0.5;
         }
     }
-    if best_min <= 1.0e-5 {
-        return None;
-    }
-    Some(best)
+    (best_min > 1.0e-5).then_some(best)
 }
 
-/// Places `-center_dir` on the sphere's +X axis so the entire spherical polygon sits near
-/// `(u = PI, v = 0)`, strictly away from both poles (`v = ±PI/2`) and the `u = 0/2*PI` seam.
-fn build_pole_free_frame(center_dir: Vec3) -> Option<SphereFrame> {
-    let x = scale(center_dir, -1.0);
-    let z = perpendicular_unit(center_dir)?;
-    let y = normalize(cross(z, x))?;
+fn initial_hemisphere_guess(
+    normals: &[Direction3],
+    v_pos: Point3,
+    interior_point: Point3,
+) -> Option<Direction3> {
+    let radial = Direction3::from_vector(Vector3::between(interior_point, v_pos)).ok()?;
+    let mut sum = Vector3::default();
+    for &n in normals {
+        sum += Vector3::from(n);
+    }
+    let Ok(mean) = Direction3::from_vector(sum) else {
+        return Some(radial);
+    };
+    if min_normal_dot(normals, mean) > min_normal_dot(normals, radial) {
+        Some(mean)
+    } else {
+        Some(radial)
+    }
+}
+
+fn min_normal_dot(normals: &[Direction3], dir: Direction3) -> f64 {
+    normals
+        .iter()
+        .map(|&n| n.dot(dir))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn worst_normal(normals: &[Direction3], dir: Direction3) -> Option<Direction3> {
+    normals
+        .iter()
+        .copied()
+        .min_by(|a, b| a.dot(dir).total_cmp(&b.dot(dir)))
+}
+
+/// Places `-center_dir` on the sphere's +X axis so the polygon sits near `(u = PI, v = 0)`.
+fn build_pole_free_frame(center_dir: Direction3) -> Option<SphereFrame> {
+    let x = center_dir.reversed();
+    let z = perpendicular_dir(center_dir).ok()?;
+    let y = z.crossed(x).ok()?;
     Some(SphereFrame { x, y, z })
 }
 
-/// Evaluates `(u(t), v(t))` and exact analytic `(u'(t), v'(t))` of the great-circle arc on
-/// the pole-free sphere frame. Returns `None` if the point ever crosses `x >= -1e-7`.
+/// Evaluates `(u(t), v(t))` and exact analytic `(u'(t), v'(t))` of the great-circle arc.
 fn eval_sphere_uv_and_deriv(
     frame: &SphereFrame,
     info: &ArcEdgeInfo,
     t: f64,
 ) -> Option<(Point2, Vector2)> {
     let (sin_t, cos_t) = martensite_cmath::sincos(t);
-    let r = add(scale(info.x_axis, cos_t), scale(info.y_axis, sin_t));
-    let dr = add(scale(info.x_axis, -sin_t), scale(info.y_axis, cos_t));
-    let (x, y, z) = (dot(r, frame.x), dot(r, frame.y), dot(r, frame.z));
-    let (dx, dy, dz) = (dot(dr, frame.x), dot(dr, frame.y), dot(dr, frame.z));
-    if x >= -1.0e-7 {
-        return None;
-    }
+    let (xa, ya) = (Vector3::from(info.x_axis), Vector3::from(info.y_axis));
+    let (x, y, z) = project_to_frame(frame, xa * cos_t + ya * sin_t);
+    let (dx, dy, dz) = project_to_frame(frame, xa * (-sin_t) + ya * cos_t);
     let r_xy_sq = x * x + y * y;
     let r_xy = r_xy_sq.sqrt();
-    if r_xy <= 1.0e-7 {
+    if x >= -1.0e-7 || r_xy <= 1.0e-7 {
         return None;
     }
-    let mut u = martensite_cmath::atan2(y, x);
-    if u < 0.0 {
-        u += 2.0 * PI;
-    }
+    let u = martensite_cmath::atan2(y, x);
+    let u = if u < 0.0 { u + 2.0 * PI } else { u };
     let v = martensite_cmath::atan2(z, r_xy);
-    let du = (x * dy - y * dx) / r_xy_sq;
-    let dv = dz / r_xy;
-    Some((Point2::new(u, v), Vector2::new(du, dv)))
+    Some((
+        Point2::new(u, v),
+        Vector2::new((x * dy - y * dx) / r_xy_sq, dz / r_xy),
+    ))
 }
 
-/// Builds a C2 cubic 2D B-spline pcurve on `[0, info.angle]` whose parameter matches the
-/// 3D `GeomCircle` parameter `t` to well below `Precision::Confusion()`.
+fn project_to_frame(frame: &SphereFrame, v: Vector3) -> (f64, f64, f64) {
+    (
+        v.dot(Vector3::from(frame.x)),
+        v.dot(Vector3::from(frame.y)),
+        v.dot(Vector3::from(frame.z)),
+    )
+}
+
+/// Builds a C2 cubic 2D B-spline pcurve on `[0, info.angle]` matching the 3D circle parameter.
 fn great_circle_pcurve(
     frame: &SphereFrame,
     info: &ArcEdgeInfo,
+    param_tol: f64,
 ) -> Result<Option<Handle<dyn Geom2dCurve>>, Failure> {
-    let mut n = ((info.angle / 0.06).ceil() as usize + 1).clamp(9, 65);
-    while n > 3 && (info.angle / ((n - 1) as f64)) < 1.0e-5 {
+    if info.angle < 2.0e-5 {
+        return short_arc_pcurve(frame, info);
+    }
+    let n = sample_count(info.angle);
+    let Some((pts, pars, start_tan, end_tan)) = sample_great_circle(frame, info, n)? else {
+        return Ok(None);
+    };
+    let tol = param_tol.min(1.0e-12);
+    let mut interp = Interpolate::with_parameters(&pts, &pars, false, tol)?;
+    interp.load_ends(start_tan, end_tan, false)?;
+    interp.perform()?;
+    if !interp.is_done() {
+        return Ok(None);
+    }
+    Ok(Some(interp.curve()?.into_upcast()))
+}
+
+fn short_arc_pcurve(
+    frame: &SphereFrame,
+    info: &ArcEdgeInfo,
+) -> Result<Option<Handle<dyn Geom2dCurve>>, Failure> {
+    let (Some((uv0, _)), Some((uv1, _))) = (
+        eval_sphere_uv_and_deriv(frame, info, 0.0),
+        eval_sphere_uv_and_deriv(frame, info, info.angle),
+    ) else {
+        return Ok(None);
+    };
+    let seg: Handle<Geom2dBSplineCurve> = crate::chfikpart::pcurve(uv0, uv1, 0.0, info.angle)?;
+    Ok(Some(seg.into_upcast()))
+}
+
+fn sample_count(angle: f64) -> usize {
+    let mut n = ((angle / 0.06).ceil() as usize + 1).clamp(9, 65);
+    while n > 3 && (angle / ((n - 1) as f64)) < 1.0e-5 {
         n = (n / 2).max(3);
     }
-    if info.angle < 2.0e-5 {
-        let Some((uv0, _)) = eval_sphere_uv_and_deriv(frame, info, 0.0) else {
-            return Ok(None);
-        };
-        let Some((uv1, _)) = eval_sphere_uv_and_deriv(frame, info, info.angle) else {
-            return Ok(None);
-        };
-        let seg: Handle<Geom2dBSplineCurve> = crate::chfikpart::pcurve(uv0, uv1, 0.0, info.angle)?;
-        return Ok(Some(seg.into_upcast()));
-    }
+    n
+}
+
+type SampledCurve = (
+    Handle<HArray1<Point2>>,
+    Handle<HArray1<f64>>,
+    Vector2,
+    Vector2,
+);
+
+fn sample_great_circle(
+    frame: &SphereFrame,
+    info: &ArcEdgeInfo,
+    n: usize,
+) -> Result<Option<SampledCurve>, Failure> {
     let mut pts = Array1::with_bounds(1, n as i32)
-        .map_err(|e| e.into_failure("convex_polyhedron::great_circle_pcurve"))?;
+        .map_err(|e| e.into_failure("convex_polyhedron::sample_great_circle"))?;
     let mut pars = Array1::with_bounds(1, n as i32)
-        .map_err(|e| e.into_failure("convex_polyhedron::great_circle_pcurve"))?;
-    let mut start_tan = Vector2::new(0.0, 0.0);
-    let mut end_tan = Vector2::new(0.0, 0.0);
+        .map_err(|e| e.into_failure("convex_polyhedron::sample_great_circle"))?;
+    let Some((start_tan, end_tan)) = fill_circle_samples(frame, info, n, &mut pts, &mut pars)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((
+        Handle::new(HArray1::from_owned(pts)),
+        Handle::new(HArray1::from_owned(pars)),
+        start_tan,
+        end_tan,
+    )))
+}
+
+fn fill_circle_samples(
+    frame: &SphereFrame,
+    info: &ArcEdgeInfo,
+    n: usize,
+    pts: &mut Array1<Point2>,
+    pars: &mut Array1<f64>,
+) -> Result<Option<(Vector2, Vector2)>, Failure> {
+    let (mut start_tan, mut end_tan) = (Vector2::new(0.0, 0.0), Vector2::new(0.0, 0.0));
     for i in 0..n {
-        let t = if i == 0 {
-            0.0
-        } else if i + 1 == n {
-            info.angle
-        } else {
-            info.angle * (i as f64) / ((n - 1) as f64)
-        };
+        let t = sample_param(info.angle, i, n);
         let Some((uv, duv)) = eval_sphere_uv_and_deriv(frame, info, t) else {
             return Ok(None);
         };
@@ -276,17 +359,19 @@ fn great_circle_pcurve(
         }
         let idx = (i + 1) as i32;
         pts.set_value(idx, uv)
-            .map_err(|e| e.into_failure("convex_polyhedron::great_circle_pcurve"))?;
+            .map_err(|e| e.into_failure("convex_polyhedron::fill_circle_samples"))?;
         pars.set_value(idx, t)
-            .map_err(|e| e.into_failure("convex_polyhedron::great_circle_pcurve"))?;
+            .map_err(|e| e.into_failure("convex_polyhedron::fill_circle_samples"))?;
     }
-    let pts_h = Handle::new(HArray1::from_owned(pts));
-    let pars_h = Handle::new(HArray1::from_owned(pars));
-    let mut interp = Interpolate::with_parameters(&pts_h, &pars_h, false, 1.0e-12)?;
-    interp.load_ends(start_tan, end_tan, false)?;
-    interp.perform()?;
-    if !interp.is_done() {
-        return Ok(None);
+    Ok(Some((start_tan, end_tan)))
+}
+
+fn sample_param(angle: f64, i: usize, n: usize) -> f64 {
+    if i == 0 {
+        0.0
+    } else if i + 1 == n {
+        angle
+    } else {
+        angle * (i as f64) / ((n - 1) as f64)
     }
-    Ok(Some(interp.curve()?.into_upcast()))
 }

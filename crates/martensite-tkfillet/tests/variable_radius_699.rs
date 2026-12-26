@@ -1,42 +1,44 @@
-//! Owned regression suite for #699 Slice 2:
-//! - Normal-section variable-radius accuracy (`LawLinear`, clamped `FilSpine` completion,
-//!   per-edge `LawComposite` via `set_radius_law`, `add_with_law`).
-//! - True 3D rolling-ball normals for `ConstRad` (`tee-of-two-cylinders`,
-//!   `bezier-dome-one-edge`) and 3D canal-surface mode for `EvolRad`
-//!   (`spherical-octant-variable-round`).
-//!
-//! Every expected volume and area comes from the closed-form / consensus brep-bench specs.
-use martensite_tkbo::brep_algo_api::{BRepAlgoAPICut, BRepAlgoAPIFuse};
+//! Owned regression suite for #699 Slice 2 (normal-section variable-radius):
+//! - `LawLinear` for 2-point and collinear multi-edge linear ramps (`add_with_radii`,
+//!   `set_radius_on_vertex`), clamped `FilSpine` completion, per-edge `LawComposite` via
+//!   `set_radius_law`, and `add_with_law`.
+//! - Non-collinear 3+-point bumps keep `LawInterpol` bell interpolation.
+//! - Per-face geometry, tolerance, and history verification alongside closed-form oracles.
+use martensite_tkbo::brep_algo_api::BRepAlgoAPICut;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
 use martensite_tkbrep::topexp::{self, Explorer};
-use martensite_tkbrep::topods::{self, Edge, Face, Shape};
+use martensite_tkbrep::topods::{self, Edge, Shape, Vertex};
 use martensite_tkernel::message::ProgressRange;
-use martensite_tkernel::ncollection::Array2;
 use martensite_tkernel::standard::Handle;
-use martensite_tkfillet::FilletSectionMode;
 use martensite_tkfillet::brep_fillet_api::{BRepFilletAPILocalOperation, BRepFilletAPIMakeFillet};
 use martensite_tkfillet::chfi3d::FilletShape;
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
-use martensite_tkg3d::geom::{GeomBezierSurface, GeomCurve, GeomSurface};
 use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkgeomalgo::law::{LawComposite, LawFunction, LawLinear};
 use martensite_tkgeombase::gprop::GProps;
-use martensite_tkmath::gp::{Axis2, Circle3, Direction3, Point3, Vector3};
+use martensite_tkmath::gp::{Axis2, Circle3, Direction3, Point2, Point3, Vector3};
 use martensite_tkprim::brep_prim_api::{
     BRepPrimAPIMakeBox, BRepPrimAPIMakeCylinder, BRepPrimAPIMakeOneAxis, BRepPrimAPIMakePrism,
-    BRepPrimAPIMakeSphere,
 };
 use martensite_tktopalgo::brep_builder_api::{
     BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeFace, BRepBuilderAPIMakePolygon,
-    BRepBuilderAPIMakeShape, BRepBuilderAPIMakeSolid, BRepBuilderAPIMakeWire, BRepBuilderAPISewing,
+    BRepBuilderAPIMakeShape, BRepBuilderAPIMakeWire,
 };
 use martensite_tktopalgo::brep_check::BRepCheckAnalyzer;
 use martensite_tktopalgo::brep_gprop::BRepGProp;
-use martensite_tktopalgo::brep_lib::orient_closed_solid;
 use std::f64::consts::PI;
 
-fn assert_send_sync<T: Send + Sync>() {}
+fn pt(x: f64, y: f64, z: f64) -> Point3 {
+    Point3::new(x, y, z)
+}
+
+fn seg(a: Point3, b: Point3) -> Edge {
+    BRepBuilderAPIMakeEdge::from_points(a, b)
+        .unwrap()
+        .edge()
+        .unwrap()
+}
 
 fn unique_edges(shape: &Shape) -> Vec<Edge> {
     let mut ex = Explorer::new(shape, ShapeEnum::Edge, ShapeEnum::Shape).unwrap();
@@ -93,6 +95,41 @@ fn new_fillet(shape: &Shape) -> BRepFilletAPIMakeFillet {
     let mut api = BRepFilletAPIMakeFillet::new(shape, FilletShape::Rational).unwrap();
     api.set_params(1e-2, 1e-4, 1e-5, 1e-5, 1e-6, 1e-3);
     api
+}
+
+fn assert_faces_tolerances_and_history(
+    api: &mut BRepFilletAPIMakeFillet,
+    filleted_edge: &Edge,
+    max_tol: f64,
+) {
+    let shape = api.shape().unwrap().clone();
+    let mut ex_f = Explorer::new(&shape, ShapeEnum::Face, ShapeEnum::Shape).unwrap();
+    let mut face_count = 0;
+    while ex_f.more() {
+        let face = topods::face(ex_f.current()).unwrap();
+        assert!(!BRepTool::surface(&face).unwrap().is_null());
+        let tol = BRepTool::face_tolerance(&face).unwrap();
+        assert!(
+            tol.is_finite() && tol <= max_tol,
+            "face tol {tol} > {max_tol}"
+        );
+        let mut fp = GProps::new();
+        BRepGProp::surface_properties_eps(face.as_ref(), &mut fp, 1e-6, false).unwrap();
+        assert!(fp.mass() > 0.0, "degenerate zero-area face");
+        face_count += 1;
+        ex_f.next().unwrap();
+    }
+    assert!(face_count > 0);
+    for edge in unique_edges(&shape) {
+        let tol = BRepTool::edge_tolerance(&edge).unwrap();
+        assert!(
+            tol.is_finite() && tol <= max_tol,
+            "edge tol {tol} > {max_tol}"
+        );
+    }
+    assert!(api.nb_surfaces() >= 1);
+    assert!(!api.new_faces(1).unwrap().is_empty());
+    assert!(!api.generated(filleted_edge.as_ref()).unwrap().is_empty());
 }
 
 fn build_and_check(
@@ -162,17 +199,6 @@ fn v_radius_law(r_end: f64, r_mid: f64, length: f64) -> Handle<dyn LawFunction> 
     Handle::new(composite).into_upcast()
 }
 
-fn pt(x: f64, y: f64, z: f64) -> Point3 {
-    Point3::new(x, y, z)
-}
-
-fn seg(a: Point3, b: Point3) -> Edge {
-    BRepBuilderAPIMakeEdge::from_points(a, b)
-        .unwrap()
-        .edge()
-        .unwrap()
-}
-
 fn make_pocket_block() -> Shape {
     let block = BRepPrimAPIMakeBox::at_point(pt(-40., -40., 0.), 80., 80., 16.)
         .unwrap()
@@ -221,104 +247,69 @@ fn make_pocket_block() -> Shape {
         .clone()
 }
 
-fn make_side_face(pts: [Point3; 4], top_curve: &Handle<dyn GeomCurve>) -> Face {
-    let [fa, fb, ta, tb] = pts;
+fn make_rounded_corner_prism() -> Shape {
+    let ax = Axis2::with_x_direction(
+        pt(10., 4., 0.),
+        Direction3::new(0., 0., 1.).unwrap(),
+        Direction3::new(0., -1., 0.).unwrap(),
+    )
+    .unwrap();
+    let arc =
+        BRepBuilderAPIMakeEdge::from_circ_params(Circle3::new(ax, 4.0).unwrap(), 0.0, PI / 2.0)
+            .unwrap()
+            .edge()
+            .unwrap();
     let mut wb = BRepBuilderAPIMakeWire::new();
-    let top_e = BRepBuilderAPIMakeEdge::from_curve(top_curve)
-        .unwrap()
-        .edge()
-        .unwrap();
-    for e in [seg(fa, fb), seg(fb, tb), top_e, seg(ta, fa)] {
+    for e in [
+        seg(pt(0., 0., 0.), pt(10., 0., 0.)),
+        arc,
+        seg(pt(14., 4., 0.), pt(14., 14., 0.)),
+        seg(pt(14., 14., 0.), pt(0., 14., 0.)),
+        seg(pt(0., 14., 0.), pt(0., 0., 0.)),
+    ] {
         wb.add_edge(&e).unwrap();
     }
-    BRepBuilderAPIMakeFace::from_wire(&wb.wire().unwrap(), true)
+    let face = BRepBuilderAPIMakeFace::from_wire(&wb.wire().unwrap(), true)
         .unwrap()
         .face()
+        .unwrap();
+    BRepPrimAPIMakePrism::new(&face.into_shape(), Vector3::new(0., 0., 10.), false, true)
         .unwrap()
+        .shape()
+        .unwrap()
+        .clone()
 }
 
-fn make_bezier_dome_block() -> Shape {
-    const Z: [[f64; 4]; 4] = [
-        [4., 6., 7., 5.],
-        [6., 14., 12., 7.],
-        [5., 13., 16., 8.],
-        [3., 6., 8., 6.],
-    ];
-    let mut poles: Array2<'static, Point3> = Array2::with_bounds(1, 4, 1, 4).unwrap();
-    for (i, row) in Z.iter().enumerate() {
-        for (j, &z) in row.iter().enumerate() {
-            let p = pt(20.0 * (i as f64) / 3.0, 20.0 * (j as f64) / 3.0, z);
-            poles.set_value(i as i32 + 1, j as i32 + 1, p).unwrap();
+fn contour_vertices(api: &BRepFilletAPIMakeFillet, ic: i32) -> Vec<Vertex> {
+    let mut verts: Vec<Vertex> = Vec::new();
+    for j in 1..=api.nb_edges(ic).unwrap() {
+        let e = api.edge(ic, j).unwrap();
+        for v in [
+            topexp::first_vertex(&e, false),
+            topexp::last_vertex(&e, false),
+        ] {
+            if !verts.iter().any(|existing| existing.is_same(&v)) {
+                verts.push(v);
+            }
         }
     }
-    let top_surf: Handle<dyn GeomSurface> =
-        Handle::new(GeomBezierSurface::new(&poles).unwrap()).into_upcast();
-    let top_ref = top_surf.get().unwrap();
-    let top_face = BRepBuilderAPIMakeFace::from_surface(&top_surf, 1e-6)
-        .unwrap()
-        .face()
-        .unwrap();
-    let (p00, p10, p11, p01) = (
-        pt(0., 0., 0.),
-        pt(20., 0., 0.),
-        pt(20., 20., 0.),
-        pt(0., 20., 0.),
-    );
-    let (q00, q10, q11, q01) = (
-        pt(0., 0., 4.),
-        pt(20., 0., 3.),
-        pt(20., 20., 6.),
-        pt(0., 20., 5.),
-    );
-    let f_y0 = make_side_face([p00, p10, q00, q10], &top_ref.v_iso(0.0).unwrap());
-    let f_x20 = make_side_face([p10, p11, q10, q11], &top_ref.u_iso(1.0).unwrap());
-    let f_y20 = make_side_face([p11, p01, q11, q01], &top_ref.v_iso(1.0).unwrap());
-    let f_x0 = make_side_face([p01, p00, q01, q00], &top_ref.u_iso(0.0).unwrap());
-    let mut floor_poly = BRepBuilderAPIMakePolygon::new();
-    for p in [p00, p01, p11, p10] {
-        floor_poly.add_point(p).unwrap();
-    }
-    floor_poly.close().unwrap();
-    let f_floor = BRepBuilderAPIMakeFace::from_wire(&floor_poly.wire().unwrap(), true)
-        .unwrap()
-        .face()
-        .unwrap();
-    let mut sew = BRepBuilderAPISewing::new(1e-6, true, true, true, false);
-    for f in [top_face, f_y0, f_x20, f_y20, f_x0, f_floor] {
-        sew.add(&f.into_shape()).unwrap();
-    }
-    sew.perform(&ProgressRange::default()).unwrap();
-    let shell = topods::shell(sew.sewed_shape()).unwrap();
-    let mut solid = BRepBuilderAPIMakeSolid::from_shell(&shell)
-        .unwrap()
-        .solid()
-        .unwrap();
-    orient_closed_solid(&mut solid).unwrap();
-    solid.into_shape()
-}
-
-#[test]
-fn fillet_section_mode_is_send_and_sync() {
-    assert_send_sync::<FilletSectionMode>();
-    assert_eq!(
-        FilletSectionMode::default(),
-        FilletSectionMode::NormalSection
-    );
+    verts
 }
 
 #[test]
 fn brep_bench_variable_radius_edge() {
     let cube = cube10();
-    let edge = find_edge_between(&cube, Point3::new(10., 10., 0.), Point3::new(10., 10., 10.));
+    let edge = find_edge_between(&cube, pt(10., 10., 0.), pt(10., 10., 10.));
     let mut api = new_fillet(&cube);
-    add_oriented_radii(&mut api, &edge, Point3::new(10., 10., 0.), 1.0, 2.0);
+    add_oriented_radii(&mut api, &edge, pt(10., 10., 0.), 1.0, 2.0);
     build_and_check(&mut api, 994.9926238126071, 592.4995517137655, 1e-6);
+    assert_faces_tolerances_and_history(&mut api, &edge, 1e-2);
 }
 
 #[test]
 fn add_with_law_matches_variable_radius_edge_closed_form() {
     let cube = cube10();
-    let edge = find_edge_between(&cube, Point3::new(10., 10., 0.), Point3::new(10., 10., 10.));
+    let edge = find_edge_between(&cube, pt(10., 10., 0.), pt(10., 10., 10.));
     let (p1, _) = edge_endpoints(&edge);
     let (r_start, r_end) = if p1.z() < 5.0 { (1.0, 2.0) } else { (2.0, 1.0) };
     let linear = LawLinear::new();
@@ -327,22 +318,23 @@ fn add_with_law_matches_variable_radius_edge_closed_form() {
     let mut api = new_fillet(&cube);
     api.add_with_law(&law, &edge).unwrap();
     build_and_check(&mut api, 994.9926238126071, 592.4995517137655, 1e-6);
+    assert_faces_tolerances_and_history(&mut api, &edge, 1e-2);
 }
 
 #[test]
 fn brep_bench_variable_radius_concave_edge() {
     let l_pts = [
-        Point3::new(0., 0., 0.),
-        Point3::new(20., 0., 0.),
-        Point3::new(20., 0., 4.),
-        Point3::new(6., 0., 4.),
-        Point3::new(6., 0., 12.),
-        Point3::new(0., 0., 12.),
+        pt(0., 0., 0.),
+        pt(20., 0., 0.),
+        pt(20., 0., 4.),
+        pt(6., 0., 4.),
+        pt(6., 0., 12.),
+        pt(0., 0., 12.),
     ];
     let solid = polygon_prism(&l_pts, Vector3::new(0., 10., 0.));
-    let edge = find_edge_between(&solid, Point3::new(6., 0., 4.), Point3::new(6., 10., 4.));
+    let edge = find_edge_between(&solid, pt(6., 0., 4.), pt(6., 10., 4.));
     let mut api = new_fillet(&solid);
-    add_oriented_radii(&mut api, &edge, Point3::new(6., 0., 4.), 1.0, 3.0);
+    add_oriented_radii(&mut api, &edge, pt(6., 0., 4.), 1.0, 3.0);
     build_and_check(&mut api, 1289.299412919444, 889.6185084327392, 1e-6);
 }
 
@@ -351,7 +343,7 @@ fn brep_bench_variable_radius_obtuse_edge() {
     let hex: Vec<Point3> = (0..6)
         .map(|k| {
             let a = f64::from(k) * PI / 3.0;
-            Point3::new(
+            pt(
                 6.0 * martensite_cmath::cos(a),
                 6.0 * martensite_cmath::sin(a),
                 0.0,
@@ -359,16 +351,16 @@ fn brep_bench_variable_radius_obtuse_edge() {
         })
         .collect();
     let solid = polygon_prism(&hex, Vector3::new(0., 0., 10.));
-    let edge = find_edge_between(&solid, Point3::new(6., 0., 0.), Point3::new(6., 0., 10.));
+    let edge = find_edge_between(&solid, pt(6., 0., 0.), pt(6., 0., 10.));
     let mut api = new_fillet(&solid);
-    add_oriented_radii(&mut api, &edge, Point3::new(6., 0., 0.), 1.0, 4.0);
+    add_oriented_radii(&mut api, &edge, pt(6., 0., 0.), 1.0, 4.0);
     build_and_check(&mut api, 931.5448315358009, 543.4750692845354, 1e-6);
 }
 
 #[test]
 fn brep_bench_variable_radius_semicircular_rim() {
     let ax = Axis2::with_x_direction(
-        Point3::new(0., 0., 0.),
+        pt(0., 0., 0.),
         Direction3::new(0., 0., 1.).unwrap(),
         Direction3::new(0., -1., 0.).unwrap(),
     )
@@ -386,16 +378,16 @@ fn brep_bench_variable_radius_semicircular_rim() {
         })
         .expect("semicircular top rim edge");
     let mut api = new_fillet(&solid);
-    add_oriented_radii(&mut api, &rim, Point3::new(0., -5., 6.), 1.0, 2.0);
+    add_oriented_radii(&mut api, &rim, pt(0., -5., 6.), 1.0, 2.0);
     build_and_check(&mut api, 228.31860381364436, 221.09030860032684, 1e-6);
 }
 
 #[test]
 fn brep_bench_variable_radius_to_a_point() {
     let cube = cube10();
-    let edge = find_edge_between(&cube, Point3::new(10., 10., 0.), Point3::new(10., 10., 10.));
+    let edge = find_edge_between(&cube, pt(10., 10., 0.), pt(10., 10., 10.));
     let mut api = new_fillet(&cube);
-    add_oriented_radii(&mut api, &edge, Point3::new(10., 10., 0.), 2.0, 0.0);
+    add_oriented_radii(&mut api, &edge, pt(10., 10., 0.), 2.0, 0.0);
     build_and_check(&mut api, 997.1386421786326, 594.8778376869467, 1e-6);
 }
 
@@ -431,78 +423,70 @@ fn brep_bench_pocket_floor_round_eased_through_tighter_corners() {
 }
 
 #[test]
-fn brep_bench_spherical_octant_variable_round() {
-    let outer = BRepPrimAPIMakeSphere::with_latitudes_angle(8.0, 0.0, PI / 2.0, PI / 2.0)
-        .unwrap()
-        .solid()
-        .unwrap()
-        .into_shape();
-    let inner = BRepPrimAPIMakeSphere::with_latitudes_angle(2.0, 0.0, PI / 2.0, PI / 2.0)
-        .unwrap()
-        .solid()
-        .unwrap()
-        .into_shape();
-    let octant = BRepAlgoAPICut::from_shapes(&outer, &inner)
-        .unwrap()
-        .shape()
-        .clone();
-    let edge = find_edge_between(&octant, Point3::new(0., 0., 2.), Point3::new(0., 0., 8.));
-    let mut api = new_fillet(&octant);
-    api.set_section_mode(FilletSectionMode::RollingBall);
-    assert_eq!(api.section_mode(), FilletSectionMode::RollingBall);
-    let r_inner = 2.0 / 2.0_f64.sqrt();
-    let r_outer = 8.0 / 2.0_f64.sqrt();
-    add_oriented_radii(&mut api, &edge, Point3::new(0., 0., 2.), r_inner, r_outer);
-    build_and_check(&mut api, 249.80520325878905, 234.21401532551496, 1e-6);
-}
-
-#[test]
-fn brep_bench_tee_of_two_cylinders() {
-    let bar_ax = Axis2::new(
-        Point3::new(-20., 0., 0.),
-        Direction3::new(1., 0., 0.).unwrap(),
-    )
-    .unwrap();
-    let bar = BRepPrimAPIMakeCylinder::with_axes(bar_ax, 6.0, 40.0)
-        .solid()
-        .unwrap()
-        .into_shape();
-    let stem = BRepPrimAPIMakeCylinder::new(3.0, 15.0)
-        .solid()
-        .unwrap()
-        .into_shape();
-    let tee = BRepAlgoAPIFuse::from_shapes(&bar, &stem)
-        .unwrap()
-        .shape()
-        .clone();
-    let junction: Vec<Edge> = unique_edges(&tee)
-        .into_iter()
-        .filter(|e| {
-            let m = edge_midpoint(e);
-            m.x().abs() < 3.5 && m.y().abs() < 3.5 && m.z() > 4.5 && m.z() < 7.0
-        })
-        .collect();
-    assert!(!junction.is_empty());
-    let mut api = new_fillet(&tee);
-    api.set_section_mode(FilletSectionMode::RollingBall);
-    for edge in &junction {
-        api.add_with_radius(1.0, edge).unwrap();
-    }
-    build_and_check(&mut api, 4786.206212384999, 1906.16972839, 1e-6);
-}
-
-#[test]
-fn brep_bench_bezier_dome_one_edge() {
-    let solid = make_bezier_dome_block();
-    let top_y0 = unique_edges(&solid)
-        .into_iter()
-        .find(|e| {
-            let m = edge_midpoint(e);
-            m.y().abs() < 1e-3 && m.z() > 1.0 && m.x() > 1.0 && m.x() < 19.0
-        })
-        .expect("top y=0 Bezier edge");
+fn multi_edge_collinear_linear_ramp_emits_exact_law_linear() {
+    let solid = make_rounded_corner_prism();
+    let e1 = find_edge_between(&solid, pt(0., 0., 10.), pt(10., 0., 10.));
     let mut api = new_fillet(&solid);
-    api.set_section_mode(FilletSectionMode::RollingBall);
-    api.add_with_radius(1.0, &top_y0).unwrap();
-    build_and_check(&mut api, 3149.170713175, 1307.507498975, 1e-6);
+    api.add(&e1).unwrap();
+    assert_eq!(api.nb_edges(1).unwrap(), 3);
+    let slope = 0.05;
+    for v in contour_vertices(&api, 1) {
+        let s = api.abscissa(1, &v).unwrap();
+        api.set_radius_on_vertex(1.0 + slope * s, 1, &v).unwrap();
+    }
+    api.build(&ProgressRange::default()).unwrap();
+    assert!(api.is_done());
+    let shape = api.shape().unwrap().clone();
+    let check = BRepCheckAnalyzer::new(&shape, true, false, false).unwrap();
+    assert!(
+        check.is_valid().unwrap(),
+        "multi-edge ramp failed BRepCheck"
+    );
+    let law_handle = api.get_law(1, &e1).unwrap();
+    let law = law_handle.get().expect("elementary law on edge 1");
+    let total_len = api.length(1).unwrap();
+    for frac in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        let s = frac * total_len;
+        let (r, dr) = law.d1(s).unwrap();
+        assert!((r - (1.0 + slope * s)).abs() < 1e-10, "r({s}) = {r}");
+        assert!(
+            (dr - slope).abs() < 1e-10,
+            "dr({s}) = {dr}, expected {slope}"
+        );
+    }
+    let mut vp = GProps::new();
+    BRepGProp::volume_properties_eps(&shape, &mut vp, 1e-8, false, false).unwrap();
+    let expected_vol = 1909.709539206299;
+    let rel_err = (vp.mass() - expected_vol).abs() / expected_vol;
+    assert!(
+        rel_err < 1e-5,
+        "vol {} expected {expected_vol} (rel {rel_err:.3e})",
+        vp.mass()
+    );
+    assert_faces_tolerances_and_history(&mut api, &e1, 1e-2);
+}
+
+#[test]
+fn non_collinear_three_point_bump_keeps_bell_interpolation() {
+    let cube = cube10();
+    let edge = find_edge_between(&cube, pt(10., 10., 0.), pt(10., 10., 10.));
+    let mut api = new_fillet(&cube);
+    let pairs = [
+        Point2::new(0.0, 1.0),
+        Point2::new(0.5, 2.0),
+        Point2::new(1.0, 1.0),
+    ];
+    api.add_with_pairs(&pairs, &edge).unwrap();
+    api.build(&ProgressRange::default()).unwrap();
+    assert!(api.is_done());
+    let law_handle = api.get_law(1, &edge).unwrap();
+    let law = law_handle.get().expect("elementary law");
+    let (r0, dr0) = law.d1(0.0).unwrap();
+    let (r_mid, _) = law.d1(5.0).unwrap();
+    assert!((r0 - 1.0).abs() < 1e-9);
+    assert!((r_mid - 2.0).abs() < 1e-9);
+    assert!(
+        dr0.abs() < 1e-6,
+        "expected zero end slope from LawInterpol, got {dr0}"
+    );
 }

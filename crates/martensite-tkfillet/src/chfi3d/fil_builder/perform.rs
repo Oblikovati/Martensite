@@ -7,6 +7,7 @@ use super::{
 use crate::blend::{BlendAppFunction, BlendFuncInv, BlendFunction};
 use crate::blend_func::{
     AsymFillet, ChamfInv, ConstRad, ConstRadInv, EvolRad, EvolRadInv, GenChamfInvFunction,
+    SECTION_LAW_DECLINE,
 };
 use crate::brep_blend::{BRepBlendWalking, SharedAppFunction, WalkingDomain};
 use crate::chfi_ds::{ElSpine, Shared, SpineHandle, SurfDataHandle, lock, shared};
@@ -20,6 +21,36 @@ use martensite_tkmath::gp::Point3;
 use martensite_tkmath::math::Vector;
 
 const NOT_FILLET: &str = "PerformSurf : this is not the spine of a fillet";
+
+/// Rejects non-circular section laws and asymmetric setbacks when `RollingBall` mode is
+/// active, naming the offending configuration with `SECTION_LAW_DECLINE`.
+pub(super) fn check_rolling_ball_law(
+    mode: FilletSectionMode,
+    spine: &SpineHandle,
+    operation: &str,
+) -> Result<(), Failure> {
+    if mode != FilletSectionMode::RollingBall {
+        return Ok(());
+    }
+    if let Some((d1, d2)) = setback_distances_of(spine) {
+        return Err(Failure::with_message(
+            SECTION_LAW_DECLINE,
+            &format!(
+                "{operation}: asymmetric setbacks ({d1}, {d2}) are unsupported in RollingBall mode; expected SectionLaw::Circular with symmetric radius"
+            ),
+        ));
+    }
+    let law = section_law_of(spine);
+    if law.is_circular() {
+        return Ok(());
+    }
+    Err(Failure::with_message(
+        SECTION_LAW_DECLINE,
+        &format!(
+            "{operation}: non-circular section law {law:?} is unsupported in RollingBall mode; expected SectionLaw::Circular"
+        ),
+    ))
+}
 
 /// Projects `p` onto `s` starting from `(u, v)` to seed an asymmetric first section.
 fn locate_on_surface(
@@ -94,13 +125,13 @@ impl ChFi3dFilBuilder {
         par: f64,
         soldep: &mut Vector<'static>,
     ) -> Result<(bool, State, State), Failure> {
+        check_rolling_ball_law(self.section_mode, spine, "PerformFirstSection")?;
         let tol_guide = hguide.resolution(self.base.tolapp3d)?;
         let s1: Handle<dyn Adaptor3dSurface> = hs1.upcast();
         let s2: Handle<dyn Adaptor3dSurface> = hs2.upcast();
         let guide: Handle<dyn Adaptor3dCurve> = hguide.upcast();
         let mut walk = BRepBlendWalking::new(&s1, &s2, i1, i2, hguide);
         let tols = (self.base.tolapp3d, tol_guide);
-        let rolling = self.section_mode == FilletSectionMode::RollingBall;
         if let Some((d1, d2)) = setback_distances_of(spine) {
             let mut func = AsymFillet::new(&s1, &s2, &guide);
             func.set_distances(d1, d2, choix);
@@ -122,14 +153,14 @@ impl ChFi3dFilBuilder {
             func.set_radius(rad, choix);
             func.set_shape(self.section_shape);
             func.set_section_law(section_law_of(spine));
-            func.set_rolling_ball(rolling);
+            func.set_section_mode(self.section_mode);
             walk.perform_first_section(&mut func, par, soldep, tols)
         } else {
             let mut func = EvolRad::new(&s1, &s2, &guide, &law_of(spine, hguide)?)?;
             func.set_choix(choix);
             func.set_shape(self.section_shape);
             func.set_section_law(section_law_of(spine));
-            func.set_rolling_ball(rolling);
+            func.set_section_mode(self.section_mode);
             walk.perform_first_section(&mut func, par, soldep, tols)
         }
     }
@@ -144,6 +175,7 @@ impl ChFi3dFilBuilder {
         call: &SurfCall<'_>,
         out: &mut SurfOut,
     ) -> Result<bool, Failure> {
+        check_rolling_ball_law(self.section_mode, call.spine, "PerformSurf")?;
         let data = seq
             .first()
             .cloned()
@@ -166,7 +198,6 @@ impl ChFi3dFilBuilder {
             soldep: call.soldep,
             rec: (call.rec_on_s1, call.rec_on_s2),
         };
-        let rolling = self.section_mode == FilletSectionMode::RollingBall;
         let lin = if let Some((d1, d2)) = setback_distances_of(call.spine) {
             let mut func = AsymFillet::new(&s1, &s2, &guide);
             let mut finv = ChamfInv::new(&s1, &s2, &guide);
@@ -181,8 +212,8 @@ impl ChFi3dFilBuilder {
             finv.set_radius(rad, call.choix);
             func.set_shape(self.section_shape);
             func.set_section_law(section_law_of(call.spine));
-            func.set_rolling_ball(rolling);
-            finv.set_rolling_ball(rolling);
+            func.set_section_mode(self.section_mode);
+            finv.set_section_mode(self.section_mode);
             self.walk_and_store(&data, &ccall, shared(func), &mut finv, out, or)?
         } else {
             let law = law_of(call.spine, call.guide)?;
@@ -192,8 +223,8 @@ impl ChFi3dFilBuilder {
             finv.set_choix(call.choix);
             func.set_shape(self.section_shape);
             func.set_section_law(section_law_of(call.spine));
-            func.set_rolling_ball(rolling);
-            finv.set_rolling_ball(rolling);
+            func.set_section_mode(self.section_mode);
+            finv.set_section_mode(self.section_mode);
             self.walk_and_store(&data, &ccall, shared(func), &mut finv, out, or)?
         };
         let Some((lin, maybesingular)) = lin else {

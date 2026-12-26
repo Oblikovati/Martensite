@@ -10,6 +10,7 @@ use super::section_law::SectionLaw;
 use super::section_solve::{TangentSolve, solve_tangents_gauss};
 use super::two_surfaces::{CircleSection, Radii, SurfaceScratch, TwoSurfaceCore};
 use crate::blend_func::const_rad::traits::impl_two_surface_function;
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
@@ -89,10 +90,10 @@ impl EvolRad {
         self.core.law = law;
     }
 
-    /// Enables or disables 3D rolling-ball canal-surface mode (unprojected surface normals
-    /// and sphere-envelope characteristic circles); `function.set_rolling_ball(true)`.
-    pub fn set_rolling_ball(&mut self, enable: bool) {
-        self.core.rolling_ball = enable;
+    /// Selects the cross-section mode (`NormalSection` or `RollingBall`);
+    /// `function.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.core.section_mode = mode;
     }
 
     pub(super) fn radii(&self) -> Radii {
@@ -133,7 +134,7 @@ impl EvolRad {
         if !state.t_ok && !self.position_guide_and_law(scratch, state.t, order, by_param)? {
             return Ok(false);
         }
-        let dns_at_order2 = self.core.rolling_ball;
+        let dns_at_order2 = self.core.is_rolling_ball();
         if !state.x_ok
             && !self
                 .core
@@ -183,9 +184,9 @@ impl EvolRad {
         }
         let solution = self.gauss_tangents(tol)?;
         self.core.apply_tangents(solution);
-        let angle = self.core.current_angle(self.radii());
+        let (angle, rho) = self.core.current_angle_and_radius(self.radii())?;
         self.core.record_angle(angle);
-        let length = (angle * self.ray).abs();
+        let length = (angle * rho).abs();
         if length < self.lengthmin {
             self.lengthmin = length;
         }
@@ -220,7 +221,7 @@ impl EvolRad {
         param: f64,
         uv: [f64; 4],
     ) -> Result<(f64, f64, Circle3), Failure> {
-        let order = if self.core.rolling_ball { 1 } else { 0 };
+        let order = if self.core.is_rolling_ball() { 1 } else { 0 };
         self.compute_values(&TwoSurfaceCore::uv_vector(uv)?, order, true, param)?;
         let CircleSection { pdeb, pfin, circle } = self.core.section_circle_impl(self.radii())?;
         Ok((pdeb, pfin, circle))

@@ -27,7 +27,6 @@ use super::mixed_corner::MixedCornerOrder;
 use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw, SectionShape};
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
-use martensite_tkbool::top_ope_brep_ds::{TopOpeBRepDSDataStructure, TopOpeBRepDSHDataStructure};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Shape, Vertex};
 use martensite_tkernel::standard::{Failure, Handle};
@@ -217,15 +216,8 @@ impl ChFi3dFilBuilder {
         if !self.base.my_list_stripe.is_empty() {
             self.base.update_tolesp()?;
             match super::convex_polyhedron::try_compute_convex_polyhedron(self) {
-                Ok(Some(result)) => {
-                    self.base.reset()?;
-                    self.base.my_ds = Handle::new(TopOpeBRepDSHDataStructure::new());
-                    self.base.ds = TopOpeBRepDSDataStructure::new();
-                    self.base.ds_moved = true;
-                    self.base.my_shape_result = result;
-                    self.base.done = true;
-                    self.base.hasresult = false;
-                    return Ok(());
+                Ok(Some(outcome)) => {
+                    return super::convex_polyhedron::apply_convex_polyhedron_result(self, outcome);
                 }
                 Ok(None) => {}
                 Err(err) => {

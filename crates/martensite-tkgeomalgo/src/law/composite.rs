@@ -164,13 +164,15 @@ impl LawComposite {
         let old_addr = fields.curfunc.object_address();
         let result = edit(&mut fields.curfunc);
         let replacement = fields.curfunc.clone();
-        if replacement.object_address() != old_addr {
-            for entry in fields.funclist.iter_mut() {
-                if entry.object_address() == old_addr {
-                    *entry = replacement;
-                    break;
-                }
-            }
+        if replacement.object_address() == old_addr {
+            return Ok(result);
+        }
+        if let Some(entry) = fields
+            .funclist
+            .iter_mut()
+            .find(|entry| entry.object_address() == old_addr)
+        {
+            *entry = replacement;
         }
         Ok(result)
     }

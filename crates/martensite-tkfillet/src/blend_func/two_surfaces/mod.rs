@@ -22,6 +22,7 @@ use super::linalg::vector;
 use super::normal_terms::SurfaceJet;
 use super::section_law::SectionLaw;
 use super::section_solve::Equations;
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkmath::convert::ParameterisationType;
@@ -160,9 +161,9 @@ pub(crate) struct TwoSurfaceCore {
     /// The section law (#698); circular by default.
     pub law: SectionLaw,
     pub tconv: ParameterisationType,
-    /// Use exact 3D surface normals (and canal characteristic circles for evolutive radii)
-    /// instead of normals projected into the guide normal plane.
-    pub rolling_ball: bool,
+    /// Cross-section mode: normal-section (guide-projected normals) or exact 3D
+    /// rolling-ball (unprojected normals and sphere-envelope canal characteristic circles).
+    pub section_mode: FilletSectionMode,
 }
 
 impl TwoSurfaceCore {
@@ -198,13 +199,18 @@ impl TwoSurfaceCore {
             shape: SectionShape::Rational,
             law: SectionLaw::Circular,
             tconv: ParameterisationType::TgtThetaOver2,
-            rolling_ball: false,
+            section_mode: FilletSectionMode::NormalSection,
         })
+    }
+
+    /// Whether this function uses exact 3D rolling-ball geometry.
+    pub(crate) fn is_rolling_ball(&self) -> bool {
+        self.section_mode == FilletSectionMode::RollingBall
     }
 
     /// Whether this function is in 3D rolling-ball canal mode (evolutive radius).
     pub(crate) fn is_rolling_evolutive(&self, radii: Radii) -> bool {
-        self.rolling_ball && radii.is_evolutive()
+        self.is_rolling_ball() && radii.is_evolutive()
     }
 
     /// The tangent query of a class: StandardDomainError with `message` on a tangency

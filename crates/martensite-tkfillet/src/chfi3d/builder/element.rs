@@ -3,6 +3,7 @@
 use super::ChFi3dBuilder;
 use super::extremity::tangent_on_vertex;
 use crate::chfi_ds::{Map, SpineHandle, State, lock};
+use crate::chfi3d::tangency::is_tangent_faces_with_angle;
 use crate::chfi3d::{conexfaces, define_connect_type, is_tangent_faces};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
@@ -250,6 +251,11 @@ pub(super) fn make_offset_edge(
     BRepLibMakeEdge::from_curve_params(&int_curve, params[0], params[1])?.edge()
 }
 
+/// Maximum G1 normal-angle threshold in radians (~0.286 deg) for accepting an explicit
+/// fillet seed edge: allows nearly-flat sharp ridges (such as 179.0 deg and 179.5 deg)
+/// under default tolerances while keeping genuine tangent edges skipped (#699).
+const SEED_TANGENCY_MAX_ANGLE: f64 = 5.0e-3;
+
 impl ChFi3dBuilder {
     /// The two faces of an edge from the edge-face map (StandardConstructionError beyond
     /// two); false when there are less than two.
@@ -308,6 +314,23 @@ impl ChFi3dBuilder {
         Ok(self.my_ef_map.find_from_key(e.as_ref())?.iter().count())
     }
 
+    /// Whether the initial seed edge of `spine` is G1-tangent between `ff1` and `ff2`:
+    /// fillet contours use `self.angular.min(SEED_TANGENCY_MAX_ANGLE)` while chamfer
+    /// contours keep legacy `is_tangent_faces` (`0.1` rad) (#699).
+    fn seed_edge_is_tangent(
+        &self,
+        spine: &SpineHandle,
+        edge: &Edge,
+        ff1: &Face,
+        ff2: &Face,
+    ) -> Result<bool, Failure> {
+        if lock(spine).as_fil_spine().is_none() {
+            return is_tangent_faces(edge, ff1, ff2, Continuity::G1);
+        }
+        let angle = self.angular.min(SEED_TANGENCY_MAX_ANGLE);
+        is_tangent_faces_with_angle(edge, ff1, ff2, Continuity::G1, angle)
+    }
+
     /// `PerformElement(CElement, Offset, theFirstFace)`: the contour of the first edge of
     /// the spine, extended by the tangent edges on both sides, with the faces of each edge
     /// in order and, for a positive offset, the offset edges; false for a degenerated
@@ -324,7 +347,7 @@ impl ChFi3dBuilder {
             return Ok(false);
         }
         let (mut ff1, mut ff2) = conexfaces(&ec, &self.my_ef_map)?;
-        if ff1.is_null() || ff2.is_null() || is_tangent_faces(&ec, &ff1, &ff2, Continuity::G1)? {
+        if ff1.is_null() || ff2.is_null() || self.seed_edge_is_tangent(spine, &ec, &ff1, &ff2)? {
             return Ok(false);
         }
         let mut first_face = ff1.clone();

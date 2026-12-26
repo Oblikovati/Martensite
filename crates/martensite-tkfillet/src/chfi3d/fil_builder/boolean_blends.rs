@@ -8,7 +8,7 @@ use super::boolean_blends_swallow::detect_swallowed_faces;
 use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw};
 use crate::chfi_ds::{ErrorStatus, Map, SpineHandle, StripeHandle, TypeOfConcavity, lock};
 use crate::chfi3d::builder::ChFi3dBuilderOps;
-use crate::chfi3d::conexfaces;
+use crate::chfi3d::{CANAL_ENVELOPE_DECLINE, ROLLING_BALL_DECLINE, conexfaces};
 use crate::face_blend::{BallSide, FaceBlend, FaceBlendOptions, apply_region};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_tools;
@@ -377,7 +377,12 @@ impl ChFi3dFilBuilder {
                 self.finish_boolean_blends(original_stripes, result);
                 Ok(())
             }
-            Err(err) if err.exception_type() == SECTION_LAW_DECLINE => {
+            Err(err)
+                if matches!(
+                    err.exception_type(),
+                    SECTION_LAW_DECLINE | CANAL_ENVELOPE_DECLINE | ROLLING_BALL_DECLINE
+                ) =>
+            {
                 self.base.my_list_stripe = original_stripes;
                 Err(err)
             }

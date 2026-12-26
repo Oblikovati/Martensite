@@ -4,9 +4,18 @@
 //! - Evolutive-radius rolling ball (canal surface / sphere envelope): characteristic circle
 //!   `(M, rho, n_char, u1_char, u2_char)` and its exact analytical 1st derivatives.
 use super::super::linalg::point_from;
+use crate::chfi3d::CANAL_ENVELOPE_DECLINE;
 use martensite_tkernel::standard::Failure;
 use martensite_tkgeomalgo::geom_fill::{CircleD0, CircleD1};
 use martensite_tkmath::gp::{Point3, Vector3};
+
+/// A vector with its 1st and 2nd derivatives along the guide parameter.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct VectorJet2 {
+    pub v: Vector3,
+    pub dv: Vector3,
+    pub d2v: Vector3,
+}
 
 /// Below this magnitude `u1 x u2` or `C'(t)` is treated as degenerate.
 const CROSS_EPS: f64 = 1.0e-12;
@@ -72,18 +81,13 @@ pub(super) fn oriented_const_normal_d1(
 }
 
 /// Constant-radius rolling-ball section normal and its 1st and 2nd derivatives along the guide.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn oriented_const_normal_d2(
-    u1: Vector3,
-    du1: Vector3,
-    d2u1: Vector3,
-    u2: Vector3,
-    du2: Vector3,
-    d2u2: Vector3,
+    u1: VectorJet2,
+    u2: VectorJet2,
     np_ref: Vector3,
     fallback: Vector3,
 ) -> (Vector3, Vector3, Vector3) {
-    let w = u1.crossed(u2);
+    let w = u1.v.crossed(u2.v);
     let mag = w.magnitude();
     if mag < CROSS_EPS {
         return (
@@ -93,22 +97,31 @@ pub(super) fn oriented_const_normal_d2(
         );
     }
     let sign = if w.dot(np_ref) >= 0.0 { 1.0 } else { -1.0 };
-    let inv = 1.0 / mag;
-    let inv2 = inv * inv;
-    let inv3 = inv2 * inv;
-    let dw = du1.crossed(u2) + u1.crossed(du2);
-    let d2w = d2u1.crossed(u2) + 2.0 * du1.crossed(du2) + u1.crossed(d2u2);
+    let dw = u1.dv.crossed(u2.v) + u1.v.crossed(u2.dv);
+    let d2w = u1.d2v.crossed(u2.v) + 2.0 * u1.dv.crossed(u2.dv) + u1.v.crossed(u2.d2v);
+    unit_vector_d2(w, dw, d2w, sign / mag)
+}
+
+/// Evaluates `(n, n', n'')` for `n = sign * w / |w|` given `signed_inv = sign / |w|`.
+fn unit_vector_d2(
+    w: Vector3,
+    dw: Vector3,
+    d2w: Vector3,
+    signed_inv: f64,
+) -> (Vector3, Vector3, Vector3) {
+    let inv2 = signed_inv * signed_inv;
+    let signed_inv3 = signed_inv * inv2;
     let a = w.dot(dw);
     let b = dw.square_magnitude() + w.dot(d2w);
-    let n = (sign * inv) * w;
+    let n = signed_inv * w;
     let mut dn = Vector3::default();
-    dn.set_linear_form(sign * inv, dw, -sign * inv3 * a, w);
+    dn.set_linear_form(signed_inv, dw, -signed_inv3 * a, w);
     let mut d2n = Vector3::default();
     d2n.set_linear_form_three(
         [
-            sign * inv,
-            -2.0 * sign * inv3 * a,
-            sign * inv3 * (3.0 * inv2 * a * a - b),
+            signed_inv,
+            -2.0 * signed_inv3 * a,
+            signed_inv3 * (3.0 * inv2 * a * a - b),
         ],
         [d2w, dw, w],
     );
@@ -155,46 +168,56 @@ struct CanalKinematics {
     circle: CircleD0,
 }
 
-fn canal_kinematics(inp: &CanalInputsD0) -> Result<CanalKinematics, Failure> {
-    let v = inp.d_center.magnitude();
+/// Validates ball-center speed `|C'|` and envelope ratio `s = R'/|C'|`, returning `(v, T, s)`.
+fn validate_canal_speed(d_center: Vector3, dr: f64) -> Result<(f64, Vector3, f64), Failure> {
+    let v = d_center.magnitude();
     if v < CROSS_EPS {
         return Err(Failure::with_message(
-            "Standard_DomainError",
+            CANAL_ENVELOPE_DECLINE,
             &format!("CanalCircle: zero ball center speed |C'| = {v}; expected |C'| > {CROSS_EPS}"),
         ));
     }
-    let t = inp.d_center / v;
-    let s = inp.dr / v;
+    let t = d_center / v;
+    let s = dr / v;
     if s.abs() >= ENVELOPE_LIMIT {
         return Err(Failure::with_message(
-            "Standard_DomainError",
+            CANAL_ENVELOPE_DECLINE,
             &format!(
-                "CanalCircle: |R'/|C'|| = {} >= 1 (envelope singular); expected |R'/|C'|| < 1",
+                "CanalCircle: |R'/|C'|| = {} >= {ENVELOPE_LIMIT} (envelope singular/supersonic); expected |R'/|C'|| < 1",
                 s.abs()
             ),
         ));
     }
-    let c = (1.0 - s * s).sqrt();
-    let m = point_from(inp.center.xyz() - (inp.r * s) * *t.xyz());
-    let rho = inp.r * c;
-    let u1_char = (inp.u1_ball + s * t) / c;
-    let u2_char = (inp.u2_ball + s * t) / c;
-    let dot_ref = t.dot(inp.np_ref);
-    let orient = if dot_ref.abs() >= CROSS_EPS {
-        if dot_ref >= 0.0 { 1.0 } else { -1.0 }
-    } else if u1_char.crossed(u2_char).dot(t) >= 0.0 {
+    Ok((v, t, s))
+}
+
+/// Orientation sign (`+1` or `-1`) aligning characteristic plane normal `T` with `np_ref`.
+fn canal_orientation(t: Vector3, u1_char: Vector3, u2_char: Vector3, np_ref: Vector3) -> f64 {
+    let dot_ref = t.dot(np_ref);
+    if dot_ref.abs() >= CROSS_EPS {
+        return if dot_ref >= 0.0 { 1.0 } else { -1.0 };
+    }
+    if u1_char.crossed(u2_char).dot(t) >= 0.0 {
         1.0
     } else {
         -1.0
-    };
-    let n_char = orient * t;
+    }
+}
+
+fn canal_kinematics(inp: &CanalInputsD0) -> Result<CanalKinematics, Failure> {
+    let (v, t, s) = validate_canal_speed(inp.d_center, inp.dr)?;
+    let c = (1.0 - s * s).sqrt();
+    let m = point_from(inp.center.xyz() - (inp.r * s) * *t.xyz());
+    let u1_char = (inp.u1_ball + s * t) / c;
+    let u2_char = (inp.u2_ball + s * t) / c;
+    let orient = canal_orientation(t, u1_char, u2_char, inp.np_ref);
     let circle = CircleD0 {
         ns1: u1_char,
         ns2: u2_char,
-        nplan: n_char,
+        nplan: orient * t,
         pts1: inp.pts1,
         pts2: inp.pts2,
-        rayon: rho,
+        rayon: inp.r * c,
         center: m,
     };
     Ok(CanalKinematics {
@@ -212,6 +235,16 @@ pub(super) fn canal_circle_d0(inp: &CanalInputsD0) -> Result<CircleD0, Failure> 
     Ok(canal_kinematics(inp)?.circle)
 }
 
+/// Derivative of the characteristic circle center `M = C - R * s * T`.
+fn canal_center_d1(d0: &CanalInputsD0, k: &CanalKinematics, dt: Vector3, ds: f64) -> Vector3 {
+    let mut dm = Vector3::default();
+    dm.set_linear_form_three(
+        [1.0, -(d0.dr * k.s + d0.r * ds), -(d0.r * k.s)],
+        [d0.d_center, k.t, dt],
+    );
+    dm
+}
+
 /// Computes the characteristic circle and its exact 1st derivatives along the guide.
 pub(super) fn canal_circle_d1(inp: &CanalInputsD1) -> Result<CircleD1, Failure> {
     let k = canal_kinematics(&inp.d0)?;
@@ -220,23 +253,17 @@ pub(super) fn canal_circle_d1(inp: &CanalInputsD1) -> Result<CircleD1, Failure> 
     let dt = (inp.d2_center - dv * k.t) / k.v;
     let ds = (d2r * k.v - dr * dv) / (k.v * k.v);
     let dc = -k.s * ds / k.c;
-    let d_rho = dr * k.c + r * dc;
-    let mut dm = Vector3::default();
-    dm.set_linear_form_three(
-        [1.0, -(dr * k.s + r * ds), -(r * k.s)],
-        [inp.d0.d_center, k.t, dt],
-    );
-    let dn_char = k.orient * dt;
+    let dm = canal_center_d1(&inp.d0, &k, dt, ds);
     let du1_char = (inp.du1_ball + ds * k.t + k.s * dt - dc * k.circle.ns1) / k.c;
     let du2_char = (inp.du2_ball + ds * k.t + k.s * dt - dc * k.circle.ns2) / k.c;
     Ok(CircleD1 {
         circle: k.circle,
         dn1w: du1_char,
         dn2w: du2_char,
-        dnplan: dn_char,
+        dnplan: k.orient * dt,
         tang1: inp.tang1,
         tang2: inp.tang2,
-        d_rayon: d_rho,
+        d_rayon: dr * k.c + r * dc,
         d_center: dm,
     })
 }
@@ -268,8 +295,20 @@ mod tests {
         let d2u1 = (u1(t0 + h) - 2.0 * u1(t0) + u1(t0 - h)) / (h * h);
         let du2 = (u2(t0 + h) - u2(t0 - h)) / (2.0 * h);
         let d2u2 = (u2(t0 + h) - 2.0 * u2(t0) + u2(t0 - h)) / (h * h);
-        let (n, dn, d2n) =
-            oriented_const_normal_d2(u1(t0), du1, d2u1, u2(t0), du2, d2u2, np_ref, np_ref);
+        let (n, dn, d2n) = oriented_const_normal_d2(
+            VectorJet2 {
+                v: u1(t0),
+                dv: du1,
+                d2v: d2u1,
+            },
+            VectorJet2 {
+                v: u2(t0),
+                dv: du2,
+                d2v: d2u2,
+            },
+            np_ref,
+            np_ref,
+        );
         let np = oriented_const_normal_d0(u1(t0 + h), u2(t0 + h), np_ref, np_ref);
         let nm = oriented_const_normal_d0(u1(t0 - h), u2(t0 - h), np_ref, np_ref);
         let dn_fd = (np - nm) / (2.0 * h);
@@ -387,8 +426,8 @@ mod tests {
     }
 
     #[test]
-    fn canal_circle_rejects_singular_envelope() {
-        let inp = CanalInputsD0 {
+    fn canal_circle_rejects_singular_and_zero_speed_envelope() {
+        let supersonic = CanalInputsD0 {
             pts1: Point3::default(),
             pts2: Point3::default(),
             center: Point3::default(),
@@ -399,6 +438,15 @@ mod tests {
             dr: 1.0,
             np_ref: Vector3::new(0.0, 0.0, 1.0),
         };
-        assert!(canal_circle_d0(&inp).is_err());
+        let err = canal_circle_d0(&supersonic).unwrap_err();
+        assert_eq!(err.exception_type(), CANAL_ENVELOPE_DECLINE);
+
+        let zero_speed = CanalInputsD0 {
+            d_center: Vector3::default(),
+            dr: 0.0,
+            ..supersonic
+        };
+        let err = canal_circle_d0(&zero_speed).unwrap_err();
+        assert_eq!(err.exception_type(), CANAL_ENVELOPE_DECLINE);
     }
 }

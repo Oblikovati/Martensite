@@ -207,7 +207,7 @@ fn assert_native(result: &Shape, (volume_bits, area_bits): (u64, u64)) {
 }
 
 #[test]
-fn fillets_on_all_edges_of_a_pyramid_close_the_apex_with_a_plate() {
+fn fillets_on_all_edges_of_a_pyramid_close_the_apex_with_a_sphere() {
     // Baseline updated for #699: constant-radius circular rounding of all edges of a
     // strictly convex polyhedron now uses the exact morphological `(P ⊖ B_R) ⊕ B_R`
     // construction (analytic spherical apex cap instead of GeomPlate approximation).

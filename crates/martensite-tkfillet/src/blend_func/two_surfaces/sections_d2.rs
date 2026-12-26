@@ -1,7 +1,7 @@
 //! The second-derivative section of the fillet functions.
 use super::super::SectionShape;
 use super::super::section_solve::solve_second_derivatives;
-use super::canal::{oriented_const_normal_d0, oriented_const_normal_d2};
+use super::canal::{VectorJet2, oriented_const_normal_d0, oriented_const_normal_d2};
 use super::sections::{put_2d, put_2d_at, radius_derivatives, values4};
 use super::{NormalDerivatives, Radii, TwoSurfaceCore};
 use martensite_tkernel::standard::Failure;
@@ -190,7 +190,7 @@ impl TwoSurfaceCore {
             ..
         } = out;
         if derivatives.is_none() {
-            let fallback_np = if self.rolling_ball {
+            let fallback_np = if self.is_rolling_ball() {
                 let np_ref = self.reference_plane_normal();
                 oriented_const_normal_d0(ns1, ns2, np_ref, np_ref)
             } else {
@@ -201,10 +201,21 @@ impl TwoSurfaceCore {
             self.write_section_d0(&circle, d1.poles, d1.weights)?;
             return Ok(false);
         }
-        let (np, dnp, d2np) = if self.rolling_ball {
+        let (np, dnp, d2np) = if self.is_rolling_ball() {
             let np_ref = self.reference_plane_normal();
             oriented_const_normal_d2(
-                ns1, t.dnorm1w, t.d2norm1w, ns2, t.dnorm2w, t.d2norm2w, np_ref, tgc,
+                VectorJet2 {
+                    v: ns1,
+                    dv: t.dnorm1w,
+                    d2v: t.d2norm1w,
+                },
+                VectorJet2 {
+                    v: ns2,
+                    dv: t.dnorm2w,
+                    d2v: t.d2norm2w,
+                },
+                np_ref,
+                tgc,
             )
         } else {
             let (mut np, mut dnp, mut d2np) =

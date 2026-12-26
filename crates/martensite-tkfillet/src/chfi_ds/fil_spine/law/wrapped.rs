@@ -4,39 +4,54 @@ use super::pieces::{LawHandle, constant};
 use crate::chfi_ds::errors::domain_error;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::ncollection::Array1;
+use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::arrays::{at, put};
 use martensite_tkgeomalgo::law::LawFunction;
 use martensite_tkmath::geom_abs::Shape;
 
-/// Linearly maps parameter `x` in `[target_first, target_last]` onto `[src_first, src_last]`
-/// so per-edge laws authored in `[0, 1]` or `[0, L_edge]` evaluate cleanly at spine abscissae.
+/// An ordered parameter interval `[first, last]`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ParamSpan {
+    pub first: f64,
+    pub last: f64,
+}
+
+impl ParamSpan {
+    pub(super) fn length(self) -> f64 {
+        self.last - self.first
+    }
+}
+
+/// Linearly maps parameter `x` in `target` onto `src` so per-edge laws authored in
+/// `[0, 1]` or `[0, L_edge]` evaluate cleanly at spine abscissae.
 struct MappedLaw {
     inner: LawHandle,
-    target_first: f64,
-    target_last: f64,
-    src_first: f64,
-    src_last: f64,
+    target: ParamSpan,
+    src: ParamSpan,
 }
 impl_transient!(MappedLaw, "ChFiDSMappedLaw", dyn LawFunction, interfaces: [dyn LawFunction]);
 
 impl MappedLaw {
     fn scale(&self) -> f64 {
-        (self.src_last - self.src_first) / (self.target_last - self.target_first)
+        self.src.length() / self.target.length()
     }
 
     fn to_src(&self, x: f64) -> f64 {
-        self.src_first + (x - self.target_first) * self.scale()
+        self.src.first + (x - self.target.first) * self.scale()
     }
 
     fn to_target(&self, u: f64) -> f64 {
-        self.target_first + (u - self.src_first) / self.scale()
+        self.target.first + (u - self.src.first) / self.scale()
     }
 }
 
 fn live_law(law: &LawHandle) -> Result<&dyn LawFunction, Failure> {
-    law.get()
-        .ok_or_else(|| domain_error("ChFiDSFilSpine::ComputeLaw: null radius law"))
+    law.get().ok_or_else(|| {
+        domain_error(
+            "ChFiDSFilSpine::ComputeLaw: null radius law handle; expected a non-null LawFunction",
+        )
+    })
 }
 
 impl LawFunction for MappedLaw {
@@ -78,85 +93,95 @@ impl LawFunction for MappedLaw {
         p_last: f64,
         tol: f64,
     ) -> Result<Handle<dyn LawFunction>, Failure> {
-        let (u_first, u_last) = (self.to_src(p_first), self.to_src(p_last));
-        let trimmed = live_law(&self.inner)?.trim(u_first, u_last, tol * self.scale().abs())?;
+        let src = ParamSpan {
+            first: self.to_src(p_first),
+            last: self.to_src(p_last),
+        };
+        let trimmed = live_law(&self.inner)?.trim(src.first, src.last, tol * self.scale().abs())?;
         Ok(Handle::new(MappedLaw {
             inner: trimmed,
-            target_first: p_first,
-            target_last: p_last,
-            src_first: u_first,
-            src_last: u_last,
+            target: ParamSpan {
+                first: p_first,
+                last: p_last,
+            },
+            src,
         })
         .into_upcast())
     }
 
     fn bounds(&self) -> Result<(f64, f64), Failure> {
-        Ok((self.target_first, self.target_last))
+        Ok((self.target.first, self.target.last))
     }
 }
 
 /// Resolves a law's parametric bounds, triggering first evaluation on an uninitialized
-/// `LawComposite` whose bounds are still `(-1e100, 1e100)`.
-pub(super) fn resolved_bounds(law: &dyn LawFunction, probe: f64) -> Result<(f64, f64), Failure> {
-    let (mut lf, mut ll) = law.bounds()?;
-    if lf <= -1.0e99 && ll >= 1.0e99 {
-        let _ = law.value(probe);
-        (lf, ll) = law.bounds()?;
+/// `LawComposite` whose bounds are still `(-1e100, 1e100)` and propagating any error.
+pub(super) fn resolved_bounds(law: &dyn LawFunction, probe: f64) -> Result<ParamSpan, Failure> {
+    let (mut first, mut last) = law.bounds()?;
+    if first <= -1.0e99 && last >= 1.0e99 {
+        law.value(probe)?;
+        (first, last) = law.bounds()?;
     }
-    Ok((lf, ll))
+    if !first.is_finite() || !last.is_finite() || last < first {
+        return Err(domain_error(&format!(
+            "ChFiDSFilSpine: invalid radius law bounds [{first}, {last}]; expected finite bounds with first <= last"
+        )));
+    }
+    Ok(ParamSpan { first, last })
 }
 
-/// Appends `law` to `out` over `[span_start, span_end]`, clamping any extension outside
-/// `law`'s own bounds with `LawConstant` pieces. Returns `(start_val, end_val)`.
+/// Appends `law` to `out` over `span`, clamping any extension outside `law`'s own bounds
+/// with `LawConstant` pieces. Returns `(start_val, end_val)`.
 pub(super) fn push_wrapped_law(
     out: &mut Vec<LawHandle>,
     law: &LawHandle,
-    (span_start, span_end): (f64, f64),
+    span: ParamSpan,
     tol3d: f64,
 ) -> Result<(f64, f64), Failure> {
     let live = live_law(law)?;
-    let (lf, ll) = resolved_bounds(live, span_start)?;
-    let start_val = live.value(lf)?;
-    let end_val = live.value(ll)?;
-    if ll - lf <= tol3d {
-        out.push(constant(start_val, span_start, span_end));
+    let bounds = resolved_bounds(live, span.first)?;
+    let start_val = live.value(bounds.first)?;
+    let end_val = live.value(bounds.last)?;
+    if bounds.length() <= precision::p_confusion() {
+        out.push(constant(start_val, span.first, span.last));
         return Ok((start_val, end_val));
     }
-    if span_start < lf - tol3d {
-        out.push(constant(start_val, span_start, lf));
+    if span.first < bounds.first - tol3d {
+        out.push(constant(start_val, span.first, bounds.first));
     }
     out.push(law.clone());
-    if span_end > ll + tol3d {
-        out.push(constant(end_val, ll, span_end));
+    if span.last > bounds.last + tol3d {
+        out.push(constant(end_val, bounds.last, span.last));
     }
     Ok((start_val, end_val))
 }
 
-/// Adapts a per-edge law to target spine abscissa `[edge_first, edge_last]` when the law
-/// was authored in normalized `[0, 1]`, edge-local `[0, edge_len]`, or unshifted periodic
-/// edge bounds `[raw_first, raw_last]`.
+/// Adapts a per-edge law to target spine abscissa `edge` when the law was authored in
+/// normalized `[0, 1]`, edge-local `[0, edge.length()]`, or unshifted periodic bounds `raw`.
 pub(super) fn adapt_edge_law(
     law: &LawHandle,
-    (edge_first, edge_last): (f64, f64),
-    (raw_first, raw_last): (f64, f64),
+    edge: ParamSpan,
+    raw: ParamSpan,
     tol3d: f64,
 ) -> Result<LawHandle, Failure> {
     let live = live_law(law)?;
-    let (lf, ll) = resolved_bounds(live, edge_first)?;
-    if ll - lf <= tol3d || ((lf - edge_first).abs() <= tol3d && (ll - edge_last).abs() <= tol3d) {
+    let bounds = resolved_bounds(live, edge.first)?;
+    let p_tol = precision::p_confusion();
+    let aligned =
+        (bounds.first - edge.first).abs() <= tol3d && (bounds.last - edge.last).abs() <= tol3d;
+    if bounds.length() <= p_tol || aligned {
         return Ok(law.clone());
     }
-    let edge_len = edge_last - edge_first;
-    let is_unit = lf.abs() <= tol3d && (ll - 1.0).abs() <= tol3d;
-    let is_local = lf.abs() <= tol3d && (ll - edge_len).abs() <= tol3d;
-    let is_shifted = (lf - raw_first).abs() <= tol3d && (ll - raw_last).abs() <= tol3d;
+    let edge_len = edge.length();
+    let is_unit = bounds.first.abs() <= p_tol && (bounds.last - 1.0).abs() <= p_tol;
+    let is_local = bounds.first.abs() <= tol3d && (bounds.last - edge_len).abs() <= tol3d;
+    let is_shifted =
+        (bounds.first - raw.first).abs() <= tol3d && (bounds.last - raw.last).abs() <= tol3d;
     if edge_len > tol3d && (is_unit || is_local || is_shifted) {
         return Ok(Handle::new(MappedLaw {
             inner: law.clone(),
-            target_first: edge_first,
-            target_last: edge_last,
-            src_first: lf,
-            src_last: ll,
+            target: edge,
+            src: bounds,
         })
         .into_upcast());
     }

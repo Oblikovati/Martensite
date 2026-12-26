@@ -7,6 +7,7 @@ use super::package::live_curve;
 use super::section_law::SectionLaw;
 use super::section_solve::{TangentSolve, solve_tangents};
 use super::two_surfaces::{CircleSection, Radii, SurfaceScratch, TwoSurfaceCore};
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkgeombase::failure_capture::FailureCapture;
@@ -70,11 +71,10 @@ impl ConstRad {
         self.core.law = law;
     }
 
-    /// Enables or disables true 3D rolling-ball normals (unprojected surface normals and
-    /// great-circle section planes) instead of guide-projected normals;
-    /// `function.set_rolling_ball(true)`.
-    pub fn set_rolling_ball(&mut self, enable: bool) {
-        self.core.rolling_ball = enable;
+    /// Selects the cross-section mode (`NormalSection` or `RollingBall`);
+    /// `function.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.core.section_mode = mode;
     }
 
     pub(super) fn radii(&self) -> Radii {
@@ -151,7 +151,7 @@ impl ConstRad {
         };
         let solution = solve_tangents(&solve)?;
         self.core.apply_tangents(solution);
-        let angle = self.core.current_angle(self.radii());
+        let angle = self.core.current_angle(self.radii())?;
         self.core.record_angle(angle);
         self.core.record_distance();
         Ok(ok)

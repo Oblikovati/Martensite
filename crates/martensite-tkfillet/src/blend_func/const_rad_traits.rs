@@ -228,12 +228,13 @@ macro_rules! impl_two_surface_app_function {
                 point: &$crate::blend::BlendPoint,
                 values: martensite_tkgeombase::approx::SweepD2<'_, '_>,
             ) -> Result<bool, martensite_tkernel::standard::Failure> {
-                if self.core.is_rolling_evolutive(self.radii()) {
-                    return Ok(false);
-                }
                 let x = $crate::blend_func::two_surfaces::point_parameters(point)?;
                 self.compute_values(&x, 2, true, point.parameter())?;
                 let radii = self.radii();
+                if self.core.is_rolling_evolutive(radii) {
+                    self.core.section_d1(&x, values.d1, radii)?;
+                    return Ok(false);
+                }
                 self.core.section_d2(&x, values, radii)
             }
             fn resolution(

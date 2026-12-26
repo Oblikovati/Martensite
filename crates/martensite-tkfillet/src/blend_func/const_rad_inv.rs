@@ -3,6 +3,7 @@
 use super::choice::signed_radii;
 use super::fillet_inverse::{InverseCore, InverseRadius, PlaneDerivative, residual_is_solution};
 use super::inverse_macro::impl_blend_inverse;
+use crate::chfi3d::FilletSectionMode;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkgeombase::failure_capture::FailureCapture;
@@ -46,9 +47,10 @@ impl ConstRadInv {
         (self.ray1, self.ray2) = signed_radii(radius, choix);
     }
 
-    /// Enables or disables true 3D rolling-ball normals; `inverse.set_rolling_ball(true)`.
-    pub fn set_rolling_ball(&mut self, enable: bool) {
-        self.core.rolling_ball = enable;
+    /// Selects the cross-section mode (`NormalSection` or `RollingBall`);
+    /// `inverse.set_section_mode(FilletSectionMode::RollingBall)`.
+    pub fn set_section_mode(&mut self, mode: FilletSectionMode) {
+        self.core.section_mode = mode;
     }
 
     fn radius(&self) -> InverseRadius {
@@ -71,7 +73,7 @@ impl ConstRadInv {
     /// `Derivatives(X, D)`: exact plane-normal derivative in rolling-ball mode, else `theD`
     /// as natively.
     fn try_derivatives(&mut self, x: &Vector<'_>, d: &mut Matrix<'_>) -> Result<bool, Failure> {
-        let plane = if self.core.rolling_ball {
+        let plane = if self.core.is_rolling_ball() {
             PlaneDerivative::Exact
         } else {
             PlaneDerivative::FromTheD

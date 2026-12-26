@@ -2,6 +2,7 @@
 //! fillets are on all the same faces, else a corner surface (a torus between planes, or
 //! a filling) between the fillets, the common face and the pivot.
 use super::ChFi3dFilBuilder;
+use super::two_corner_fill::SameSideCornerPlan;
 use crate::chfi_ds::{
     CommonPoint, FaceInterference, State, StripeHandle, SurfData, SurfDataHandle, TypeOfConcavity,
     lock, shared,
@@ -9,7 +10,7 @@ use crate::chfi_ds::{
 use crate::chfi3d::builder::{spine_of, two_stripes_at};
 use crate::chfi3d::{InFront, define_connect_type, index_of_surf_data, is_in_front};
 use martensite_tkbrep::brep::BRepTool;
-use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
+use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
 use martensite_tkbrep::brep_lprop::BRepLPropCLProps;
 use martensite_tkbrep::topods::{self, Edge, Face, Vertex};
 use martensite_tkernel::standard::{Failure, Handle};
@@ -213,21 +214,38 @@ impl ChFi3dFilBuilder {
     /// The corner by the statuses of the ends: a bevel by intersection (all same faces),
     /// a knee by intersection tried first (both on same), else a corner surface.
     fn two_corner_by_kind(&mut self, tc: &mut TwoCorner) -> Result<(), Failure> {
-        let stat = [0, 1].map(|k| -> Result<State, Failure> {
-            Ok(lock(&spine_of(&tc.st[k])?).status(tc.isfirst(k)))
-        });
-        let [s1, s2] = stat;
-        let (stat1, stat2) = (s1?, s2?);
-        let c1biseau = stat1 == State::AllSame;
-        let c1rotule = stat1 == State::OnSame && stat2 == State::OnSame;
-        let (cp1, cp2) = (tc.vertex(0, tc.ifaarc(0)), tc.vertex(1, tc.ifaarc(1)));
-        if !cp1.is_on_arc() {
+        let stat = corner_states(tc)?;
+        let Some(piv) = self.build_pivot(tc)? else {
+            return self.corner_by_plate(tc.index, 2);
+        };
+        let Some(ctx) = self.build_corner_faces(tc, stat)? else {
+            return self.corner_by_plate(tc.index, 2);
+        };
+        if piv.yapiv && !self.base_pivot_on_faces(&piv.edge, &ctx.ff[0], &ctx.ff[1])? {
             return self.corner_by_plate(tc.index, 2);
         }
-        let pivot = cp1.arc()?.clone();
-        let yapiv = cp2.is_on_arc() && pivot.is_same(cp2.arc()?);
+        if stat[0] == State::AllSame {
+            self.base.done = self.base.perform_two_cornerby_inter(tc.index)?;
+            return if self.base.done {
+                Ok(())
+            } else {
+                self.corner_by_plate(tc.index, 2)
+            };
+        }
+        self.finish_non_bevel_corner(tc, &piv, &ctx)
+    }
+
+    /// Pivot edge shared by the two fillet ends on their arc faces, or `None` when the
+    /// first fillet does not terminate on an arc.
+    fn build_pivot(&self, tc: &TwoCorner) -> Result<Option<Pivot>, Failure> {
+        let (cp1, cp2) = (tc.vertex(0, tc.ifaarc(0)), tc.vertex(1, tc.ifaarc(1)));
+        if !cp1.is_on_arc() {
+            return Ok(None);
+        }
+        let edge = cp1.arc()?.clone();
+        let yapiv = cp2.is_on_arc() && edge.is_same(cp2.arc()?);
         let mut piv = Pivot {
-            edge: pivot,
+            edge,
             yapiv,
             hpivot: Handle::default(),
             par: (0., 0.),
@@ -239,6 +257,15 @@ impl ChFi3dFilBuilder {
             let (t1, t2) = (piv.hpivot.value(piv.par.0)?, piv.hpivot.value(piv.par.1)?);
             piv.sameparam = t1.distance(&t2) <= self.base.tolapp3d;
         }
+        Ok(Some(piv))
+    }
+
+    /// Common face and arc-side faces of the corner, or `None` if an arc face is null.
+    fn build_corner_faces(
+        &self,
+        tc: &TwoCorner,
+        stat: [State; 2],
+    ) -> Result<Option<CornerFaces>, Failure> {
         let face_of = |k: usize| -> Result<Face, Failure> {
             topods::face(
                 self.base
@@ -248,28 +275,59 @@ impl ChFi3dFilBuilder {
         };
         let (ff1, ff2) = (face_of(0)?, face_of(1)?);
         if ff1.is_null() || ff2.is_null() {
-            return self.corner_by_plate(tc.index, 2);
+            return Ok(None);
         }
-        if yapiv && !self.base_pivot_on_faces(&piv.edge, &ff1, &ff2)? {
-            return self.corner_by_plate(tc.index, 2);
-        }
-        if c1biseau {
-            self.base.done = self.base.perform_two_cornerby_inter(tc.index)?;
-            if !self.base.done {
-                return self.corner_by_plate(tc.index, 2);
-            }
-        } else if c1rotule && !pivot_opposes_fillets(tc, &piv, &ff1, &ff2)? {
-            self.knee_by_inter(tc)?;
-        }
-        if c1biseau || self.base.done {
-            return Ok(());
-        }
-        let ctx = CornerFaces {
+        Ok(Some(CornerFaces {
             faco: tc.res.face.clone(),
             ff: [ff1, ff2],
-            stat: [stat1, stat2],
+            stat,
+        }))
+    }
+
+    /// Dispatches a non-bevel two-corner: skips `knee_by_inter` when two convex fillets
+    /// meet a sharp concave pivot on planar faces so toric and filled corner surfaces
+    /// sweep around the pivot instead of mitering, reusing the classified plan (#699).
+    fn finish_non_bevel_corner(
+        &mut self,
+        tc: &TwoCorner,
+        piv: &Pivot,
+        ctx: &CornerFaces,
+    ) -> Result<(), Failure> {
+        let c1rotule = ctx.stat == [State::OnSame, State::OnSame];
+        let plan = if c1rotule && self.convex_fillets_on_concave_pivot(tc, piv, ctx)? {
+            Some(self.classify_same_side_corner(tc, ctx)?)
+        } else {
+            None
         };
-        self.corner_surface(tc, &piv, &ctx)
+        let skip_knee = plan.as_ref().is_some_and(SameSideCornerPlan::all_planar);
+        if c1rotule && !skip_knee {
+            self.knee_by_inter(tc)?;
+            if self.base.done {
+                return Ok(());
+            }
+        }
+        self.corner_surface(tc, piv, ctx, plan)
+    }
+
+    /// Whether two convex same-side fillets meet at a sharp concave pivot edge (#699).
+    /// Keeps `(Concave, Convex)` and `(Concave, Concave)` corners on `knee_by_inter`.
+    fn convex_fillets_on_concave_pivot(
+        &self,
+        tc: &TwoCorner,
+        piv: &Pivot,
+        ctx: &CornerFaces,
+    ) -> Result<bool, Failure> {
+        if !piv.yapiv || !tc.res.sameside {
+            return Ok(false);
+        }
+        let c0 = lock(&spine_of(&tc.st[0])?).get_type_of_concavity();
+        let c1 = lock(&spine_of(&tc.st[1])?).get_type_of_concavity();
+        if c0 != TypeOfConcavity::Convex || c1 != TypeOfConcavity::Convex {
+            return Ok(false);
+        }
+        let pivot_kind =
+            define_connect_type(&piv.edge, &ctx.ff[0], &ctx.ff[1], self.base.tolesp, true)?;
+        Ok(pivot_kind == TypeOfConcavity::Concave)
     }
 
     /// The knee tried by intersection; the ends of the fillets restored when it fails.
@@ -331,35 +389,9 @@ pub(super) struct CornerFaces {
     pub stat: [State; 2],
 }
 
-/// A face adaptor restricted to the face.
-pub(super) fn face_adaptor(f: &Face) -> Result<Handle<BRepAdaptorSurface>, Failure> {
-    Ok(Handle::new(BRepAdaptorSurface::with_face(f, true)?))
-}
-
-/// Whether two equal-radius convex fillets on orthogonal planes meet at a sharp concave
-/// pivot edge between `ff1` and `ff2` (`toric_rotule` eligible). Routing directly to
-/// `corner_surface` sweeps the exact rolling-ball horn torus around the concave pivot
-/// instead of mitering the two cylinders (#699). Curved or concave-fillet corners keep
-/// `knee_by_inter` to preserve exact intersection tolerances and existing outside-corner
-/// topology.
-fn pivot_opposes_fillets(
-    tc: &TwoCorner,
-    piv: &Pivot,
-    ff1: &Face,
-    ff2: &Face,
-) -> Result<bool, Failure> {
-    if !piv.yapiv || !tc.res.sameside {
-        return Ok(false);
-    }
-    let c0 = lock(&spine_of(&tc.st[0])?).get_type_of_concavity();
-    let c1 = lock(&spine_of(&tc.st[1])?).get_type_of_concavity();
-    if c0 != TypeOfConcavity::Convex || c1 != TypeOfConcavity::Convex {
-        return Ok(false);
-    }
-    if define_connect_type(&piv.edge, ff1, ff2, 1.0e-5, true)? != TypeOfConcavity::Concave {
-        return Ok(false);
-    }
-    let hfaco = face_adaptor(&tc.res.face)?;
-    let hbrs = [face_adaptor(ff1)?, face_adaptor(ff2)?];
-    super::two_corner_fill::toric_rotule(&hfaco, &hbrs[0], &hbrs[1], [&tc.st[0], &tc.st[1]])
+/// End states of the two contours meeting at the corner.
+fn corner_states(tc: &TwoCorner) -> Result<[State; 2], Failure> {
+    let s1 = lock(&spine_of(&tc.st[0])?).status(tc.isfirst(0));
+    let s2 = lock(&spine_of(&tc.st[1])?).status(tc.isfirst(1));
+    Ok([s1, s2])
 }

@@ -54,8 +54,6 @@ pub mod face_blend_revolved_698;
 pub mod face_blend_tilted_698;
 #[path = "../fillet_contour_regressions.rs"]
 pub mod fillet_contour_regressions;
-#[path = "../fillet_p0_699.rs"]
-pub mod fillet_p0_699;
 #[path = "../general_fuse_blend_assembly.rs"]
 pub mod general_fuse_blend_assembly;
 #[path = "../hole_and_tiny_face_699.rs"]
@@ -80,10 +78,14 @@ pub mod modalg_7_bug25478_1;
 pub mod modalg_7_bug25478_2;
 #[path = "../modalg_7_bug25879.rs"]
 pub mod modalg_7_bug25879;
+#[path = "../nearly_flat_ridge_and_concave_pivot_699.rs"]
+pub mod nearly_flat_ridge_and_concave_pivot_699;
 #[path = "../profiles_asymmetric_699.rs"]
 pub mod profiles_asymmetric_699;
 #[path = "../public_builder_surface.rs"]
 pub mod public_builder_surface;
+#[path = "../rolling_ball_canal_699.rs"]
+pub mod rolling_ball_canal_699;
 #[path = "../set_continuity_701.rs"]
 pub mod set_continuity_701;
 #[path = "../tangency_graphs_native.rs"]

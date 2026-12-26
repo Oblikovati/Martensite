@@ -1,7 +1,7 @@
 //! The corner surface of two fillets on the same side of the common face: a torus
 //! between three planes, or a filling of the fillets, the common face and the pivot.
-use super::two_corner::{CornerFaces, Pivot, TwoCorner, face_adaptor};
-use super::{ChFi3dFilBuilder, constant_radius};
+use super::ChFi3dFilBuilder;
+use super::two_corner::{CornerFaces, Pivot, TwoCorner};
 use crate::chfi_ds::{Stripe, StripeHandle, SurfData, SurfDataHandle, lock, shared};
 use crate::chfi3d::builder::spine_of;
 use crate::chfi3d::{concave_side, mkbound_geom, mkbound_tangents_2d, next_side};
@@ -23,42 +23,128 @@ use martensite_tkmath::convert::ParameterisationType;
 use martensite_tkmath::geom_abs::{CurveType, SurfaceType};
 use martensite_tkmath::gp::{Point2, Vector2};
 
-/// `ToricRotule(fac, s1, s2, c1, c2)`: three planes, the face perpendicular to the two
-/// others, and two constant fillets of the same radius.
-pub(super) fn toric_rotule(
-    fac: &BRepAdaptorSurface,
-    s1: &BRepAdaptorSurface,
-    s2: &BRepAdaptorSurface,
-    c: [&StripeHandle; 2],
-) -> Result<bool, Failure> {
-    let tolesp = 1.0e-7;
-    let r = |st: &StripeHandle| -> Result<Option<f64>, Failure> {
-        let sp = spine_of(st)?;
-        let g = lock(&sp);
-        match g.as_fil_spine() {
-            // The torus joins symmetric circular sections only (#698, #699).
-            Some(f) if f.is_constant() && f.section_law().is_circular() && !f.is_asymmetric() => {
-                Ok(Some(f.radius()?))
-            }
-            _ => Ok(None),
+/// Dimensionless normal-dot ceiling for `make_rotule` plane orthogonality; keeps the
+/// analytic horn-torus `Axis3` frame projection within boundary tolerance (#699).
+const TORIC_ORTHO_DOT_TOL: f64 = 1.0e-7;
+
+/// The three surface adaptors of a same-side corner: common face and the two arc faces.
+pub(super) struct CornerAdaptors {
+    pub faco: Handle<BRepAdaptorSurface>,
+    pub ff: [Handle<BRepAdaptorSurface>; 2],
+}
+
+impl CornerAdaptors {
+    /// Builds restricted surface adaptors for the three faces of `ctx` once.
+    fn from_faces(ctx: &CornerFaces) -> Result<Self, Failure> {
+        Ok(Self {
+            faco: face_adaptor(&ctx.faco)?,
+            ff: [face_adaptor(&ctx.ff[0])?, face_adaptor(&ctx.ff[1])?],
+        })
+    }
+
+    /// Whether all three corner support faces are planes.
+    fn all_planar(&self) -> Result<bool, Failure> {
+        Ok(self.faco.get_type()? == SurfaceType::Plane
+            && self.ff[0].get_type()? == SurfaceType::Plane
+            && self.ff[1].get_type()? == SurfaceType::Plane)
+    }
+
+    /// Upcasts the common face and the two arc faces to dynamic surface adaptors.
+    fn upcast_triple(&self) -> [Handle<dyn Adaptor3dSurface>; 3] {
+        [self.faco.upcast(), self.ff[0].upcast(), self.ff[1].upcast()]
+    }
+}
+
+/// Distinct angular-orthogonality and linear-radius tolerances for `toric_rotule`.
+#[derive(Clone, Copy)]
+struct ToricTolerances {
+    ortho_dot: f64,
+    radius: f64,
+}
+
+/// How a same-side corner surface is constructed once its geometry is classified.
+pub(super) enum SameSideCornerKind {
+    /// Exact analytic horn torus between orthogonal planes of equal circular radius.
+    Toric { radius: f64 },
+    /// Constrained filling patch between the two fillets, the common face, and pivot.
+    Filled,
+}
+
+/// Precomputed adaptors and construction strategy for a same-side corner (#699).
+pub(super) struct SameSideCornerPlan {
+    pub adaptors: CornerAdaptors,
+    all_planar: bool,
+    pub kind: SameSideCornerKind,
+}
+
+impl SameSideCornerPlan {
+    /// Whether all three support faces of the corner are planar.
+    pub(super) fn all_planar(&self) -> bool {
+        self.all_planar
+    }
+}
+
+/// A face adaptor restricted to the face.
+fn face_adaptor(f: &Face) -> Result<Handle<BRepAdaptorSurface>, Failure> {
+    Ok(Handle::new(BRepAdaptorSurface::with_face(f, true)?))
+}
+
+/// Constant radius of a symmetric circular fillet contour, or `None` for variable,
+/// asymmetric, or non-circular contours (#698, #699).
+fn symmetric_circular_radius(st: &StripeHandle) -> Result<Option<f64>, Failure> {
+    let sp = spine_of(st)?;
+    let g = lock(&sp);
+    match g.as_fil_spine() {
+        Some(f) if f.is_constant() && f.section_law().is_circular() && !f.is_asymmetric() => {
+            Ok(Some(f.radius()?))
         }
-    };
-    let (Some(r1), Some(r2)) = (r(c[0])?, r(c[1])?) else {
-        return Ok(false);
-    };
-    if fac.get_type()? != SurfaceType::Plane
-        || s1.get_type()? != SurfaceType::Plane
-        || s2.get_type()? != SurfaceType::Plane
-    {
-        return Ok(false);
+        _ => Ok(None),
     }
-    let df = fac.plane()?.position().direction();
-    let ds1 = s1.plane()?.position().direction();
-    let ds2 = s2.plane()?.position().direction();
-    if df.dot(ds1).abs() >= tolesp || df.dot(ds2).abs() >= tolesp {
-        return Ok(false);
+}
+
+/// Whether the common plane is orthogonal to both arc planes within `ortho_dot_tol`.
+fn planes_orthogonal(adaptors: &CornerAdaptors, ortho_dot_tol: f64) -> Result<bool, Failure> {
+    let df = adaptors.faco.plane()?.position().direction();
+    let ds1 = adaptors.ff[0].plane()?.position().direction();
+    let ds2 = adaptors.ff[1].plane()?.position().direction();
+    Ok(df.dot(ds1).abs() < ortho_dot_tol && df.dot(ds2).abs() < ortho_dot_tol)
+}
+
+/// `ToricRotule`: returns the common constant radius when three planar adaptors have
+/// `faco` orthogonal to both arc planes and equal symmetric circular fillet radii (#699).
+fn toric_rotule(
+    adaptors: &CornerAdaptors,
+    c: [&StripeHandle; 2],
+    tol: ToricTolerances,
+) -> Result<Option<f64>, Failure> {
+    let (Some(r1), Some(r2)) = (
+        symmetric_circular_radius(c[0])?,
+        symmetric_circular_radius(c[1])?,
+    ) else {
+        return Ok(None);
+    };
+    if (r1 - r2).abs() >= tol.radius || !planes_orthogonal(adaptors, tol.ortho_dot)? {
+        return Ok(None);
     }
-    Ok((r1 - r2).abs() < tolesp)
+    Ok(Some(r1))
+}
+
+/// Raw-plane orientations `(op1, op2)` for `compute_corner_rotule`: `concave_side`
+/// returns orientations relative to oriented faces, whereas `make_rotule` applies them
+/// to raw plane normals, so compose with face orientations before reversing (#699).
+fn rotule_pivot_orientations(
+    piv: &Pivot,
+    ctx: &CornerFaces,
+    ff: &[Handle<BRepAdaptorSurface>; 2],
+) -> Result<(Orientation, Orientation), Failure> {
+    if !piv.yapiv {
+        return Ok((Orientation::Reversed, Orientation::Reversed));
+    }
+    let (_, o1, o2) = concave_side(&ff[0], &ff[1], &piv.edge)?;
+    Ok((
+        reverse(compose(o1, ctx.ff[0].orientation())),
+        reverse(compose(o2, ctx.ff[1].orientation())),
+    ))
 }
 
 /// The corner surface and how it meets the pivot: the face of the pivot and the pcurve
@@ -71,7 +157,57 @@ pub(super) struct CornerSurface {
     pub resetcp: [bool; 2],
 }
 
+impl CornerSurface {
+    /// Allocates an empty corner surface data entry and its owning single-element stripe.
+    fn new() -> Self {
+        let coin = shared(SurfData::new());
+        let mut stripe = Stripe::new();
+        *stripe.change_set_of_surf_data() = Some(shared(vec![coin.clone()]));
+        Self {
+            coin,
+            corner: shared(stripe),
+            fapiv: Face::default(),
+            pctrans: Orientation::Forward,
+            resetcp: [false, false],
+        }
+    }
+}
+
 impl ChFi3dFilBuilder {
+    /// Distinct angular-orthogonality and linear-radius tolerances for `toric_rotule`.
+    fn toric_tolerances(&self) -> ToricTolerances {
+        ToricTolerances {
+            ortho_dot: self.base.angular.min(TORIC_ORTHO_DOT_TOL),
+            radius: self.base.tolesp,
+        }
+    }
+
+    /// Builds the three face adaptors once and classifies a same-side corner as analytic
+    /// horn torus or constrained filling (#699).
+    pub(super) fn classify_same_side_corner(
+        &self,
+        tc: &TwoCorner,
+        ctx: &CornerFaces,
+    ) -> Result<SameSideCornerPlan, Failure> {
+        let adaptors = CornerAdaptors::from_faces(ctx)?;
+        if !adaptors.all_planar()? {
+            return Ok(SameSideCornerPlan {
+                adaptors,
+                all_planar: false,
+                kind: SameSideCornerKind::Filled,
+            });
+        }
+        let kind = match toric_rotule(&adaptors, [&tc.st[0], &tc.st[1]], self.toric_tolerances())? {
+            Some(radius) => SameSideCornerKind::Toric { radius },
+            None => SameSideCornerKind::Filled,
+        };
+        Ok(SameSideCornerPlan {
+            adaptors,
+            all_planar: true,
+            kind,
+        })
+    }
+
     /// The corner surface between the two fillets (the "cornerdata"), written with its
     /// edges when it is computed; added to the contours in every case.
     pub(super) fn corner_surface(
@@ -79,34 +215,42 @@ impl ChFi3dFilBuilder {
         tc: &TwoCorner,
         piv: &Pivot,
         ctx: &CornerFaces,
+        precomputed: Option<SameSideCornerPlan>,
     ) -> Result<(), Failure> {
-        let coin = shared(SurfData::new());
-        let mut stripe = Stripe::new();
-        *stripe.change_set_of_surf_data() = Some(shared(vec![coin.clone()]));
-        let mut cs = CornerSurface {
-            coin,
-            corner: shared(stripe),
-            fapiv: Face::default(),
-            pctrans: Orientation::Forward,
-            resetcp: [false, false],
-        };
+        let mut cs = CornerSurface::new();
         if tc.res.sameside {
-            let hfaco = face_adaptor(&ctx.faco)?;
-            let hbrs = [face_adaptor(&ctx.ff[0])?, face_adaptor(&ctx.ff[1])?];
-            self.base.done = if toric_rotule(&hfaco, &hbrs[0], &hbrs[1], [&tc.st[0], &tc.st[1]])? {
-                self.toric_corner(tc, piv, ctx, &cs, (&hfaco, &hbrs))?
-            } else {
-                self.filled_corner(tc, piv, ctx, &mut cs, (&hfaco, &hbrs))?
+            let plan = match precomputed {
+                Some(plan) => plan,
+                None => self.classify_same_side_corner(tc, ctx)?,
             };
-            if self.base.done {
-                self.write_same_side_corner(tc, piv, ctx, &cs)?;
-            }
+            self.build_same_side_corner(tc, piv, ctx, &mut cs, &plan)?;
         } else {
             self.on_diff_corner(tc, ctx, &cs)?;
         }
         let isurf = lock(&cs.coin).surf();
         self.append_evi(&tc.vtx, isurf);
         self.base.my_list_stripe.push(cs.corner);
+        Ok(())
+    }
+
+    /// Builds and writes a same-side corner surface according to its precomputed plan.
+    fn build_same_side_corner(
+        &mut self,
+        tc: &TwoCorner,
+        piv: &Pivot,
+        ctx: &CornerFaces,
+        cs: &mut CornerSurface,
+        plan: &SameSideCornerPlan,
+    ) -> Result<(), Failure> {
+        self.base.done = match plan.kind {
+            SameSideCornerKind::Toric { radius } => {
+                self.toric_corner(tc, piv, ctx, cs, &plan.adaptors, radius)?
+            }
+            SameSideCornerKind::Filled => self.filled_corner(tc, piv, ctx, cs, &plan.adaptors)?,
+        };
+        if self.base.done {
+            self.write_same_side_corner(tc, piv, ctx, cs)?;
+        }
         Ok(())
     }
 
@@ -123,13 +267,11 @@ impl ChFi3dFilBuilder {
         piv: &Pivot,
         ctx: &CornerFaces,
         cs: &CornerSurface,
-        (hfaco, hbrs): (
-            &Handle<BRepAdaptorSurface>,
-            &[Handle<BRepAdaptorSurface>; 2],
-        ),
+        adaptors: &CornerAdaptors,
+        radius: f64,
     ) -> Result<bool, Failure> {
         let ofaco = ctx.faco.orientation();
-        let mut ori = ofaco;
+        let (mut ori, mut off1) = (ofaco, ctx.ff[0].orientation());
         let (oris, orisff1) = {
             let s = lock(&tc.st[0]);
             (
@@ -137,24 +279,9 @@ impl ChFi3dFilBuilder {
                 s.orientation_on_face(tc.ifaarc(0)),
             )
         };
-        let mut off1 = ctx.ff[0].orientation();
         next_side(&mut ori, &mut off1, oris, orisff1, 1);
-        let (mut op1, mut op2) = (Orientation::Forward, Orientation::Forward);
-        if piv.yapiv {
-            // `concave_side` returns orientations relative to the oriented faces, whereas
-            // `make_rotule` applies them to the raw plane normals, so compose with face
-            // orientations before reversing (#699).
-            let (_, o1, o2) = concave_side(&hbrs[0], &hbrs[1], &piv.edge)?;
-            (op1, op2) = (
-                compose(o1, ctx.ff[0].orientation()),
-                compose(o2, ctx.ff[1].orientation()),
-            );
-        }
-        let (op1, op2) = (reverse(op1), reverse(op2));
-        let radius = constant_radius(&spine_of(&tc.st[0])?, "PerformTwoCorner")?.unwrap_or(0.);
-        let s: Handle<dyn Adaptor3dSurface> = hfaco.upcast();
-        let s1: Handle<dyn Adaptor3dSurface> = hbrs[0].upcast();
-        let s2: Handle<dyn Adaptor3dSurface> = hbrs[1].upcast();
+        let (op1, op2) = rotule_pivot_orientations(piv, ctx, &adaptors.ff)?;
+        let [s, s1, s2] = adaptors.upcast_triple();
         ChFiKPartComputeData::compute_corner_rotule(
             &mut self.base.ds,
             &cs.coin,
@@ -172,11 +299,9 @@ impl ChFi3dFilBuilder {
         piv: &Pivot,
         ctx: &CornerFaces,
         cs: &mut CornerSurface,
-        (hfaco, hbrs): (
-            &Handle<BRepAdaptorSurface>,
-            &[Handle<BRepAdaptorSurface>; 2],
-        ),
+        adaptors: &CornerAdaptors,
     ) -> Result<bool, Failure> {
+        let (hfaco, hbrs) = (&adaptors.faco, &adaptors.ff);
         let (t3d, ta) = (self.base.tolapp3d, 2.0e-4);
         let mut b: Vec<Handle<dyn GeomFillBoundary>> = Vec::new();
         let mut fac_ends: Vec<(i32, Point2, Vector2)> = Vec::new();

@@ -1,6 +1,6 @@
 //! `ChFiDSFilSpine::ComputeLaw`: the composite radius law of one elementary spine.
 use super::pieces::{Frame, LawHandle, Span, constant, make_laws, periodic_interpolated};
-use super::wrapped::{adapt_edge_law, push_wrapped_law, resolved_bounds};
+use super::wrapped::{ParamSpan, adapt_edge_law, push_wrapped_law, resolved_bounds};
 use crate::chfi_ds::ElSpine;
 use crate::chfi_ds::errors::{domain_error, out_of_range};
 use crate::chfi_ds::fil_spine::FilSpine;
@@ -72,7 +72,15 @@ fn wrap_spine_law(law: &LawHandle, el_spine: &ElSpine) -> Result<Handle<LawCompo
         composite.set_periodic();
     }
     let mut pieces = Vec::new();
-    push_wrapped_law(&mut pieces, law, (deb, fin), precision::confusion())?;
+    push_wrapped_law(
+        &mut pieces,
+        law,
+        ParamSpan {
+            first: deb,
+            last: fin,
+        },
+        precision::confusion(),
+    )?;
     composite.change_laws(|laws| {
         for piece in pieces {
             laws.append(piece);
@@ -317,57 +325,70 @@ impl<'a> LawState<'a> {
         Ok(())
     }
 
-    /// An edge with an explicit caller-supplied radius law (`set_radius_law(law, iinc)`).
-    fn edge_law_edge(&mut self, edge: i32, law: &LawHandle) -> Result<(), Failure> {
-        let raw_first = self.spine.first_parameter_of(edge)?;
-        let raw_last = self.spine.last_parameter_of(edge)?;
+    /// Computes `(edge_span, raw_span, span_end)` for an edge carrying an explicit law.
+    fn edge_law_spans(&mut self, edge: i32) -> Result<(ParamSpan, ParamSpan, f64), Failure> {
+        let raw = ParamSpan {
+            first: self.spine.first_parameter_of(edge)?,
+            last: self.spine.last_parameter_of(edge)?,
+        };
         let is_last = edge == self.ind(self.nbed())?;
-        let edge_first = if self.lawencours {
+        let first = if self.lawencours {
             self.curfin
         } else if self.spine.is_periodic() {
             self.curdeb
         } else {
-            raw_first
+            raw.first
         };
-        let (edge_last, span_end) = if self.spine.is_periodic() {
-            self.curfin = self.periodic_bound(raw_last);
+        if self.spine.is_periodic() {
+            self.curfin = self.periodic_bound(raw.last);
             let end = if is_last {
                 self.last_edge_end(edge)?
             } else {
                 std_min(self.fin, self.curfin)
             };
-            (end, end)
-        } else {
-            let end = std_min(self.fin, raw_last);
-            let span_end = if is_last && edge == self.spine.nb_edges() {
-                self.fin
-            } else {
-                end
-            };
-            (end, span_end)
-        };
-        let adapted = adapt_edge_law(
-            law,
-            (edge_first, edge_last),
-            (raw_first, raw_last),
-            self.tol3d,
-        )?;
-        if self.lawencours {
-            let live = adapted
-                .get()
-                .ok_or_else(|| domain_error("ChFiDSFilSpine::ComputeLaw: null radius law"))?;
-            let (lf, _) = resolved_bounds(live, edge_first)?;
-            let start_val = live.value(lf)?;
-            self.make_pending(start_val)?;
-            self.lawencours = false;
-            self.curdeb = self.curfin;
+            return Ok((ParamSpan { first, last: end }, raw, end));
         }
-        let (_, end_val) = push_wrapped_law(
-            &mut self.laws,
-            &adapted,
-            (self.curdeb, span_end),
-            self.tol3d,
-        )?;
+        let end = std_min(self.fin, raw.last);
+        let span_end = if is_last && edge == self.spine.nb_edges() {
+            self.fin
+        } else {
+            end
+        };
+        Ok((ParamSpan { first, last: end }, raw, span_end))
+    }
+
+    /// Closes a pending variable-radius span into the start value of `adapted`.
+    fn flush_pending_before_edge_law(
+        &mut self,
+        adapted: &LawHandle,
+        edge: i32,
+        probe: f64,
+    ) -> Result<(), Failure> {
+        let live = adapted.get().ok_or_else(|| {
+            domain_error(&format!(
+                "ChFiDSFilSpine::ComputeLaw: null radius law for edge {edge}; expected a non-null LawFunction"
+            ))
+        })?;
+        let bounds = resolved_bounds(live, probe)?;
+        let start_val = live.value(bounds.first)?;
+        self.make_pending(start_val)?;
+        self.lawencours = false;
+        self.curdeb = self.curfin;
+        Ok(())
+    }
+
+    /// An edge with an explicit caller-supplied radius law (`set_radius_law(law, iinc)`).
+    fn edge_law_edge(&mut self, edge: i32, law: &LawHandle) -> Result<(), Failure> {
+        let (edge_span, raw_span, span_end) = self.edge_law_spans(edge)?;
+        let adapted = adapt_edge_law(law, edge_span, raw_span, self.tol3d)?;
+        if self.lawencours {
+            self.flush_pending_before_edge_law(&adapted, edge, edge_span.first)?;
+        }
+        let target = ParamSpan {
+            first: self.curdeb,
+            last: span_end,
+        };
+        let (_, end_val) = push_wrapped_law(&mut self.laws, &adapted, target, self.tol3d)?;
         self.rdeb = end_val;
         self.curfin = span_end;
         self.curdeb = span_end;
