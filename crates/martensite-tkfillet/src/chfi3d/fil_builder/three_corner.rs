@@ -151,10 +151,24 @@ impl ChFi3dFilBuilder {
         if ifacfin != ifacdeb || tc.i[tc.pivot][tc.deb] != tc.i[tc.pivot][tc.fin] {
             return self.base.perform_more_three_corner(jndex, 3);
         }
+        let was_pointu = tc.c1pointu;
         if tc.c1pointu {
             self.toric_or_spheric(&mut tc)?;
         }
-        let ends = self.spine_ends(&mut tc)?;
+        let mut ends = self.spine_ends(&mut tc)?;
+        // On walked B-spline cylinder-cylinder blends, |p[a][b]-p[a][c]| can exceed
+        // tol2d slightly so three_corner_pivot leaves c1pointu=false while spine_ends
+        // promotes it via distest < 0.005*(r1+r2); re-check toric/spheric closure (#699).
+        if !was_pointu && tc.c1pointu {
+            let old_pivot = tc.pivot;
+            self.toric_or_spheric(&mut tc)?;
+            if tc.c1spheric || tc.c1toric {
+                tc.filling = false;
+            }
+            if tc.pivot != old_pivot {
+                ends = self.spine_ends(&mut tc)?;
+            }
+        }
         self.three_corner_surface(&mut tc, &ends)
     }
 

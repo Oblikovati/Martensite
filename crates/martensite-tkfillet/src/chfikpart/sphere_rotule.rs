@@ -14,9 +14,11 @@ use martensite_tkg3d::geom::{
 use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkgeombase::gce::MakeCirc;
+use martensite_tkgeombase::geom_proj_lib;
 use martensite_tkgeombase::int_ana::QuadQuadGeo;
 use martensite_tkmath::elclib;
 use martensite_tkmath::elslib;
+use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{
     Axis2, Axis3, Axis22d, Direction2, Direction3, Plane3, Point2, Point3, Vector2, Vector3,
 };
@@ -24,7 +26,6 @@ use std::f64::consts::PI;
 
 /// The centre of the sphere through the point on the first surface and the two on the
 /// second, on the side of the oriented normal of the first (None when neither fits).
-#[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN keeps the native branch.
 fn sphere_center(
     p: (Point3, Point3, Point3),
     rad: f64,
@@ -33,6 +34,7 @@ fn sphere_center(
     let ci = MakeCirc::through_points(p.0, p.1, p.2)?.value()?;
     let (di, pp, rr) = (ci.axis().direction(), ci.location(), ci.radius());
     let delta = (rad * rad - rr * rr).sqrt();
+    let mut best: Option<(f64, Point3, Direction3)> = None;
     for s in [1., -1.] {
         let cen = Point3::new(
             pp.x() + s * delta * di.x(),
@@ -40,13 +42,51 @@ fn sphere_center(
             pp.z() + s * delta * di.z(),
         );
         let dz = Direction3::from_vector(Vector3::between(p.0, cen))?;
-        // Negated so that a NaN centre (the circle wider than the sphere) is kept, as
-        // natively.
-        if !((ds1.dot(dz) - 1.).abs() > precision::confusion()) {
+        let dot = ds1.dot(dz);
+        // Keep a NaN centre (circle wider than sphere) as natively.
+        if dot.is_nan() {
             return Ok(Some((cen, dz)));
         }
+        // Walked B-spline blends (tolapp3d = 1e-4) can tilt the normal slightly beyond
+        // precision::confusion() (1e-7); accept the closer alignment within 1e-4 (#699).
+        if dot >= 1.0 - 1.0e-4 && best.is_none_or(|(b, _, _)| dot > b) {
+            best = Some((dot, cen, dz));
+        }
     }
-    Ok(None)
+    Ok(best.map(|(_, cen, dz)| (cen, dz)))
+}
+
+/// The pcurve of the sphere-to-second-surface circle arc on `s2`: projected on a B-spline
+/// surface so rational section parameterization matches `c`, else the native UV segment (#699).
+fn sphere_s2_pcurve(
+    s2: &dyn Adaptor3dSurface,
+    c: &Handle<dyn GeomCurve>,
+    ang: f64,
+    (p1s2, p2s2): (Point2, Point2),
+    ptol: f64,
+) -> Result<Handle<dyn Geom2dCurve>, Failure> {
+    if s2.get_type()? == SurfaceType::BSplineSurface
+        && let Ok(bs) = s2.bspline()
+    {
+        let surf: Handle<dyn GeomSurface> = bs.cast();
+        if let Ok((proj, _)) = geom_proj_lib::curve2d_range_tolerance(c, (0., ang), &surf, 1.0e-5)
+            && let (Some(p), Some(cc)) = (proj.get(), c.get())
+        {
+            let uv0 = p.value(0.)?;
+            let uv1 = p.value(ang)?;
+            let d0 = s2.value(uv0.x(), uv0.y())?.distance(&cc.value(0.)?);
+            let d1 = s2.value(uv1.x(), uv1.y())?.distance(&cc.value(ang)?);
+            if d0 <= 1.0e-2 && d1 <= 1.0e-2 {
+                return Ok(proj);
+            }
+        }
+    }
+    let v2d = Vector2::between(p1s2, p2s2);
+    if (v2d.magnitude() - ang).abs() <= ptol {
+        Ok(Handle::new(Geom2dLine::from_point(p1s2, Direction2::from_vector(v2d)?)).into_upcast())
+    } else {
+        Ok(pcurve(p1s2, p2s2, 0., ang)?.cast())
+    }
 }
 
 /// The pcurve of the circle of the second surface on the sphere, moved onto the point of
@@ -131,12 +171,7 @@ pub fn sphere(
     )?)
     .into_upcast();
     let c2d_fil = sphere_circle_pcurve(&gsph, &c, ang, (0., vv1))?;
-    let v2d = Vector2::between(p1s2, p2s2);
-    let c2d: Handle<dyn Geom2dCurve> = if (v2d.magnitude() - ang).abs() <= ptol {
-        Handle::new(Geom2dLine::from_point(p1s2, Direction2::from_vector(v2d)?)).into_upcast()
-    } else {
-        pcurve(p1s2, p2s2, 0., ang)?.cast()
-    };
+    let c2d = sphere_s2_pcurve(s2, &c, ang, (p1s2, p2s2), ptol)?;
     let d2 = s2.d1(p1s2.x(), p1s2.y())?;
     let ds2 = Direction3::from_vector(d2.d1u.crossed(d2.d1v))?;
     set_interference(

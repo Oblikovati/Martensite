@@ -10,6 +10,7 @@ mod make_fillet2d;
 #[cfg(test)]
 mod tests;
 
+pub use crate::chfi3d::{MIXED_CORNER_DECLINE, MixedCornerOrder};
 pub use crate::face_blend::{
     BRepFilletAPIMakeFaceBlend, BallSide, FACE_BLEND_DECLINE, FaceBlend, FaceBlendOptions,
 };

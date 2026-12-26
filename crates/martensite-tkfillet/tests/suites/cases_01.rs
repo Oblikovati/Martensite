@@ -80,6 +80,8 @@ pub mod public_builder_surface;
 pub mod set_continuity_701;
 #[path = "../tangency_graphs_native.rs"]
 pub mod tangency_graphs_native;
+#[path = "../teddy_bear_699.rs"]
+pub mod teddy_bear_699;
 #[path = "../tkbo_blended_fuse.rs"]
 pub mod tkbo_blended_fuse;
 #[path = "../tolblend_simple_a1.rs"]

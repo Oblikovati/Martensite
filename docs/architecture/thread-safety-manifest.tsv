@@ -1703,6 +1703,7 @@ martensite-tkfillet	FilletSurfInternalBuilder	shareable	immutable value or Send 
 martensite-tkfillet	InFront	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	IntersectionCurves	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Map	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkfillet	MixedCornerOrder	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	Regul	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstCall	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkfillet	RstRef	shareable	immutable value or Send + Sync handle/builder contract

@@ -2,7 +2,7 @@
 //! `BRepBuilderAPIMakeShape` over `ChFi3dFilBuilder`.
 use crate::blend_func::SectionLaw;
 use crate::chfi_ds::ErrorStatus;
-use crate::chfi3d::{ChFi3dFilBuilder, FilletShape};
+use crate::chfi3d::{ChFi3dFilBuilder, FilletShape, MixedCornerOrder};
 use martensite_tkbrep::topods::{Edge, Shape, Vertex};
 use martensite_tkbrep::toptools::MapOfShape;
 use martensite_tkernel::ncollection::List;
@@ -245,6 +245,19 @@ impl BRepFilletAPIMakeFillet {
     /// `GetFilletShape()`.
     pub fn get_fillet_shape(&self) -> FilletShape {
         self.my_builder.get_fillet_shape()
+    }
+
+    /// Sets the resolution order at vertices where alternating convex and concave
+    /// filleted edges meet (#699);
+    /// `api.set_mixed_corner_order(MixedCornerOrder::ConvexFirst)`.
+    pub fn set_mixed_corner_order(&mut self, order: MixedCornerOrder) {
+        self.my_builder.set_mixed_corner_order(order);
+    }
+
+    /// Returns the resolution order at alternating mixed-concavity vertices (#699);
+    /// `api.mixed_corner_order()`.
+    pub fn mixed_corner_order(&self) -> MixedCornerOrder {
+        self.my_builder.mixed_corner_order()
     }
 
     /// The section law of the contour `ic` (#698): circular, conic of fullness `rho`,

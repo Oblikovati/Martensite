@@ -21,6 +21,7 @@ mod two_corner_write;
 use super::builder::spine_of;
 use super::builder::{ChFi3dBuilder, ChFi3dBuilderOps, RstCall, SurfCall, SurfOut};
 use super::fillet_shape::FilletShape;
+use super::mixed_corner::MixedCornerOrder;
 use crate::blend_func::{SECTION_LAW_DECLINE, SectionLaw, SectionShape};
 use crate::brep_blend::WalkingDomain;
 use crate::chfi_ds::{ElSpine, FilSpine, SpineHandle, StripeHandle, SurfDataHandle, lock};
@@ -47,6 +48,10 @@ pub struct ChFi3dFilBuilder {
     pub(crate) base: ChFi3dBuilder,
     /// `myShape`: the shape of the sections (BlendFuncSectionShape).
     pub(crate) section_shape: SectionShape,
+    /// Ordering policy at alternating mixed-concavity vertices (#699).
+    pub(crate) mixed_corner_order: MixedCornerOrder,
+    /// Whether the caller explicitly called `set_mixed_corner_order` (#699).
+    pub(crate) mixed_corner_order_explicit: bool,
 }
 
 /// StandardConstructionError: the spine of a contour is not a fillet spine.
@@ -118,6 +123,8 @@ impl ChFi3dFilBuilder {
         let mut b = Self {
             base: ChFi3dBuilder::new(s, ta)?,
             section_shape: SectionShape::Rational,
+            mixed_corner_order: MixedCornerOrder::Decline,
+            mixed_corner_order_explicit: false,
         };
         b.set_fillet_shape(fshape);
         Ok(b)
@@ -153,9 +160,25 @@ impl ChFi3dFilBuilder {
         }
     }
 
+    /// Sets the resolution order at alternating mixed-concavity vertices (#699);
+    /// `b.set_mixed_corner_order(MixedCornerOrder::ConvexFirst)`.
+    pub fn set_mixed_corner_order(&mut self, order: MixedCornerOrder) {
+        self.mixed_corner_order = order;
+        self.mixed_corner_order_explicit = true;
+    }
+
+    /// Returns the resolution order at alternating mixed-concavity vertices (#699);
+    /// `b.mixed_corner_order()`.
+    pub fn mixed_corner_order(&self) -> MixedCornerOrder {
+        self.mixed_corner_order
+    }
+
     /// `Compute()`: the fillets of all the contours, the corners and the result;
     /// `b.compute()?`.
     pub fn compute(&mut self) -> Result<(), Failure> {
+        if self.try_compute_mixed_corner()? {
+            return Ok(());
+        }
         (self as &mut dyn ChFi3dBuilderOps).compute()
     }
 }
