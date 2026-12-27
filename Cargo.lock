@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tktopalgo"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",

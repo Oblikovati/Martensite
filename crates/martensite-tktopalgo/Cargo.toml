@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "martensite-tktopalgo"
-version = "0.6.0"
+version = "0.6.1"
 description = "Martensite topological algorithms: shape construction, classification, checking, extrema, bounds and properties."
 edition.workspace = true
 rust-version.workspace = true
