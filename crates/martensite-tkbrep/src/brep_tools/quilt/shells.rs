@@ -69,7 +69,8 @@ impl Quilt {
 impl ShellBuild {
     fn add_face(&mut self, face: &Shape) -> Result<(), Failure> {
         self.collect_forward_edges(face)?;
-        let face_group = self.assign_initial_group(face.orientation());
+        let face_index = self.faces.len();
+        let face_group = self.assign_initial_group(face_index, face.orientation());
         self.faces.push((face.clone(), face_group));
         for edge_index in 0..self.face_edges.len() {
             let edge = self.face_edges[edge_index].clone();
@@ -93,10 +94,15 @@ impl ShellBuild {
         Ok(())
     }
 
-    fn assign_initial_group(&mut self, face_orientation: Orientation) -> OrientedGroup {
+    fn assign_initial_group(
+        &mut self,
+        face_index: usize,
+        face_orientation: Orientation,
+    ) -> OrientedGroup {
         for edge in &self.face_edges {
             if let Some(&bound) = self.free_edges.seek(edge) {
                 let (root, bound_ori) = self.dsu.resolve(bound);
+                self.dsu.append_face(root, face_index);
                 let edge_in_face = top_abs::compose(face_orientation, edge.orientation());
                 let effective = if bound_ori == edge_in_face {
                     top_abs::reverse(face_orientation)
@@ -106,7 +112,7 @@ impl ShellBuild {
                 return self.dsu.encode(root, effective);
             }
         }
-        let root = self.dsu.new_group();
+        let root = self.dsu.new_group(face_index);
         OrientedGroup {
             group: root,
             raw_orientation: face_orientation,
@@ -138,23 +144,29 @@ impl ShellBuild {
 
     fn finish(&mut self, bounds: &Bounds) -> Result<Shape, Failure> {
         self.mark_open_groups()?;
-        let (mut shells, root_to_shell) = self.create_ordered_shells()?;
         let builder = BRepBuilder::default();
-        for &(ref face, group) in &self.faces {
-            let (root, face_in_shell) = self.dsu.resolve(group);
-            builder.add(
-                &mut shells[root_to_shell[root]],
-                &face.oriented(face_in_shell),
-            )?;
-        }
         let mut result = Compound::default();
         builder.make_compound(&mut result);
-        for shell in &mut shells {
-            shell.set_free(false)?;
-            builder.add(&mut result, shell)?;
+        for (_, root) in self.sorted_roots() {
+            let shell = self.build_root_shell(root)?;
+            builder.add(&mut result, &shell)?;
         }
         self.append_other_shapes(bounds, &mut result)?;
         Ok(result.into_shape())
+    }
+
+    fn build_root_shell(&mut self, root: usize) -> Result<Shell, Failure> {
+        let builder = BRepBuilder::default();
+        let mut shell = self.make_root_shell(root)?;
+        let mut cursor = self.dsu.head_face(root);
+        while let Some(face_idx) = cursor {
+            let (ref face, group) = self.faces[face_idx];
+            let (_, face_in_shell) = self.dsu.resolve(group);
+            builder.add(&mut shell, &face.oriented(face_in_shell))?;
+            cursor = self.dsu.next_face(face_idx);
+        }
+        shell.set_free(false)?;
+        Ok(shell)
     }
 
     fn mark_open_groups(&mut self) -> Result<(), Failure> {
@@ -165,17 +177,6 @@ impl ShellBuild {
             cursor.next();
         }
         Ok(())
-    }
-
-    fn create_ordered_shells(&self) -> Result<(Vec<Shell>, Vec<usize>), Failure> {
-        let ordered_roots = self.sorted_roots();
-        let mut shells = Vec::with_capacity(ordered_roots.len());
-        let mut root_to_shell = vec![0; self.dsu.group_count()];
-        for (shell_idx, &(_, root)) in ordered_roots.iter().enumerate() {
-            root_to_shell[root] = shell_idx;
-            shells.push(self.make_root_shell(root)?);
-        }
-        Ok((shells, root_to_shell))
     }
 
     fn sorted_roots(&self) -> Vec<(usize, usize)> {

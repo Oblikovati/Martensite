@@ -270,6 +270,9 @@ fn fusing_larger_reversed_shell_into_smaller_preserves_reference_orientation_and
     assert_eq!(first_faces.len(), 5);
     assert_eq!(second_faces.len(), 1);
     assert!(second_faces[0].is_same(&c0));
+    for (actual, expected) in first_faces.iter().zip([&a0, &bridge, &b0, &b1, &b2]) {
+        assert!(actual.is_same(expected));
+    }
     for face in &first_faces {
         if face.is_same(&a0) || face.is_same(&bridge) {
             assert_eq!(face.orientation(), Orientation::Forward);

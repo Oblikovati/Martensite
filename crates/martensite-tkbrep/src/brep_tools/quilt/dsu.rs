@@ -1,6 +1,8 @@
 //! Weighted union-find with orientation parity for `Quilt::shells` (#723).
 use martensite_tkg3d::top_abs::{self, Orientation};
 
+const NO_FACE: usize = usize::MAX;
+
 /// A bound item's initial shell group and raw orientation at binding time.
 #[derive(Clone, Copy)]
 pub(super) struct OrientedGroup {
@@ -8,7 +10,16 @@ pub(super) struct OrientedGroup {
     pub(super) raw_orientation: Orientation,
 }
 
-/// Union-find over shell groups tracking orientation flips, slot order, and shell flags.
+#[derive(Clone, Copy)]
+struct WinnerMeta {
+    flip: bool,
+    slot: usize,
+    orientable: bool,
+    head: usize,
+    tail: usize,
+}
+
+/// Union-find over shell groups tracking orientation flips, slot order, face chains, and flags.
 #[derive(Default)]
 pub(super) struct ShellGroupDsu {
     parent: Vec<usize>,
@@ -18,10 +29,13 @@ pub(super) struct ShellGroupDsu {
     root_slot: Vec<usize>,
     root_orientable: Vec<bool>,
     root_closed: Vec<bool>,
+    root_head: Vec<usize>,
+    root_tail: Vec<usize>,
+    next_face: Vec<usize>,
 }
 
 impl ShellGroupDsu {
-    pub(super) fn new_group(&mut self) -> usize {
+    pub(super) fn new_group(&mut self, face_index: usize) -> usize {
         let id = self.parent.len();
         self.parent.push(id);
         self.size.push(1);
@@ -30,7 +44,27 @@ impl ShellGroupDsu {
         self.root_slot.push(id);
         self.root_orientable.push(true);
         self.root_closed.push(true);
+        self.root_head.push(face_index);
+        self.root_tail.push(face_index);
+        self.next_face.push(NO_FACE);
         id
+    }
+
+    pub(super) fn append_face(&mut self, root: usize, face_index: usize) {
+        let tail = self.root_tail[root];
+        self.next_face.push(NO_FACE);
+        self.next_face[tail] = face_index;
+        self.root_tail[root] = face_index;
+    }
+
+    pub(super) fn head_face(&self, root: usize) -> Option<usize> {
+        let head = self.root_head[root];
+        (head != NO_FACE).then_some(head)
+    }
+
+    pub(super) fn next_face(&self, face_index: usize) -> Option<usize> {
+        let next = self.next_face[face_index];
+        (next != NO_FACE).then_some(next)
     }
 
     pub(super) fn group_count(&self) -> usize {
@@ -104,16 +138,23 @@ impl ShellGroupDsu {
     }
 
     pub(super) fn fuse(&mut self, keep_root: usize, absorbed_root: usize, reverse: bool) {
-        let slot = self.root_slot[keep_root];
-        let orientable = self.root_orientable[keep_root] && self.root_orientable[absorbed_root];
+        let keep_tail = self.root_tail[keep_root];
+        self.next_face[keep_tail] = self.root_head[absorbed_root];
+        let mut meta = WinnerMeta {
+            flip: self.root_flip[keep_root],
+            slot: self.root_slot[keep_root],
+            orientable: self.root_orientable[keep_root] && self.root_orientable[absorbed_root],
+            head: self.root_head[keep_root],
+            tail: self.root_tail[absorbed_root],
+        };
         let link_parity = self.root_flip[keep_root] ^ self.root_flip[absorbed_root] ^ reverse;
         if self.size[keep_root] >= self.size[absorbed_root] {
             self.attach(absorbed_root, keep_root, link_parity);
-            self.finish_winner(keep_root, self.root_flip[keep_root], slot, orientable);
+            self.finish_winner(keep_root, meta);
         } else {
-            let winner_flip = self.root_flip[absorbed_root] ^ reverse;
+            meta.flip = self.root_flip[absorbed_root] ^ reverse;
             self.attach(keep_root, absorbed_root, link_parity);
-            self.finish_winner(absorbed_root, winner_flip, slot, orientable);
+            self.finish_winner(absorbed_root, meta);
         }
     }
 
@@ -123,9 +164,11 @@ impl ShellGroupDsu {
         self.size[winner] += self.size[child];
     }
 
-    fn finish_winner(&mut self, winner: usize, flip: bool, slot: usize, orientable: bool) {
-        self.root_flip[winner] = flip;
-        self.root_slot[winner] = slot;
-        self.root_orientable[winner] = orientable;
+    fn finish_winner(&mut self, winner: usize, meta: WinnerMeta) {
+        self.root_flip[winner] = meta.flip;
+        self.root_slot[winner] = meta.slot;
+        self.root_orientable[winner] = meta.orientable;
+        self.root_head[winner] = meta.head;
+        self.root_tail[winner] = meta.tail;
     }
 }
