@@ -2,23 +2,35 @@
 use super::{BRepMeshCircleTool, BRepMeshDataStructureOfDelaun, BRepMeshDelaun, BRepMeshVertex};
 use crate::brep_mesh::BRepMeshSelectorOfDataStructureOfDelaun;
 use martensite_tkernel::ncollection::{
-    DataMap, DefaultHashPolicy, DynamicArray, IncrementalAllocatorObject, Sequence,
+    DataMap, DefaultHashPolicy, DynamicArray, INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject,
+    Sequence,
 };
 use martensite_tkernel::standard::{Failure, Handle};
+
+pub(super) fn mesh_or_default_allocator(
+    mesh: &Handle<BRepMeshDataStructureOfDelaun>,
+) -> Handle<IncrementalAllocatorObject> {
+    if let Some(structure) = mesh.get()
+        && !structure.allocator().is_null()
+    {
+        return structure.allocator().clone();
+    }
+    Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE))
+}
 
 impl BRepMeshDelaun {
     /// An unfilled triangulator over `mesh` with a circle tool reserved for `reserved`
     /// circles (`myCircles(theVertices.Length(), allocator)`).
     fn reserved(mesh: &Handle<BRepMeshDataStructureOfDelaun>, reserved: i32) -> Self {
-        let allocator = Handle::new(IncrementalAllocatorObject::new(
-            crate::imesh_data::MEMORY_BLOCK_SIZE_HUGE,
-        ));
+        let allocator = mesh_or_default_allocator(mesh);
         Self {
             mesh: mesh.clone(),
             circles: BRepMeshCircleTool::with_reserved(reserved, &allocator),
             auxiliary: DynamicArray::with_increment(3),
             super_edges: [0; 3],
             initialized_circles: false,
+            scratch_loop: super::triangle_build::loop_edges(),
+            scratch_candidates: Vec::with_capacity(8),
         }
     }
 
@@ -26,14 +38,13 @@ impl BRepMeshDelaun {
     /// `BRepMeshDelaun::with_vertices(&vertices)?`.
     pub fn with_vertices(vertices: &[BRepMeshVertex]) -> Result<Self, Failure> {
         let count = vertices.len() as i32;
-        let mut result = Self::reserved(&Handle::default(), count);
-        if vertices.len() > 2 {
-            let allocator = Handle::new(IncrementalAllocatorObject::new(
-                crate::imesh_data::MEMORY_BLOCK_SIZE_HUGE,
-            ));
-            result.mesh = Handle::new(BRepMeshDataStructureOfDelaun::new(&allocator, count));
-            result.init(vertices)?;
+        if vertices.len() <= 2 {
+            return Ok(Self::reserved(&Handle::default(), count));
         }
+        let allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
+        let mesh = Handle::new(BRepMeshDataStructureOfDelaun::new(&allocator, count));
+        let mut result = Self::reserved(&mesh, count);
+        result.init(vertices)?;
         Ok(result)
     }
 
@@ -60,6 +71,31 @@ impl BRepMeshDelaun {
         let mut result = Self::reserved(mesh, indices.len() as i32);
         result.perform(indices, cells)?;
         Ok(result)
+    }
+
+    pub(crate) fn reuse_with_indices(
+        &mut self,
+        mesh: &Handle<BRepMeshDataStructureOfDelaun>,
+        indices: &mut [i32],
+        cells: (i32, i32),
+    ) -> Result<(), Failure> {
+        self.mesh = mesh.clone();
+        self.auxiliary.clear(false);
+        self.super_edges = [0; 3];
+        self.initialized_circles = false;
+        self.scratch_loop.clear(false);
+        self.scratch_candidates.clear();
+        self.perform(indices, cells)
+    }
+
+    pub(crate) fn reset_for_reuse(&mut self) {
+        self.mesh = Handle::default();
+        self.circles.reset_for_reuse();
+        self.auxiliary.clear(true);
+        self.super_edges = [0; 3];
+        self.initialized_circles = false;
+        self.scratch_loop.clear(false);
+        self.scratch_candidates.clear();
     }
 
     /// `Init(theVertices)`: adds the vertices to the structure, then triangulates them;

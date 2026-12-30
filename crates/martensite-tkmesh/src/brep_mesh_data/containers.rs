@@ -10,7 +10,7 @@ use martensite_tkbrep::{
 };
 use martensite_tkernel::{
     impl_transient,
-    ncollection::{BaseAllocator, IncrementalAllocatorObject},
+    ncollection::{BaseAllocator, INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject},
     standard::{Failure, Handle, SharedState},
 };
 use martensite_tkg3d::top_abs::Orientation;
@@ -115,7 +115,7 @@ mesh_shape_members!(DiscreteModel);
 impl DiscreteModel {
     /// Create the native arena shared by all model entities; `DiscreteModel::new(&shape)`.
     pub fn new(shape: &Shape) -> Self {
-        let allocator = Handle::new(IncrementalAllocatorObject::new(MEMORY_BLOCK_SIZE_HUGE));
+        let allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
         Self {
             shape: ShapeState::new(shape),
             max_size: SharedState::new(0.0),

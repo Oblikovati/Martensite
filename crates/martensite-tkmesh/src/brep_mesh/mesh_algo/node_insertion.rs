@@ -7,8 +7,7 @@ use crate::brep_mesh::{BRepMeshClassifier, BRepMeshVertex, DegreeOfFreedom, Rang
 use crate::imesh_data::{FaceHandle, Status, WireHandle};
 use crate::imesh_tools::MeshParameters;
 use martensite_tkbrep::brep::BRepTool;
-use martensite_tkbrep::topexp::Explorer;
-use martensite_tkbrep::topods;
+use martensite_tkbrep::topods::{self, ShapeIterator};
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum, State};
@@ -61,12 +60,17 @@ pub fn node_insertion_perform<A: NodeInsertionHooks + ?Sized>(
     algo.insertion_mut()
         .range_splitter
         .reset(face, parameters)?;
-    algo.insertion_mut().classifier = Handle::new(BRepMeshClassifier::new());
+    if algo.insertion().classifier.is_null() {
+        algo.insertion_mut().classifier = Handle::new(BRepMeshClassifier::new());
+    } else {
+        algo.insertion().classifier.clear();
+    }
     if !range.more() {
+        algo.insertion().classifier.clear();
         return Ok(());
     }
     base_perform(algo, face, parameters, range);
-    algo.insertion_mut().classifier = Handle::default();
+    algo.insertion().classifier.clear();
     Ok(())
 }
 
@@ -78,24 +82,45 @@ pub fn node_insertion_init_data_structure<A: NodeInsertionHooks + ?Sized>(
     algo: &mut A,
 ) -> Result<bool, Failure> {
     let face = algo.base_data().get_dface().clone();
-    let mut wires: Vec<Option<Vec<Point2>>> = Vec::new();
-    for wire_index in 0..face.wires_nb() {
-        let wire = face.get_wire(wire_index)?;
-        let skipped = wire.status().is_set(Status::SelfIntersectingWire)
-            || (wire.status().is_set(Status::OpenWire) && wire_index != 0);
-        wires.push(if skipped {
-            None
-        } else {
-            Some(collect_wire_points(algo, &face, &wire)?)
-        });
+    if face.wires_nb() == 1 {
+        let single_wire = collect_optional_wire(algo, &face, 0)?;
+        return finish_node_insertion_init(algo, &face, single_wire.into_iter().collect());
     }
+    let mut wires = Vec::with_capacity(face.wires_nb() as usize);
+    for wire_index in 0..face.wires_nb() {
+        if let Some(points) = collect_optional_wire(algo, &face, wire_index)? {
+            wires.push(points);
+        }
+    }
+    finish_node_insertion_init(algo, &face, wires)
+}
+
+fn collect_optional_wire<A: NodeInsertionHooks + ?Sized>(
+    algo: &mut A,
+    face: &FaceHandle,
+    wire_index: i32,
+) -> Result<Option<Vec<Point2>>, Failure> {
+    let wire = face.get_wire(wire_index)?;
+    let skipped = wire.status().is_set(Status::SelfIntersectingWire)
+        || (wire.status().is_set(Status::OpenWire) && wire_index != 0);
+    if skipped {
+        return Ok(None);
+    }
+    collect_wire_points(algo, face, &wire).map(Some)
+}
+
+fn finish_node_insertion_init<A: NodeInsertionHooks + ?Sized>(
+    algo: &mut A,
+    face: &FaceHandle,
+    wires: Vec<Vec<Point2>>,
+) -> Result<bool, Failure> {
     algo.insertion_mut().range_splitter.adjust_range()?;
     if !algo.insertion().range_splitter.is_valid() {
         face.status().set_status(Status::Failure);
         return Ok(false);
     }
     configure_structure_grid(algo)?;
-    register_classifier_wires(algo, &wires)?;
+    register_classifier_wires(algo, wires)?;
     if algo.base_data().get_parameters().internal_vertices_mode {
         insert_internal_vertices(algo)?;
     }
@@ -115,12 +140,12 @@ fn configure_structure_grid<A: NodeInsertionHooks + ?Sized>(algo: &A) -> Result<
 
 fn register_classifier_wires<A: NodeInsertionHooks + ?Sized>(
     algo: &A,
-    wires: &[Option<Vec<Point2>>],
+    wires: Vec<Vec<Point2>>,
 ) -> Result<(), Failure> {
     let splitter = algo.insertion().range_splitter.range_state();
     let tol_uv = splitter.get_tolerance_uv();
-    for wire in wires.iter().flatten().filter(|wire| !wire.is_empty()) {
-        algo.insertion().classifier.register_wire(
+    for wire in wires.into_iter().filter(|wire| !wire.is_empty()) {
+        algo.insertion().classifier.register_wire_owned(
             wire,
             tol_uv,
             splitter.get_range_u(),
@@ -138,11 +163,11 @@ fn collect_wire_points<A: NodeInsertionHooks + ?Sized>(
     face: &FaceHandle,
     wire: &WireHandle,
 ) -> Result<Vec<Point2>, Failure> {
-    let mut points = Vec::new();
+    let mut points = Vec::with_capacity(wire.edges_nb().max(0) as usize);
+    let face_ptr = face.downgrade();
     for edge_index in 0..wire.edges_nb() {
         let edge = wire.get_edge(edge_index)?.upgrade();
-        let pcurve =
-            edge.get_pcurve_for(&face.downgrade(), wire.get_edge_orientation(edge_index)?)?;
+        let pcurve = edge.get_pcurve_for(&face_ptr, wire.get_edge_orientation(edge_index)?)?;
         let last = pcurve.parameters_nb() - 1;
         let (mut index, end, step) = if pcurve.is_forward() {
             (std::cmp::min(0, last), last, 1)
@@ -162,11 +187,28 @@ fn collect_wire_points<A: NodeInsertionHooks + ?Sized>(
 /// `insertInternalVertices`: the INTERNAL vertices of the face that are not on an edge.
 fn insert_internal_vertices<A: NodeInsertionHooks + ?Sized>(algo: &mut A) -> Result<(), Failure> {
     let face = algo.base_data().get_dface().get_face()?;
-    for shape in Explorer::new(&face, ShapeEnum::Vertex, ShapeEnum::Edge)? {
-        if shape.orientation() == Orientation::Internal {
-            // Native try/catch around each vertex: a failure skips only that vertex.
-            let _skipped: Result<(), Failure> = insert_internal_vertex(algo, &face, &shape);
+    visit_non_edge_internal_vertices(algo, &face, &face)
+}
+
+fn visit_non_edge_internal_vertices<A: NodeInsertionHooks + ?Sized>(
+    algo: &mut A,
+    face: &topods::Face,
+    shape: &topods::Shape,
+) -> Result<(), Failure> {
+    let mut iter = ShapeIterator::new(shape, true, false);
+    while iter.more() {
+        let child = iter.value()?;
+        match child.shape_type()? {
+            ShapeEnum::Edge => {}
+            ShapeEnum::Vertex => {
+                if child.orientation() == Orientation::Internal {
+                    // Native try/catch around each vertex: a failure skips only that vertex.
+                    let _skipped: Result<(), Failure> = insert_internal_vertex(algo, face, child);
+                }
+            }
+            _ => visit_non_edge_internal_vertices(algo, face, child)?,
         }
+        iter.next();
     }
     Ok(())
 }
@@ -322,5 +364,8 @@ impl<R: RangeSplitter, G: MeshGenerator> ConstrainedBaseMeshAlgoHooks
         range: &ProgressRange<'_>,
     ) -> Result<(), Failure> {
         G::post_process_mesh(self, mesher, range)
+    }
+    fn try_skip_post_process(&mut self, _range: &ProgressRange<'_>) -> Result<bool, Failure> {
+        Ok(G::is_noop_post_process())
     }
 }

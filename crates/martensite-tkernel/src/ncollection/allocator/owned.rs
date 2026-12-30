@@ -38,6 +38,7 @@ impl BaseAllocator {
         }
         // SAFETY: arena ranges of `size` bytes are exclusively ours; reused bytes are zeroed.
         unsafe { address.write_bytes(0, size) };
+        crate::standard::memory::raw_heap::record_cleared_bytes(size);
         Some(self.owned_bytes(address, size))
     }
 
@@ -46,6 +47,7 @@ impl BaseAllocator {
             let pointer = self.allocate_leased_virtual_raw(size)?;
             // SAFETY: the source contract supplies an exclusive range of size initialized here.
             unsafe { pointer.write_bytes(0, size) };
+            crate::standard::memory::raw_heap::record_cleared_bytes(size);
             return Some(pointer);
         }
         if let AllocatorKind::Incremental(engine) = &*self.fields.inner {

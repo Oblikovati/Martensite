@@ -3,10 +3,12 @@ use crate::brep_mesh::{
     BRepMeshDataStructureOfDelaun, BRepMeshDelaun, BRepMeshEdge, BRepMeshVertex, DegreeOfFreedom,
 };
 use crate::brep_mesh_data::MeshAllocator;
-use crate::imesh_data::{EdgeHandle, FaceHandle, MEMORY_BLOCK_SIZE_HUGE, PCurveHandle, Status};
+use crate::imesh_data::{EdgeHandle, FaceHandle, PCurveHandle, Status};
 use crate::imesh_tools::MeshParameters;
 use martensite_tkernel::message::ProgressRange;
-use martensite_tkernel::ncollection::{DataMap, DefaultHashPolicy, IncrementalAllocatorObject};
+use martensite_tkernel::ncollection::{
+    DataMap, INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject,
+};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::top_abs::Orientation;
@@ -18,7 +20,10 @@ pub struct BaseMeshAlgoData {
     face: FaceHandle,
     parameters: MeshParameters,
     allocator: MeshAllocator,
+    scratch_allocator: MeshAllocator,
     structure: Handle<BRepMeshDataStructureOfDelaun>,
+    scratch_structure: Handle<BRepMeshDataStructureOfDelaun>,
+    scratch_delaun: Option<BRepMeshDelaun>,
     /// `VectorOfPnt`: the 3d points, indexed from 0 by `Location3d`.
     nodes_map: Vec<Point3>,
     /// `DMapOfIntegerInteger myUsedNodes`: structure node to triangulation node.
@@ -47,20 +52,86 @@ impl BaseMeshAlgoData {
         &self.nodes_map
     }
 
-    /// The Perform prologue: a fresh allocator, structure, nodes map and used nodes.
+    /// The Perform prologue: reuse or create an arena, structure, nodes map and used nodes.
     fn start(&mut self, face: &FaceHandle, parameters: &MeshParameters) {
         self.face = face.clone();
         self.parameters = *parameters;
-        self.allocator = Handle::new(IncrementalAllocatorObject::new(MEMORY_BLOCK_SIZE_HUGE));
-        self.structure = Handle::new(BRepMeshDataStructureOfDelaun::new(&self.allocator, 100));
-        self.nodes_map = Vec::with_capacity(256);
-        self.used_nodes = DataMap::with_hasher(DefaultHashPolicy, 1);
+        let reused_alloc = std::mem::take(&mut self.scratch_allocator);
+        let reused_struct = std::mem::take(&mut self.scratch_structure);
+        let initial_nodes = estimate_face_nodes(face);
+        if !reused_alloc.is_null() && !reused_struct.is_null() {
+            self.allocator = reused_alloc;
+            self.structure = reused_struct;
+        } else {
+            self.scratch_delaun = None;
+            self.allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
+            self.structure = Handle::new(BRepMeshDataStructureOfDelaun::new(
+                &self.allocator,
+                initial_nodes,
+            ));
+        }
+        self.nodes_map.clear();
+        self.nodes_map.reserve(initial_nodes as usize);
+        self.used_nodes.clear(false);
     }
 
     /// The Perform epilogue: no link to the face or the structure is kept.
     fn finish(&mut self) {
-        *self = Self::default();
+        self.face = FaceHandle::default();
+        self.parameters = MeshParameters::default();
+        self.nodes_map.clear();
+        self.used_nodes.clear(false);
+        if let Some(delaun) = self.scratch_delaun.as_mut() {
+            delaun.reset_for_reuse();
+        }
+        let structure = std::mem::take(&mut self.structure);
+        let allocator = std::mem::take(&mut self.allocator);
+        if structure.ref_count() == 1
+            && let Some(mesh_ref) = structure.get()
+        {
+            mesh_ref.reset_for_reuse();
+            if let Some(arena) = allocator.get()
+                && arena.resource().reset(false).is_ok()
+            {
+                self.scratch_allocator = allocator;
+                self.scratch_structure = structure;
+                return;
+            }
+        }
+        self.scratch_delaun = None;
     }
+
+    pub(super) fn take_scratch_delaun(&mut self) -> Option<BRepMeshDelaun> {
+        self.scratch_delaun.take()
+    }
+
+    pub(super) fn recycle_scratch_delaun(&mut self, mut delaun: BRepMeshDelaun) {
+        delaun.reset_for_reuse();
+        self.scratch_delaun = Some(delaun);
+    }
+}
+
+fn wire_sample_count(face: &FaceHandle, wire_index: i32) -> i32 {
+    let Ok(wire) = face.get_wire(wire_index) else {
+        return 0;
+    };
+    let mut total = 0_i32;
+    for edge_index in 0..wire.edges_nb() {
+        let points = wire
+            .get_edge(edge_index)
+            .map(|ptr| ptr.upgrade().get_curve().parameters_nb().saturating_sub(1))
+            .unwrap_or(1);
+        total = total.saturating_add(points.max(1));
+    }
+    total
+}
+
+fn estimate_face_nodes(face: &FaceHandle) -> i32 {
+    let mut count = 0_i32;
+    for wire_index in 0..face.wires_nb() {
+        count = count.saturating_add(wire_sample_count(face, wire_index));
+    }
+    count.clamp(4, 100)
 }
 
 /// Overridable face meshing stages over shared base state.
@@ -118,6 +189,10 @@ pub trait ConstrainedBaseMeshAlgoHooks: BaseMeshAlgoHooks {
         _range: &ProgressRange<'_>,
     ) -> Result<(), Failure> {
         Ok(())
+    }
+    /// Complete post-processing without instantiating `BRepMeshDelaun` when no refinement applies.
+    fn try_skip_post_process(&mut self, _range: &ProgressRange<'_>) -> Result<bool, Failure> {
+        Ok(false)
     }
 }
 

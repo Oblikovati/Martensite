@@ -44,6 +44,7 @@ impl SparseArrayBase {
         let address = allocation.cast::<u8>().as_ptr();
         // SAFETY: `address` is a fresh allocation of `bytes` bytes.
         unsafe { address.write_bytes(0, bytes) };
+        crate::standard::memory::raw_heap::record_cleared_bytes(bytes);
         address
     }
     unsafe fn grow_table(&self, number: usize) {

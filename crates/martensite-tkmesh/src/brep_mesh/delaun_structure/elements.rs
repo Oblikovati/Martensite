@@ -11,7 +11,10 @@ impl BRepMeshDataStructureOfDelaun {
     /// Snapshot of the domain indices, which walks as the domain itself does;
     /// `mesh.elements_of_domain()`.
     pub fn elements_of_domain(&self) -> PackedMap<i32> {
-        self.connectivity.read().element_domain.same_walk_copy()
+        self.connectivity
+            .read()
+            .element_domain
+            .to_same_walk_packed_map()
     }
     /// Count active elements in the domain without cloning the packed map.
     pub(crate) fn elements_of_domain_extent(&self) -> i32 {

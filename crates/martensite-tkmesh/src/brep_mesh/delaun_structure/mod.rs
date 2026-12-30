@@ -7,8 +7,7 @@ use crate::brep_mesh_data::MeshAllocator;
 use martensite_tkernel::{
     impl_transient,
     ncollection::{
-        BaseAllocator, DataMap, DefaultHashPolicy, DynamicArray, HashKey, IndexedDataMap, List,
-        PackedMap,
+        BaseAllocator, DefaultHashPolicy, DynamicArray, HashKey, IndexedDataMap, List, PackedMap,
     },
     standard::{Failure, Handle, SharedState, StandardTransient},
 };
@@ -18,7 +17,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 mod compact;
 mod dump;
 mod elements;
+mod index_set;
 mod links;
+pub(crate) use index_set::LocalIndexSet;
 
 // Removing a link changes movability and equality; the endpoint hash remains stable.
 // Connectivity's outer SharedState synchronizes all structural changes; AtomicU8 allows
@@ -77,15 +78,61 @@ impl HashKey for MeshLinkKey {
         BRepMeshEdge::new(self.first_node, self.last_node, DegreeOfFreedom::Free).kernel_hash()
     }
 }
+struct NodeLinksTable(Vec<Option<List<i32>>>);
+
+impl NodeLinksTable {
+    fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+    fn clear_lists(&mut self) {
+        self.0.clear();
+    }
+    fn ensure(&mut self, index: i32, make: impl FnOnce() -> List<i32>) {
+        let Ok(slot) = usize::try_from(index.wrapping_sub(1)) else {
+            return;
+        };
+        if slot >= self.0.len() {
+            self.0.resize_with(slot + 1, || None);
+        }
+        if self.0[slot].is_none() {
+            self.0[slot] = Some(make());
+        }
+    }
+    pub(super) fn find(&self, index: &i32) -> Result<&List<i32>, Failure> {
+        usize::try_from(index.wrapping_sub(1))
+            .ok()
+            .and_then(|slot| self.0.get(slot))
+            .and_then(Option::as_ref)
+            .ok_or_else(|| {
+                Failure::with_message(
+                    "Standard_NoSuchObject",
+                    &format!("node_links: node {index}; expected registered node"),
+                )
+            })
+    }
+    pub(super) fn change_find(&mut self, index: &i32) -> Result<&mut List<i32>, Failure> {
+        usize::try_from(index.wrapping_sub(1))
+            .ok()
+            .and_then(move |slot| self.0.get_mut(slot))
+            .and_then(Option::as_mut)
+            .ok_or_else(|| {
+                Failure::with_message(
+                    "Standard_NoSuchObject",
+                    &format!("node_links: node {index}; expected registered node"),
+                )
+            })
+    }
+}
+
 struct DelaunConnectivity {
-    node_links: DataMap<i32, List<i32>>,
+    node_links: NodeLinksTable,
     links: IndexedDataMap<MeshLinkKey, PairOfIndex>,
     deleted_links: List<i32>,
     elements: DynamicArray<BRepMeshTriangle>,
     // IMeshData::MapOfInteger is TColStd_PackedMapOfInteger: its block/bucket
     // iteration order drives triangle and link enumeration downstream.
-    element_domain: PackedMap<i32>,
-    link_domain: PackedMap<i32>,
+    element_domain: LocalIndexSet,
+    link_domain: LocalIndexSet,
 }
 /// Shared mesh topology with native one-based indices; `BRepMeshDataStructureOfDelaun::new(&allocator,100)`.
 pub struct BRepMeshDataStructureOfDelaun {
@@ -103,9 +150,19 @@ impl BRepMeshDataStructureOfDelaun {
     pub fn new(allocator: &MeshAllocator, reserved_nodes: i32) -> Self {
         Self {
             allocator: allocator.clone(),
-            nodes: Handle::new(BRepMeshVertexTool::new(allocator)),
+            nodes: Handle::new(BRepMeshVertexTool::with_reserved(allocator, reserved_nodes)),
             connectivity: SharedState::new(DelaunConnectivity::new(allocator, reserved_nodes)),
         }
+    }
+    pub(crate) fn reset_for_reuse(&self) {
+        self.nodes.reset_for_reuse();
+        let mut state = self.connectivity.write();
+        state.node_links.clear_lists();
+        state.links.clear(false);
+        state.deleted_links.clear();
+        state.elements.clear(true);
+        state.element_domain.clear();
+        state.link_domain.clear();
     }
     /// Return allocated node slots, including deletion marks; `mesh.nb_nodes()`.
     pub fn nb_nodes(&self) -> i32 {
@@ -156,7 +213,7 @@ impl BRepMeshDataStructureOfDelaun {
         let mut state = self.connectivity.write();
         state
             .node_links
-            .try_emplaced(index, || List::with_allocator(resource(&self.allocator)));
+            .ensure(index, || List::with_allocator(resource(&self.allocator)));
         Ok(index)
     }
     /// Reject any already indexed replacement, including the current slot; `mesh.substitute_node(1,&vertex)?`.
@@ -245,15 +302,15 @@ impl DelaunConnectivity {
         let arena = resource(allocator);
         let buckets = reserved.wrapping_mul(3).max(1) as usize;
         Self {
-            node_links: DataMap::with_allocator(DefaultHashPolicy, buckets, arena.clone()),
+            node_links: NodeLinksTable::with_capacity(reserved.max(4) as usize),
             links: IndexedDataMap::with_allocator(DefaultHashPolicy, buckets, arena.clone()),
             deleted_links: List::with_allocator(arena.clone()),
             elements: DynamicArray::with_allocator(
                 reserved.wrapping_mul(2).max(1) as usize,
                 Some(arena),
             ),
-            element_domain: PackedMap::default(),
-            link_domain: PackedMap::default(),
+            element_domain: LocalIndexSet::default(),
+            link_domain: LocalIndexSet::default(),
         }
     }
 }

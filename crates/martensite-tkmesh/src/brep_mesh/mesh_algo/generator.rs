@@ -22,6 +22,10 @@ pub trait MeshGenerator {
     ) -> Result<(), Failure> {
         Ok(())
     }
+    /// Whether `post_process_mesh` performs no work on `mesher`.
+    fn is_noop_post_process() -> bool {
+        false
+    }
 }
 
 /// `BRepMeshDelaunayBaseMeshAlgo` as a generator: the Watson triangulation of every
@@ -34,17 +38,80 @@ impl MeshGenerator for DelaunayGenerator {
         algo: &mut A,
         range: &ProgressRange<'_>,
     ) -> Result<(), Failure> {
-        let structure = algo.base_data().get_structure().clone();
-        let count = algo.base_data().get_nodes_map().len() as i32;
-        let mut order: Vec<i32> = (1..=count).collect();
-        let cells = algo.get_cells_count(order.len() as i32)?;
-        let mut mesher = BRepMeshDelaun::with_indices(&structure, &mut order, cells)?;
-        BRepMeshMeshTool::new(&structure).erase_free_links()?;
-        if !range.more() {
-            return Ok(());
+        if super::single_triangle::try_generate_single_frontier_triangle(algo.base_data())? {
+            return finish_single_triangle_generation(algo, range);
         }
-        algo.post_process_mesh(&mut mesher, range)
+        let count = algo.base_data().get_nodes_map().len();
+        let mut stack_order = [0_i32; 32];
+        let mut heap_order = Vec::new();
+        let order = fill_node_order(count, &mut stack_order, &mut heap_order);
+        run_delaunay_generation(algo, order, range)
     }
+    fn is_noop_post_process() -> bool {
+        true
+    }
+}
+
+fn finish_single_triangle_generation<A: ConstrainedBaseMeshAlgoHooks + ?Sized>(
+    algo: &mut A,
+    range: &ProgressRange<'_>,
+) -> Result<(), Failure> {
+    if !range.more() || algo.try_skip_post_process(range)? {
+        return Ok(());
+    }
+    let structure = algo.base_data().get_structure().clone();
+    let cells = algo.get_cells_count(3)?;
+    let mut mesher = BRepMeshDelaun::from_mesh(&structure, cells.0, cells.1, true)?;
+    algo.post_process_mesh(&mut mesher, range)
+}
+
+fn fill_node_order<'a>(
+    count: usize,
+    stack_order: &'a mut [i32; 32],
+    heap_order: &'a mut Vec<i32>,
+) -> &'a mut [i32] {
+    if count <= stack_order.len() {
+        for (idx, slot) in stack_order[..count].iter_mut().enumerate() {
+            *slot = idx as i32 + 1;
+        }
+        return &mut stack_order[..count];
+    }
+    heap_order.extend(1..=count as i32);
+    heap_order
+}
+
+fn run_delaunay_generation<A: ConstrainedBaseMeshAlgoHooks + ?Sized>(
+    algo: &mut A,
+    order: &mut [i32],
+    range: &ProgressRange<'_>,
+) -> Result<(), Failure> {
+    let structure = algo.base_data().get_structure().clone();
+    let cells = algo.get_cells_count(order.len() as i32)?;
+    let mut mesher = match algo.base_data_mut().take_scratch_delaun() {
+        Some(mut reused) => {
+            reused.reuse_with_indices(&structure, order, cells)?;
+            reused
+        }
+        None => BRepMeshDelaun::with_indices(&structure, order, cells)?,
+    };
+    let outcome = finish_delaunay_generation(algo, &structure, &mut mesher, range);
+    algo.base_data_mut().recycle_scratch_delaun(mesher);
+    outcome
+}
+
+fn finish_delaunay_generation<A: ConstrainedBaseMeshAlgoHooks + ?Sized>(
+    algo: &mut A,
+    structure: &martensite_tkernel::standard::Handle<
+        crate::brep_mesh::BRepMeshDataStructureOfDelaun,
+    >,
+    mesher: &mut BRepMeshDelaun,
+    range: &ProgressRange<'_>,
+) -> Result<(), Failure> {
+    BRepMeshMeshTool::new(structure).erase_free_links()?;
+    if !range.more() {
+        return Ok(());
+    }
+    algo.post_process_mesh(mesher, range)
 }
 
 /// `CustomBaseTriangulation::build_base_triangulation`: a custom
@@ -133,4 +200,8 @@ impl BaseMeshAlgoHooks for DelaunayBaseMeshAlgoCore {
     }
 }
 
-impl ConstrainedBaseMeshAlgoHooks for DelaunayBaseMeshAlgoCore {}
+impl ConstrainedBaseMeshAlgoHooks for DelaunayBaseMeshAlgoCore {
+    fn try_skip_post_process(&mut self, _range: &ProgressRange<'_>) -> Result<bool, Failure> {
+        Ok(true)
+    }
+}

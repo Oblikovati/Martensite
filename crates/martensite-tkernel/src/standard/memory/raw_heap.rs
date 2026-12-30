@@ -6,7 +6,30 @@
 use std::{
     alloc::{self, Layout},
     ptr::NonNull,
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static ALLOCATED_BYTES: AtomicU64 = AtomicU64::new(0);
+static CLEARED_BYTES: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn record_allocated_bytes(bytes: usize, cleared: bool) {
+    let count = bytes as u64;
+    ALLOCATED_BYTES.fetch_add(count, Ordering::Relaxed);
+    if cleared {
+        CLEARED_BYTES.fetch_add(count, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn record_cleared_bytes(bytes: usize) {
+    CLEARED_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+}
+
+pub(crate) fn allocation_byte_counters() -> (u64, u64) {
+    (
+        ALLOCATED_BYTES.load(Ordering::Relaxed),
+        CLEARED_BYTES.load(Ordering::Relaxed),
+    )
+}
 
 /// Header bytes kept before every payload; also glibc's x86-64 `malloc` alignment.
 pub(crate) const MALLOC_ALIGNMENT: usize = 16;
@@ -44,6 +67,7 @@ pub(crate) fn heap_allocate(size: usize, align: usize, zeroed: bool) -> Option<N
         }
     };
     let base = NonNull::new(base)?;
+    record_allocated_bytes(layout.size(), zeroed);
     // SAFETY: the header offset lies inside the allocation of `layout.size()` bytes.
     Some(unsafe { write_header(base, Header { size, align }) })
 }
@@ -115,6 +139,9 @@ pub(crate) unsafe fn heap_reallocate(payload: NonNull<u8>, size: usize) -> Optio
         let old = block_layout(header.size, header.align).expect("layout recorded at allocation");
         let new = block_layout(size, header.align)?;
         let moved = NonNull::new(alloc::realloc(base.as_ptr(), old, new.size()))?;
+        if new.size() > old.size() {
+            record_allocated_bytes(new.size() - old.size(), false);
+        }
         Some(write_header(
             moved,
             Header {

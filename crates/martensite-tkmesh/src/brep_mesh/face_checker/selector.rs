@@ -1,10 +1,6 @@
 use super::*;
-use crate::{
-    brep_mesh::{GeomTool, IntersectionFlag},
-    imesh_data::MEMORY_BLOCK_SIZE_HUGE,
-};
-use martensite_tkernel::ncollection::BaseAllocator;
-use martensite_tkernel::ncollection::{DynamicArray, IncrementalAllocatorObject, TreeSelector};
+use crate::brep_mesh::{GeomTool, IntersectionFlag};
+use martensite_tkernel::ncollection::{DynamicArray, TreeSelector};
 use martensite_tkmath::{
     bnd::BoundingBox2,
     gp::{Point2, Vector2, Xy, resolution},
@@ -20,19 +16,13 @@ pub(super) struct SegmentSelector {
 }
 impl SegmentSelector {
     pub fn new(tolerance: f64) -> Self {
-        let allocator = martensite_tkernel::standard::Handle::new(IncrementalAllocatorObject::new(
-            MEMORY_BLOCK_SIZE_HUGE,
-        ));
         Self {
             segments: Handle::default(),
             current_endpoints: (Point2::default(), Point2::default()),
             self_index: -1,
             bounds: BoundingBox2::default(),
             max_loop_size: std::f64::consts::PI * tolerance * tolerance,
-            indices: DynamicArray::with_allocator(
-                256,
-                Some(BaseAllocator::from_handle(&allocator)),
-            ),
+            indices: DynamicArray::with_increment(16),
             failure: None,
         }
     }
@@ -106,7 +96,7 @@ impl TreeSelector<i32, BoundingBox2> for SegmentSelector {
     }
 }
 
-fn segment_crossing(points: [Point2; 4]) -> Option<Point2> {
+pub(super) fn segment_crossing(points: [Point2; 4]) -> Option<Point2> {
     let mut intersection = Point2::default();
     let flag = GeomTool::int_seg_seg(
         points[0].xy(),

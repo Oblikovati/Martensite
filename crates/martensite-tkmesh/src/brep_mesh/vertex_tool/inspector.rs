@@ -25,7 +25,20 @@ impl BRepMeshVertexInspector {
     pub const DIMENSION: usize = 2;
     /// Allocate the vector separately from the deletion-list arena; `BRepMeshVertexInspector::new(&allocator)`.
     pub fn new(allocator: &MeshAllocator) -> Self {
-        let vertices = Handle::new(Shared::new(SharedState::new(DynamicArray::default())));
+        Self::with_collection(allocator, DynamicArray::default())
+    }
+    pub(super) fn with_reserved(allocator: &MeshAllocator, reserved_nodes: i32) -> Self {
+        let increment = reserved_nodes.clamp(8, 256) as usize;
+        let arena = allocator
+            .get()
+            .map(|_| BaseAllocator::from_handle(allocator));
+        Self::with_collection(allocator, DynamicArray::with_allocator(increment, arena))
+    }
+    fn with_collection(
+        allocator: &MeshAllocator,
+        collection: DynamicArray<BRepMeshVertex>,
+    ) -> Self {
+        let vertices = Handle::new(Shared::new(SharedState::new(collection)));
         Self {
             index: 0,
             minimum_squared: f64::MAX,
@@ -73,6 +86,13 @@ impl BRepMeshVertexInspector {
     pub fn clear(&mut self) {
         self.vertices().write().clear(false);
         self.deleted.write().clear();
+    }
+    pub(super) fn reset_for_reuse(&mut self) {
+        self.vertices().write().clear(true);
+        self.deleted.write().clear();
+        self.index = 0;
+        self.minimum_squared = f64::MAX;
+        self.point = Xy::default();
     }
     /// Mark deleted and append even a repeated index; `inspector.delete(1)?`.
     pub fn delete(&mut self, index: i32) -> Result<(), Failure> {

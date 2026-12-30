@@ -186,4 +186,17 @@ impl<R: RangeSplitter, G: MeshGenerator> ConstrainedBaseMeshAlgoHooks
     ) -> Result<(), Failure> {
         delaunay_insertion_post_process::<Self, G>(self, mesher, range)
     }
+    fn try_skip_post_process(&mut self, range: &ProgressRange<'_>) -> Result<bool, Failure> {
+        if !range.more() {
+            return Ok(true);
+        }
+        if !G::is_noop_post_process() {
+            return Ok(false);
+        }
+        if self.pre_process_surface_nodes {
+            return Ok(true);
+        }
+        let nodes = generate_surface_nodes(self)?;
+        Ok(nodes.get().is_none_or(|list| list.is_empty()))
+    }
 }

@@ -1,14 +1,13 @@
 //! Splitting a polygon of five nodes or more into triangles, on the plane fitted to it.
 use super::RwObjReader;
 use martensite_tkernel::message::Message;
-use martensite_tkernel::ncollection::IncrementalAllocatorObject;
+use martensite_tkernel::ncollection::{INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkernel::tcollection::AsciiString;
 use martensite_tkmath::gp::{self, Xy, Xyz};
 use martensite_tkmesh::brep_mesh::{
     BRepMeshDataStructureOfDelaun, BRepMeshDelaun, BRepMeshEdge, BRepMeshVertex, DegreeOfFreedom,
 };
-use martensite_tkmesh::imesh_data::MEMORY_BLOCK_SIZE_HUGE;
 
 fn node_xyz<R: RwObjReader + ?Sized>(reader: &R, node: i32) -> Xyz {
     Xyz::from(reader.get_node(node))
@@ -118,7 +117,7 @@ pub(super) fn triangulate_polygon<R: RwObjReader + ?Sized>(
 
 /// The mesh of a polygon in its plane, as triangles of the original nodes.
 fn delaunay_triangles(nodes: &[i32], planar: &[Xy]) -> Result<Vec<[i32; 3]>, Failure> {
-    let allocator = Handle::new(IncrementalAllocatorObject::new(MEMORY_BLOCK_SIZE_HUGE));
+    let allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
     let mesh = Handle::new(BRepMeshDataStructureOfDelaun::new(
         &allocator,
         nodes.len() as i32,

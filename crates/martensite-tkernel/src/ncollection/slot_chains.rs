@@ -117,18 +117,41 @@ impl SlotChains {
         if self.links.is_empty() {
             return Vec::new();
         }
-        if self.walks_slots {
+        if self.walks_slots || self.links.len() == 1 {
             return (0..self.links.len()).collect();
+        }
+        if self.links.len() <= 16 {
+            return self.sparse_order();
         }
         let mut order = Vec::with_capacity(self.links.len());
         for &head in self.table() {
-            let mut link = head;
-            while let Some(slot) = link {
-                order.push(slot);
-                link = self.next(slot);
+            self.append_chain(head, &mut order);
+        }
+        order
+    }
+    fn sparse_order(&self) -> Vec<usize> {
+        let mut buckets = [0_usize; 16];
+        let count = self.links.len();
+        for (dst, link) in buckets[..count].iter_mut().zip(&self.links) {
+            *dst = link.bucket;
+        }
+        let active = &mut buckets[..count];
+        active.sort_unstable();
+        let mut order = Vec::with_capacity(count);
+        let mut prev = usize::MAX;
+        for &bucket in active.iter() {
+            if bucket != prev {
+                self.append_chain(self.head(bucket), &mut order);
+                prev = bucket;
             }
         }
         order
+    }
+    fn append_chain(&self, mut link: SlotLink, order: &mut Vec<usize>) {
+        while let Some(slot) = link {
+            order.push(slot);
+            link = self.next(slot);
+        }
     }
     /// Resize relinking: a new table of `bucket_count + 1` heads, each `(slot, bucket)`
     /// route prepended in the given order. The routes are hashed before any link changes.
@@ -145,12 +168,21 @@ impl SlotChains {
     }
     /// Forgets every link; `release` frees the table, otherwise it is emptied.
     pub(super) fn reset(&mut self, release: bool) {
-        self.links.clear();
-        match (release, self.heads.as_deref_mut()) {
-            (true, _) => self.heads = None,
-            (false, Some(heads)) => heads.fill(None),
-            (false, None) => {}
+        if release {
+            self.links.clear();
+            self.heads = None;
+            return;
         }
+        if let Some(heads) = self.heads.as_deref_mut() {
+            if self.links.len() < heads.len() / 2 {
+                for link in &self.links {
+                    heads[link.bucket] = None;
+                }
+            } else {
+                heads.fill(None);
+            }
+        }
+        self.links.clear();
     }
     fn head_mut(&mut self, bucket: usize) -> &mut SlotLink {
         let heads = self.heads.as_deref_mut().unwrap_or(&mut []);

@@ -7,16 +7,17 @@ use super::BRepTool;
 use crate::topods::EdgeView;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dTrimmedCurve};
+use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine, Geom2dTrimmedCurve};
 use martensite_tkg2d::geom2d_adaptor;
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkg3d::geom::{
-    GeomCurve, GeomElementarySurface, GeomPlane, GeomRectangularTrimmedSurface, GeomSurface,
-    GeomTrimmedCurve,
+    GeomCurve, GeomElementarySurface, GeomLine, GeomPlane, GeomRectangularTrimmedSurface,
+    GeomSurface, GeomTrimmedCurve,
 };
 use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
-use martensite_tkgeombase::geom_proj_lib;
 use martensite_tkgeombase::proj_lib::ProjectedCurve;
+use martensite_tkgeombase::{geom_proj_lib, proj_lib};
+use martensite_tkmath::gp::{Direction3, Line3, Point3, Vector3};
 use martensite_tkmath::toploc::Location;
 
 /// The plane of `surface`: the surface itself or the basis of a rectangular trimmed
@@ -117,6 +118,9 @@ impl BRepTool {
         if !is_valid_trim_range(&curve, first, last) {
             return Ok((Handle::default(), reported.0, reported.1));
         }
+        if let Some(line2d) = try_project_parallel_line_on_plane(&curve, plane_ref)? {
+            return Ok((line2d, reported.0, reported.1));
+        }
         let trimmed: Handle<dyn GeomCurve> =
             Handle::new(GeomTrimmedCurve::new(&curve, first, last, true, false)?).into_upcast();
         let normal = plane_ref.position().direction();
@@ -145,4 +149,41 @@ fn pcurve_on_plane(
         return Ok(trimmed.basis_curve());
     }
     Ok(pcurve)
+}
+
+fn unwrap_geom_line(curve: &Handle<dyn GeomCurve>) -> Handle<GeomLine> {
+    let mut basis = curve.clone();
+    while let Some(trimmed) = basis.downcast::<GeomTrimmedCurve>().get() {
+        basis = trimmed.basis_curve();
+    }
+    basis.downcast::<GeomLine>()
+}
+
+fn try_project_parallel_line_on_plane(
+    curve: &Handle<dyn GeomCurve>,
+    plane_ref: &GeomPlane,
+) -> Result<Option<Handle<dyn Geom2dCurve>>, Failure> {
+    let geom_line = unwrap_geom_line(curve);
+    let Some(geom_line_ref) = geom_line.get() else {
+        return Ok(None);
+    };
+    let line = geom_line_ref.lin();
+    let pos = plane_ref.position();
+    let normal = pos.direction();
+    let z = Vector3::from(normal);
+    let vec = Vector3::from(line.direction());
+    let ratio = vec.dot(z) / normal.dot(Direction3::from_vector(z)?);
+    let xc = Vector3::from(*vec.xyz() - normal.xyz() * ratio);
+    let mag = xc.magnitude();
+    if mag < precision::confusion() || (mag - 1.0).abs() >= precision::confusion() {
+        return Ok(None);
+    }
+    let po = Vector3::between(line.location(), pos.location());
+    let alpha = po.dot(z) / normal.dot(normal);
+    let origin = Point3::from(line.location().xyz() + normal.xyz() * alpha);
+    let projected = Line3::new(origin, Direction3::from_vector(xc)?);
+    let lin2d = proj_lib::project_line_on_plane(&plane_ref.pln(), &projected)?;
+    Ok(Some(
+        Handle::new(Geom2dLine::from_lin2d(lin2d)).into_upcast(),
+    ))
 }

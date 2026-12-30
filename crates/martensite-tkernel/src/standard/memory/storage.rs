@@ -18,6 +18,7 @@ impl StandardByteStorage {
         if !zeroed {
             // SAFETY: fresh malloc-like storage must be initialized before safe byte slices exist.
             unsafe { pointer.write_bytes(0, size) };
+            super::raw_heap::record_cleared_bytes(size);
         }
         Some(Self {
             pointer,
@@ -51,6 +52,7 @@ impl StandardByteStorage {
         if size > self.length {
             // SAFETY: only the newly grown suffix is uninitialized; the old prefix remains intact.
             unsafe { pointer.add(self.length).write_bytes(0, size - self.length) };
+            super::raw_heap::record_cleared_bytes(size - self.length);
         }
         self.pointer = pointer;
         self.length = size;

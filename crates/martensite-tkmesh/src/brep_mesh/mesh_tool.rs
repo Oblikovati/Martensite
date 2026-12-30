@@ -6,7 +6,7 @@ use super::{
     BRepMeshSelectorOfDataStructureOfDelaun, BRepMeshTriangle, DegreeOfFreedom,
 };
 use martensite_tkernel::impl_transient;
-use martensite_tkernel::ncollection::{BaseAllocator, DataMap, DefaultHashPolicy, PackedMap};
+use martensite_tkernel::ncollection::{DataMap, DefaultHashPolicy, PackedMap};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle, StandardTransient};
 use martensite_tkmath::gp::{Direction2, Vector2, Xy};
@@ -17,9 +17,9 @@ mod cleanup;
 /// Map link indices to their orientations in an erased triangle.
 pub type MapOfIntegerInteger = DataMap<i32, bool>;
 
-/// Create a single-bucket link map backed by an incremental allocator.
+/// Create a single-bucket link map for boundary reconstruction.
 pub(crate) fn new_loop_edges() -> MapOfIntegerInteger {
-    DataMap::with_allocator(DefaultHashPolicy, 1, BaseAllocator::incremental(0))
+    DataMap::with_hasher(DefaultHashPolicy, 1)
 }
 
 /// `NodeClassifier`: whether a node lies strictly on the upper side

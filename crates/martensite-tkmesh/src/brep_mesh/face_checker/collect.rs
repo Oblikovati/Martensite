@@ -1,11 +1,16 @@
 use super::*;
+use crate::brep_mesh_data::MeshAllocator;
 use martensite_tkernel::ncollection::BaseAllocator;
 use martensite_tkernel::ncollection::{
     DynamicArray, EBTree, IncrementalAllocatorObject, UBTreeFiller,
 };
 pub(super) fn wire(checker: &BRepMeshFaceChecker, index: i32) -> Result<(), Failure> {
     let wire = checker.face.get_wire(index)?;
-    let allocator = Handle::new(IncrementalAllocatorObject::default());
+    let allocator = if !checker.scratch.is_null() && !checker.is_parallel() {
+        checker.scratch.clone()
+    } else {
+        Handle::new(IncrementalAllocatorObject::default())
+    };
     let segments = shared_collection(DynamicArray::with_allocator(
         wire.edges_nb() as usize,
         Some(BaseAllocator::from_handle(&allocator)),
@@ -24,19 +29,19 @@ pub(super) fn wire(checker: &BRepMeshFaceChecker, index: i32) -> Result<(), Fail
         .write()
         .change_value(index)
         .map_err(array_failure)? = tree.clone();
-    fill_segments(checker, &wire, &segments, &tree)
+    fill_segments(checker, &wire, &segments, &tree, &allocator)
 }
 fn fill_segments(
     checker: &BRepMeshFaceChecker,
     wire: &crate::imesh_data::WireHandle,
     segments: &Handle<FaceSegments>,
     tree: &Handle<FaceBoundsTree>,
+    allocator: &MeshAllocator,
 ) -> Result<(), Failure> {
-    let temporary = Handle::new(IncrementalAllocatorObject::default());
     let mut tree = tree.write();
     let mut filler = UBTreeFiller::new(
         &mut *tree,
-        Some(BaseAllocator::from_handle(&temporary)),
+        Some(BaseAllocator::from_handle(allocator)),
         true,
     );
     for edge_index in 0..wire.edges_nb() {

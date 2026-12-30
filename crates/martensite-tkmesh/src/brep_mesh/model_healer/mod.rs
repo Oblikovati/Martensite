@@ -1,20 +1,45 @@
 //! Native model healing, endpoint repair and five-pass edge amplification.
 use super::{BRepMeshFaceChecker, FaceCheckerParameters, FaceEdgeSet};
 use crate::{
+    brep_mesh_data::MeshAllocator,
     imesh_data::{FaceHandle, FacePtr, MeshModel, Status},
     imesh_tools::{MeshParameters, ModelAlgo},
 };
 use martensite_tkernel::{
     impl_transient,
     message::ProgressRange,
-    ncollection::{DataMap, Shared},
+    ncollection::{DataMap, IncrementalAllocatorObject, Shared},
     standard::{Failure, Handle, SharedState},
 };
+use std::sync::{Mutex, PoisonError};
 mod amplify;
 mod boundaries;
 mod connect;
 mod vertex;
 type FaceIntersections = Handle<Shared<SharedState<DataMap<FacePtr, Handle<FaceEdgeSet>>>>>;
+
+#[derive(Default)]
+pub(super) struct ScratchArenaPool(Mutex<Vec<MeshAllocator>>);
+
+impl ScratchArenaPool {
+    pub(super) fn take(&self) -> MeshAllocator {
+        let mut pool = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        pool.pop()
+            .unwrap_or_else(|| Handle::new(IncrementalAllocatorObject::default()))
+    }
+    pub(super) fn recycle(&self, arena: MeshAllocator) {
+        if arena
+            .get()
+            .is_some_and(|item| item.resource().reset(false).is_ok())
+        {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(arena);
+        }
+    }
+}
+
 /// Native model healing stage; `BRepMeshModelHealer::new()`.
 pub struct BRepMeshModelHealer {
     model: SharedState<Handle<dyn MeshModel>>,
@@ -29,6 +54,13 @@ impl BRepMeshModelHealer {
     }
     /// Process an active model face by index; `healer.process_index(0)?`.
     pub fn process_index(&self, index: i32) -> Result<(), Failure> {
+        self.process_index_with_scratch(index, MeshAllocator::default())
+    }
+    fn process_index_with_scratch(
+        &self,
+        index: i32,
+        scratch: MeshAllocator,
+    ) -> Result<(), Failure> {
         let model = self.model.snapshot();
         let model = model.get().ok_or_else(|| {
             Failure::with_message(
@@ -36,22 +68,25 @@ impl BRepMeshModelHealer {
                 "null model; expected active model healing",
             )
         })?;
-        self.process_face(&model.get_face(index)?);
+        self.process_face_with_scratch(&model.get_face(index)?, scratch);
         Ok(())
     }
     /// Catch native face-level failures and retain its failure flag; `healer.process_face(&face)`.
     pub fn process_face(&self, face: &FaceHandle) {
-        if self.check_face(face).is_err() {
+        self.process_face_with_scratch(face, MeshAllocator::default());
+    }
+    pub(super) fn process_face_with_scratch(&self, face: &FaceHandle, scratch: MeshAllocator) {
+        if self.check_face(face, scratch).is_err() {
             face.status().set_status(Status::Failure);
         }
     }
-    fn check_face(&self, face: &FaceHandle) -> Result<(), Failure> {
+    fn check_face(&self, face: &FaceHandle, scratch: MeshAllocator) -> Result<(), Failure> {
         self.assign_intersections(face, Handle::default())?;
         boundaries::fix(face, &self.parameters.read())?;
         if face.status().is_set(Status::Failure) {
             return Ok(());
         }
-        let checker = BRepMeshFaceChecker::new(face, &self.parameters);
+        let checker = BRepMeshFaceChecker::with_scratch(face, &self.parameters, scratch);
         if !checker.perform()? {
             return self.assign_intersections(face, checker.get_intersecting_edges());
         }
@@ -87,10 +122,16 @@ impl BRepMeshModelHealer {
         model: &Handle<dyn MeshModel>,
         parallel: bool,
     ) -> Result<(), Failure> {
+        let pool = ScratchArenaPool::default();
         crate::model_parallel::model_indices(
             model.faces_nb(),
             parallel && model.faces_nb() > 1,
-            |index| self.process_index(index),
+            |index| {
+                let scratch = pool.take();
+                let outcome = self.process_index_with_scratch(index, scratch.clone());
+                pool.recycle(scratch);
+                outcome
+            },
         )
     }
     fn release_model(&self) {

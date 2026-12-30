@@ -63,7 +63,7 @@ pub(super) struct IncBlockLink(NonNull<IncAllocatorBlock>);
 impl IncBlockLink {
     pub(super) fn allocate(size: usize) -> Option<Self> {
         let bytes = size_of::<IncAllocatorBlock>().checked_add(size)?;
-        let buffer = heap_allocate(bytes, MALLOC_ALIGNMENT, true)?;
+        let buffer = heap_allocate(bytes, MALLOC_ALIGNMENT, false)?;
         let header = buffer.cast::<IncAllocatorBlock>();
         // SAFETY: one fresh suitably aligned allocation includes the header and payload.
         unsafe { header.write(IncAllocatorBlock::new(buffer.as_ptr(), size)) };

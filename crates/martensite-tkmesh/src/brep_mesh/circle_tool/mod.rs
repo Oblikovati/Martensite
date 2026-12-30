@@ -18,6 +18,7 @@ pub struct BRepMeshCircleTool {
     allocator: MeshAllocator,
     filter: CellFilter<BRepMeshCircleInspector>,
     selector: BRepMeshCircleInspector,
+    sizes_buf: Array1<'static, f64>,
     face_max: Xy,
     face_min: Xy,
 }
@@ -29,6 +30,7 @@ impl BRepMeshCircleTool {
     /// Reserve at least 64 circle slots; `BRepMeshCircleTool::with_reserved(100,&allocator)`.
     pub fn with_reserved(reserved: i32, allocator: &MeshAllocator) -> Self {
         let tolerance = martensite_tkernel::precision::p_confusion();
+        let sizes_buf = Array1::with_bounds(1, 2).unwrap_or_default();
         Self {
             tolerance,
             allocator: allocator.clone(),
@@ -39,6 +41,7 @@ impl BRepMeshCircleTool {
                     .map(|_| BaseAllocator::from_handle(allocator)),
             ),
             selector: BRepMeshCircleInspector::new(tolerance, reserved.max(64), allocator),
+            sizes_buf,
             face_max: Xy::default(),
             face_min: Xy::default(),
         }
@@ -58,16 +61,30 @@ impl BRepMeshCircleTool {
     }
     /// Retain native one-based axis-size bounds; `tool.set_cell_sizes(0.5,0.25)?`.
     pub fn set_cell_sizes(&mut self, x: f64, y: f64) -> Result<(), Failure> {
-        let mut sizes =
-            Array1::with_bounds(1, 2).map_err(|e| e.into_failure("BRepMesh_CircleTool"))?;
-        sizes.as_mut_slice().copy_from_slice(&[x, y]);
+        if self.sizes_buf.len() != 2 {
+            self.sizes_buf =
+                Array1::with_bounds(1, 2).map_err(|e| e.into_failure("BRepMesh_CircleTool"))?;
+        }
+        self.sizes_buf.as_mut_slice().copy_from_slice(&[x, y]);
         self.filter.reset_sizes(
-            &sizes,
+            &self.sizes_buf,
             self.allocator
                 .get()
                 .map(|_| BaseAllocator::from_handle(&self.allocator)),
         );
         Ok(())
+    }
+    pub(crate) fn reset_for_reuse(&mut self) {
+        self.tolerance = martensite_tkernel::precision::p_confusion();
+        self.filter.reset_sizes(
+            &self.sizes_buf,
+            self.allocator
+                .get()
+                .map(|_| BaseAllocator::from_handle(&self.allocator)),
+        );
+        self.selector.reset_for_reuse();
+        self.face_max = Xy::default();
+        self.face_min = Xy::default();
     }
     /// Clip subsequent insertion boxes to these bounds; `tool.set_min_max_size(min,max)`.
     pub fn set_min_max_size(&mut self, min: Xy, max: Xy) {

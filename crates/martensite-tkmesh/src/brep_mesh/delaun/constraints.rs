@@ -1,6 +1,7 @@
 //! Internal-edge constraint insertion and orchestration.
-use super::triangle_build::{LoopEdges, loop_edges};
-use super::{BRepMeshDelaun, BRepMeshTriangle};
+use super::super::delaun_structure::LocalIndexSet;
+use super::triangle_build::LoopEdges;
+use super::{BRepMeshDelaun, BRepMeshTriangle, DegreeOfFreedom};
 use martensite_tkernel::{ncollection::PackedMap, standard::Failure};
 
 impl BRepMeshDelaun {
@@ -17,7 +18,7 @@ impl BRepMeshDelaun {
     }
 
     fn insert_internal_edges(&mut self) -> Result<(), Failure> {
-        let edges = self.internal_edges()?;
+        let edges = self.local_edges_by_type(DegreeOfFreedom::Fixed)?;
         for edge_id in edges.iter() {
             let mut sides = [true, true];
             let triangles = self.mesh_ref()?.elements_connected_to(edge_id)?;
@@ -64,22 +65,27 @@ impl BRepMeshDelaun {
     }
 
     fn frontier_adjust(&mut self) -> Result<(), Failure> {
-        let frontier = self.frontier()?;
+        let frontier = self.local_edges_by_type(DegreeOfFreedom::Frontier)?;
         let mut failed = Vec::new();
-        let mut deleted_edges = loop_edges();
+        let mut deleted_edges = self.take_scratch_loop();
         let mut skipped = PackedMap::default();
-        for pass in 1..=2 {
-            self.remove_external_frontier_triangles(&frontier, &mut deleted_edges)?;
-            self.remove_dangling_frontier_edges(&deleted_edges)?;
-            self.recover_missing_frontier_loops(&frontier, pass, &mut failed, &mut skipped)?;
-        }
+        let pass_outcome = (|| -> Result<(), Failure> {
+            for pass in 1..=2 {
+                self.remove_external_frontier_triangles(&frontier, &mut deleted_edges)?;
+                self.remove_dangling_frontier_edges(&deleted_edges)?;
+                self.recover_missing_frontier_loops(&frontier, pass, &mut failed, &mut skipped)?;
+            }
+            Ok(())
+        })();
+        self.recycle_scratch_loop(deleted_edges);
+        pass_outcome?;
         self.cleanup_mesh()?;
         self.retry_failed_frontier_loops(&failed, &mut skipped)
     }
 
     fn remove_external_frontier_triangles(
         &mut self,
-        frontier: &PackedMap<i32>,
+        frontier: &LocalIndexSet,
         deleted_edges: &mut LoopEdges,
     ) -> Result<(), Failure> {
         for edge in frontier.iter() {
@@ -113,8 +119,7 @@ impl BRepMeshDelaun {
     }
 
     fn remove_dangling_frontier_edges(&self, edges: &LoopEdges) -> Result<(), Failure> {
-        let dangling = edges.items().map(|(edge, _)| *edge).collect::<Vec<_>>();
-        for edge in dangling {
+        for (&edge, _) in edges.items() {
             if self.mesh_ref()?.elements_connected_to(edge)?.is_empty() {
                 self.mesh_ref()?.remove_link(edge, false)?;
             }
@@ -124,7 +129,7 @@ impl BRepMeshDelaun {
 
     fn recover_missing_frontier_loops(
         &mut self,
-        frontier: &PackedMap<i32>,
+        frontier: &LocalIndexSet,
         pass: i32,
         failed: &mut Vec<i32>,
         skipped: &mut PackedMap<i32>,

@@ -22,7 +22,26 @@ impl BRepMeshDataStructureOfDelaun {
     }
     /// Snapshot the domain's native hash iteration order; `mesh.links_of_domain()`.
     pub fn links_of_domain(&self) -> PackedMap<i32> {
-        self.connectivity.read().link_domain.clone()
+        self.connectivity.read().link_domain.to_cloned_packed_map()
+    }
+    /// Collect domain links matching `kind` under a single read lock.
+    pub(crate) fn local_links_by_type(
+        &self,
+        kind: DegreeOfFreedom,
+    ) -> Result<LocalIndexSet, Failure> {
+        let state = self.connectivity.read();
+        let mut result = LocalIndexSet::default();
+        for index in state.link_domain.iter() {
+            let add = if kind == DegreeOfFreedom::Free {
+                state.links.find_from_index(index as usize)?.extent() <= 1
+            } else {
+                state.links.find_key(index as usize)?.movability() == kind
+            };
+            if add {
+                result.add(index);
+            }
+        }
+        Ok(result)
     }
     /// Read the adjacent element pair; `mesh.elements_connected_to(1)?`.
     pub fn elements_connected_to(&self, index: i32) -> Result<PairOfIndex, Failure> {
