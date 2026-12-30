@@ -8,6 +8,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixed super-linear shell assembly in `Quilt::shells` (`martensite-tkbrep`), which moved already merged faces without comparing shell sizes and rescanned every edge of the combined shell on each fusion during `BRepBuilderAPISewing::perform`. Connected shell groups now merge in a weighted union-find with orientation parity and materialize in one final pass, preserving shell order, face orientations, and `closed` and `orientable` flags (#723).
 - Fixed `BRepGProp::volume_properties_gk`, `volume_properties_gk_bounded`, `volume_properties_gk_plane`, and `volume_properties_gk_plane_bounded` in `martensite-tktopalgo`, which took more than 6 s on a tapered cone at `eps = 1e-5` when `cg_flag` or `i_flag` was set. First and second moments that cancel by symmetry about the rough barycentre now use the `1e-14 * L^k` bounding-box round-off floor already used by `BRepGProp::volume_properties`, while reporting the unscaled Gauss-Kronrod error estimate and keeping the purely relative stop on `BRepGPropVinertGK` (#722).
 
 ## [0.19.2] - 2026-12-27

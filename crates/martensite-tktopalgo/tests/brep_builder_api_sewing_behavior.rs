@@ -318,3 +318,80 @@ fn box_selector_collects_the_overlapping_boxes() {
     assert_eq!(selector.res_ind().extent(), 1);
     assert!(!TreeSelector::<i32, BoundingBox3>::stop(&selector));
 }
+
+fn height_field_triangles(n: usize) -> Vec<Shape> {
+    use martensite_cmath::{cos, sin};
+    use martensite_tkbrep::topods::{Edge, Vertex};
+    use martensite_tkg3d::top_abs::Orientation;
+    use martensite_tktopalgo::brep_builder_api::{
+        BRepBuilderAPIMakeEdge, BRepBuilderAPIMakeFace, BRepBuilderAPIMakeShape,
+        BRepBuilderAPIMakeVertex, BRepBuilderAPIMakeWire,
+    };
+    use std::collections::HashMap;
+
+    let stride = n + 1;
+    let mut vertices: Vec<Vertex> = Vec::with_capacity(stride * stride);
+    for i in 0..=n {
+        for j in 0..=n {
+            let z = sin(i as f64 * 0.7) + cos(j as f64 * 0.5);
+            let v = BRepBuilderAPIMakeVertex::new(Point3::new(i as f64, j as f64, z))
+                .unwrap()
+                .vertex()
+                .unwrap();
+            vertices.push(v);
+        }
+    }
+    let mut edges: HashMap<(usize, usize), Edge> = HashMap::new();
+    let mut oriented_edge = |a: usize, b: usize| -> Shape {
+        let key = if a < b { (a, b) } else { (b, a) };
+        let edge = edges
+            .entry(key)
+            .or_insert_with(|| {
+                BRepBuilderAPIMakeEdge::from_vertices(&vertices[key.0], &vertices[key.1])
+                    .unwrap()
+                    .edge()
+                    .unwrap()
+            })
+            .clone();
+        if a < b {
+            edge.oriented(Orientation::Forward)
+        } else {
+            edge.oriented(Orientation::Reversed)
+        }
+    };
+    let mut faces = Vec::with_capacity(2 * n * n);
+    for i in 0..n {
+        for j in 0..n {
+            let (p00, p10) = (i * stride + j, (i + 1) * stride + j);
+            let (p11, p01) = ((i + 1) * stride + (j + 1), i * stride + (j + 1));
+            for [a, b, c] in [[p00, p10, p11], [p00, p11, p01]] {
+                let mut wire = BRepBuilderAPIMakeWire::new();
+                for (u, v) in [(a, b), (b, c), (c, a)] {
+                    wire.add_edge(&topods::edge(&oriented_edge(u, v)).unwrap())
+                        .unwrap();
+                }
+                let face = BRepBuilderAPIMakeFace::from_wire(&wire.wire().unwrap(), true)
+                    .unwrap()
+                    .shape()
+                    .unwrap()
+                    .clone();
+                faces.push(face);
+            }
+        }
+    }
+    faces
+}
+
+#[test]
+fn shared_edge_height_field_grid_sews_into_one_open_orientable_shell() {
+    let n = 12;
+    let faces = height_field_triangles(n);
+    let sewing = sew(&faces, 1.0e-5);
+    let sewed = sewing.sewed_shape();
+    assert_eq!(sewed.shape_type().unwrap(), ShapeEnum::Shell);
+    assert!(!sewed.closed().unwrap());
+    assert!(sewed.orientable().unwrap());
+    assert_eq!(count(sewed, ShapeEnum::Face), 2 * n * n);
+    assert_eq!(sewing.nb_free_edges() as usize, 4 * n);
+    assert_eq!(sewing.nb_contigous_edges(), 0);
+}
