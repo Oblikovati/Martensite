@@ -1,5 +1,8 @@
 //! `BRepTools_Quilt`: glues faces along bound edges and vertices into shells.
+mod dsu;
 mod shells;
+#[cfg(test)]
+mod tests;
 
 use crate::brep::{BRepBuilder, BRepTool};
 use crate::topexp::Explorer;
