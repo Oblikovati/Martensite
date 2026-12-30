@@ -81,6 +81,44 @@ impl BRepAdaptorCurve {
         Ok(adaptor)
     }
 
+    /// Build a 3D curve-on-surface adaptor from an already resolved `EdgePCurve` and face surface.
+    ///
+    /// ```
+    /// use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
+    /// use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
+    /// use martensite_tkbrep::topods::{Edge, Face};
+    /// use martensite_tkernel::standard::Handle;
+    /// use martensite_tkg3d::geom::{GeomCurve, GeomLine, GeomPlane};
+    /// use martensite_tkmath::gp::{Axis1, Direction3, Point3};
+    /// let builder = BRepBuilder::default();
+    /// let plane = GeomPlane::from_point(Point3::default(), Direction3::new(0.0, 0.0, 1.0)?)?;
+    /// let mut face = Face::default();
+    /// builder.make_face_on_surface(&mut face, &Handle::new(plane).into_upcast(), 1e-7)?;
+    /// let line: Handle<dyn GeomCurve> = Handle::new(GeomLine::new(Axis1::default())).into_upcast();
+    /// let mut edge = Edge::default();
+    /// builder.make_edge_with_curve(&mut edge, &line, 1e-7)?;
+    /// builder.range(&edge, 0.0, 1.0, false)?;
+    /// let (surface, loc) = BRepTool::surface_with_location(&face)?;
+    /// let pcurve = BRepTool::curve_on_face(&edge, &face)?;
+    /// let adaptor = BRepAdaptorCurve::from_edge_pcurve_on_surface(&edge, &pcurve, &surface, &loc)?;
+    /// assert!(!adaptor.edge().is_null());
+    /// # Ok::<(), martensite_tkernel::standard::Failure>(())
+    /// ```
+    pub fn from_edge_pcurve_on_surface(
+        edge: &EdgeView<'_>,
+        found: &crate::brep::EdgePCurve,
+        surface: &Handle<dyn GeomSurface>,
+        location: &martensite_tkmath::toploc::Location,
+    ) -> Result<Self, Failure> {
+        let adaptor = Self::default();
+        adaptor.evaluator.load_curve_on_surface(&Handle::default());
+        *adaptor.edge.write() = edge.to_edge();
+        let con_surf = curve_on_surface(&found.pcurve, surface, found.first, found.last)?;
+        adaptor.evaluator.load_curve_on_surface(&con_surf);
+        adaptor.evaluator.set_trsf(location.transformation());
+        Ok(adaptor)
+    }
+
     /// The transformed evaluator. Example: `adaptor.transformed_curve()`.
     pub fn transformed_curve(&self) -> &GeomAdaptorTransformedCurve {
         &self.evaluator

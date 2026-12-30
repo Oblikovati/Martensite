@@ -5,6 +5,7 @@ use super::explore::{is_oriented, sub_shapes};
 use super::result::{BRepCheckResult, SharedStatusList, add_status};
 use super::status::BRepCheckStatus;
 use super::wire::{BRepCheckWire, append_under_key, propagate};
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::brep_tools::WireExplorer;
@@ -59,12 +60,17 @@ pub(super) fn is_distance_in_2d_tolerance(
 
 /// `GetPnt2d`: the point of `vertex` on the pcurve of `edge` on `face`, when the vertex
 /// is an end of the edge and the pcurve exists.
-fn get_pnt2d(vertex: &Vertex, edge: &Edge, face: &Face) -> Result<Option<Point2>, Failure> {
+fn get_pnt2d(
+    vertex: &Vertex,
+    edge: &Edge,
+    face: &Face,
+    pcurves: Option<&mut FacePCurves>,
+) -> Result<Option<Point2>, Failure> {
     let (first, last) = topexp::vertices(edge, false);
     if !vertex.is_same(&first) && !vertex.is_same(&last) {
         return Ok(None);
     }
-    let found = BRepTool::curve_on_face(edge, face)?;
+    let found = FacePCurves::resolve(pcurves, edge, face)?;
     let Some(pcurve) = found.pcurve.get() else {
         return Ok(None);
     };
@@ -101,7 +107,15 @@ fn is_closed2d_for_periodic_face(
     face: &Face,
     (p1, p2): (&Point2, &Point2),
     vertex: &Vertex,
+    mut pcurves: Option<&mut FacePCurves>,
 ) -> Result<bool, Failure> {
+    if pcurves.as_deref().is_some_and(FacePCurves::is_planar)
+        && BRepTool::triangulation(face, martensite_tkmath::poly::mesh_purpose::NONE)?
+            .0
+            .is_null()
+    {
+        return Ok(true);
+    }
     let seams = seam_edges(face)?;
     if seams.is_empty() {
         return Ok(true);
@@ -117,11 +131,11 @@ fn is_closed2d_for_periodic_face(
             if !is_oriented(&v) || !v.is_same(vertex) {
                 continue;
             }
-            let Some(pnt1) = get_pnt2d(vertex, &seam, face)? else {
+            let Some(pnt1) = get_pnt2d(vertex, &seam, face, pcurves.as_deref_mut())? else {
                 continue;
             };
             seam = Edge::unchecked(seam.reversed());
-            let Some(pnt2) = get_pnt2d(vertex, &seam, face)? else {
+            let Some(pnt2) = get_pnt2d(vertex, &seam, face, pcurves.as_deref_mut())? else {
                 continue;
             };
             let tol2d: f64 = std_max(pnt1.distance(pnt2) * 1.0e-2, vicinity);
@@ -275,18 +289,31 @@ impl BRepCheckWire {
     /// meet within the vertex tolerances (a walk between two infinite ends is closed);
     /// `checker.closed2d(&face, false)?`.
     pub fn closed2d(&self, face: &Face, update: bool) -> Result<BRepCheckStatus, Failure> {
+        self.closed2d_with_pcurves(face, update, None)
+    }
+
+    pub(super) fn closed2d_with_pcurves(
+        &self,
+        face: &Face,
+        update: bool,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let list = self.base_own_list()?;
         let closed = self.closed(false)?;
         if closed != BRepCheckStatus::NoError {
             record(&list, update, closed);
             return Ok(closed);
         }
-        let status = self.compute_closed2d(face)?;
+        let status = self.compute_closed2d(face, pcurves)?;
         record(&list, update, status);
         Ok(status)
     }
 
-    fn compute_closed2d(&self, face: &Face) -> Result<BRepCheckStatus, Failure> {
+    fn compute_closed2d(
+        &self,
+        face: &Face,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let surface = BRepAdaptorSurface::with_face(face, false)?;
         let wire = self.wire();
         let oriented: usize = sub_shapes(&wire, ShapeEnum::Edge)?
@@ -307,7 +334,7 @@ impl BRepCheckWire {
             return Ok(BRepCheckStatus::NotClosed);
         }
         let (first, last) = walk.uv_ends(face)?;
-        if !is_closed2d_for_periodic_face(face, (&first, &last), &walk.first_vertex)? {
+        if !is_closed2d_for_periodic_face(face, (&first, &last), &walk.first_vertex, pcurves)? {
             return Ok(BRepCheckStatus::NotClosed);
         }
         let tol3d: f64 = std_max(

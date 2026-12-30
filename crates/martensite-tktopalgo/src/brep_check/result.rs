@@ -163,6 +163,35 @@ impl ResultBase {
         self.fields.read().map.find(shape).cloned()
     }
 
+    /// Read-only check used by `BRepCheckAnalyzer::valid_sub` without cloning the context table.
+    pub(crate) fn context_has_error(&self, context: &Shape) -> Result<Option<bool>, Failure> {
+        let fields = self.fields.read();
+        if fields.map.is_empty() {
+            return Err(no_such_object(
+                "NCollection_DataMap::Iterator::Key: no binding for the context iterator",
+            ));
+        }
+        let Some(list) = fields.map.seek(context) else {
+            return Ok(None);
+        };
+        Ok(Some(
+            list.read().iter().any(|s| *s != BRepCheckStatus::NoError),
+        ))
+    }
+
+    /// Whether `context` recorded any status matching `predicate`.
+    pub(crate) fn context_status_any(
+        &self,
+        context: &Shape,
+        predicate: impl Fn(BRepCheckStatus) -> bool,
+    ) -> bool {
+        let fields = self.fields.read();
+        let Some(list) = fields.map.seek(context) else {
+            return false;
+        };
+        list.read().iter().copied().any(predicate)
+    }
+
     /// `SetFailStatus(S)`: `BRepCheck_CheckFail` added to the list of `shape`, bound
     /// first when missing.
     fn set_fail_status(&self, shape: &Shape) {

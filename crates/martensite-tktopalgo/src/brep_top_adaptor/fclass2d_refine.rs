@@ -2,9 +2,10 @@
 //! deflection exceeds the expected thickness of the wire (twice its area over its
 //! perimeter), the wire is discretized again with GCPnts_QuasiUniformDeflection at a
 //! tighter deflection, so that the polygon cannot self-intersect.
+use super::face_pcurves::FacePCurves;
 use super::fclass2d::BRepTopAdaptorFClass2d;
 use super::fclass2d_polygon::{WirePolygon, triple_deflection};
-use martensite_tkbrep::brep::BRepTool;
+use martensite_tkbrep::brep::{BRepTool, EdgePCurve};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d;
 use martensite_tkbrep::brep_tools::WireExplorer;
 use martensite_tkbrep::topods::{Edge, Face, Wire};
@@ -38,6 +39,7 @@ impl WirePolygon {
         &mut self,
         classifier: &BRepTopAdaptorFClass2d,
         wire: &Wire,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<Option<f64>, Failure> {
         let mut metrics: PolygonMetrics = polygon_metrics(&self.points);
         let Some(mut exp_thick) = expected_thickness(&metrics) else {
@@ -49,7 +51,9 @@ impl WirePolygon {
             // Deflection of the polygon is too much for this ratio of area and perimeter,
             // and this might lead to self-intersections.
             // Build tighter samples separately so a failed edge leaves the coarse polygon intact.
-            let Some(refined) = refined_polygon(&classifier.face, wire, discr_defl)? else {
+            let Some(refined) =
+                refined_polygon(&classifier.face, wire, discr_defl, pcurves.as_deref_mut())?
+            else {
                 break;
             };
             let refined_metrics: PolygonMetrics = polygon_metrics(&refined.points);
@@ -76,6 +80,7 @@ fn refined_polygon(
     face: &Face,
     wire: &Wire,
     discr_defl: f64,
+    mut pcurves: Option<&mut FacePCurves>,
 ) -> Result<Option<RefinedPolygon>, Failure> {
     let mut refined = RefinedPolygon {
         points: LinearVector::default(),
@@ -90,8 +95,9 @@ fn refined_polygon(
         if orientation == Orientation::Forward || orientation == Orientation::Reversed {
             let (pfbid, plbid) = BRepTool::range_on_face(&edge, face)?;
             if (plbid - pfbid).abs() >= 1.0e-9 {
+                let found = FacePCurves::resolve(pcurves.as_deref_mut(), &edge, face)?;
                 let args = (face, discr_defl, refined_first_point);
-                if !refined.add_edge(&edge, orientation, args)? {
+                if !refined.add_edge(&edge, found, orientation, args)? {
                     return Ok(None);
                 }
                 refined_first_point = 2;
@@ -109,10 +115,11 @@ impl RefinedPolygon {
     fn add_edge(
         &mut self,
         edge: &Edge,
+        found: EdgePCurve,
         orientation: Orientation,
         (face, discr_defl, first_point): (&Face, f64, i32),
     ) -> Result<bool, Failure> {
-        let curve = BRepAdaptorCurve2d::with_edge_on_face(edge, face)?;
+        let curve = BRepAdaptorCurve2d::from_edge_pcurve(edge, face, found)?;
         let c: &dyn Adaptor2dCurve2d = &curve;
         let discr = QuasiUniformDeflection::with_curve(c, discr_defl, Shape::C1)?;
         if !discr.is_done() {

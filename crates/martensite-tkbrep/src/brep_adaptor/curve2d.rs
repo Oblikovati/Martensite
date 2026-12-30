@@ -66,7 +66,17 @@ impl BRepAdaptorCurve2d {
         Self::from_edge_pcurve(edge, face, found)
     }
 
-    fn from_edge_pcurve(
+    /// Construct a 2D edge adaptor from a pre-resolved `EdgePCurve` on `face`.
+    ///
+    /// ```
+    /// use martensite_tkbrep::brep::EdgePCurve;
+    /// use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d;
+    /// use martensite_tkbrep::topods::{Edge, Face};
+    /// let adaptor = BRepAdaptorCurve2d::from_edge_pcurve(&Edge::default(), &Face::default(), EdgePCurve::default())?;
+    /// assert!(adaptor.geom2d_adaptor().curve().is_null());
+    /// # Ok::<(), martensite_tkernel::standard::Failure>(())
+    /// ```
+    pub fn from_edge_pcurve(
         edge: &EdgeView<'_>,
         face: &FaceView<'_>,
         found: crate::brep::EdgePCurve,

@@ -8,6 +8,7 @@
 //! [`BRepTopAdaptorTool`] pairs a surface with its tool. The derived classes of the
 //! Adaptor3d bases are mapped.
 pub(crate) mod errors;
+pub(crate) mod face_pcurves;
 mod fclass2d;
 mod fclass2d_build;
 mod fclass2d_polygon;
@@ -18,6 +19,7 @@ mod topol_tool;
 mod topol_tool_domain;
 mod topol_tool_samples;
 
+pub(crate) use face_pcurves::FacePCurves;
 pub use fclass2d::BRepTopAdaptorFClass2d;
 pub use h_vertex::BRepTopAdaptorHVertex;
 pub use tool::BRepTopAdaptorTool;

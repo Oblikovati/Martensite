@@ -1,17 +1,21 @@
 //! The constructor of `BRepTopAdaptor_FClass2d`: the polygon of each wire sampled
 //! from its pcurves, and the role of each wire from the sign of its area.
+use super::face_pcurves::FacePCurves;
 use super::fclass2d::{BRepTopAdaptorFClass2d, WireRole};
 use super::fclass2d_polygon::WirePolygon;
+use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Face, Wire};
 use martensite_tkernel::ncollection::LinearVector;
-use martensite_tkernel::standard::Failure;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkmath::cslib::Class2d;
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::Point2;
+use martensite_tkmath::toploc::Location;
 use std::f64::consts::PI;
 
 /// `eps`: the deflection and area below which a single-edge wire is an outer wire.
@@ -33,23 +37,26 @@ impl BRepTopAdaptorFClass2d {
     /// classification exact; an edge without pcurve ends the construction at once;
     /// `BRepTopAdaptorFClass2d::new(&face, 1e-9)?`.
     pub fn new(face: &Face, tol_uv: f64) -> Result<Self, Failure> {
+        Self::with_pcurves(face, tol_uv, None)
+    }
+
+    pub(crate) fn with_pcurves(
+        face: &Face,
+        tol_uv: f64,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<Self, Failure> {
         //-- dead end on surfaces defined on more than one period
         let forward = Face::unchecked(face.oriented(Orientation::Forward));
         let mut classifier = Self::unsampled(&forward, tol_uv);
         let surface = BRepAdaptorSurface::with_face(face, false)?;
-        classifier.is_u_periodic = surface.is_u_periodic()?;
-        classifier.is_v_periodic = surface.is_v_periodic()?;
-        classifier.u_period = if classifier.is_u_periodic {
-            surface.u_period()?
-        } else {
-            0.0
+        classifier.configure_periodicity(&surface)?;
+        let (geom_surface, surface_loc) = match pcurves.as_deref() {
+            Some(cache) => (cache.surface().clone(), cache.location().clone()),
+            None => BRepTool::surface_with_location(&forward)?,
         };
-        classifier.v_period = if classifier.is_v_periodic {
-            surface.v_period()?
-        } else {
-            0.0
-        };
-        let SamplingEnd::Completed { bad_wire } = classifier.sample_wires()? else {
+        let SamplingEnd::Completed { bad_wire } =
+            classifier.sample_wires(&geom_surface, &surface_loc, pcurves)?
+        else {
             return Ok(classifier);
         };
         if !classifier.tab_class.is_empty() {
@@ -58,8 +65,29 @@ impl BRepTopAdaptorFClass2d {
         Ok(classifier)
     }
 
+    fn configure_periodicity(&mut self, surface: &BRepAdaptorSurface) -> Result<(), Failure> {
+        self.is_u_periodic = surface.is_u_periodic()?;
+        self.is_v_periodic = surface.is_v_periodic()?;
+        self.u_period = if self.is_u_periodic {
+            surface.u_period()?
+        } else {
+            0.0
+        };
+        self.v_period = if self.is_v_periodic {
+            surface.v_period()?
+        } else {
+            0.0
+        };
+        Ok(())
+    }
+
     /// The wire loop: one polygon (and role) per wire until a bad wire.
-    fn sample_wires(&mut self) -> Result<SamplingEnd, Failure> {
+    fn sample_wires(
+        &mut self,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<SamplingEnd, Failure> {
         // Umin = Vmin = 0.0 (RealLast() once); Umax = Vmax = -Umin.
         (self.umin, self.vmin) = (0.0, 0.0);
         (self.umax, self.vmax) = (-self.umin, -self.umin);
@@ -67,17 +95,24 @@ impl BRepTopAdaptorFClass2d {
         let mut bad_wire: bool = false;
         while wires.more() && !bad_wire {
             let wire: Wire = topods::wire(wires.current())?;
-            let Some(polygon) = WirePolygon::sample(self, &wire)? else {
+            let Some(polygon) =
+                WirePolygon::sample(self, &wire, surface, location, pcurves.as_deref_mut())?
+            else {
                 return Ok(SamplingEnd::Aborted);
             };
-            bad_wire = self.add_wire(&wire, polygon)?;
+            bad_wire = self.add_wire(&wire, polygon, pcurves.as_deref_mut())?;
             wires.next()?;
         }
         Ok(SamplingEnd::Completed { bad_wire })
     }
 
     /// The classifier and the role of one sampled wire; true for a bad wire.
-    fn add_wire(&mut self, wire: &Wire, mut polygon: WirePolygon) -> Result<bool, Failure> {
+    fn add_wire(
+        &mut self,
+        wire: &Wire,
+        mut polygon: WirePolygon,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<bool, Failure> {
         if polygon.nb_edges_left != 0 {
             //-- on compte ++ with a normal explorer and with the Wire Explorer
             self.push_fallback(&polygon);
@@ -92,7 +127,7 @@ impl BRepTopAdaptorFClass2d {
             self.push_polygon(&polygon);
             return Ok(true);
         }
-        let Some(signed_area) = polygon.refine(self, wire)? else {
+        let Some(signed_area) = polygon.refine(self, wire, pcurves)? else {
             self.tab_orien.push(WireRole::Invalid);
             self.push_fallback(&polygon);
             return Ok(true);

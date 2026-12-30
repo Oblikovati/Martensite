@@ -19,6 +19,9 @@ use martensite_tkgeombase::proj_lib::ProjectedCurve;
 use martensite_tkgeombase::{geom_proj_lib, proj_lib};
 use martensite_tkmath::gp::{Direction3, Line3, Point3, Vector3};
 use martensite_tkmath::toploc::Location;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static CURVE_ON_PLANE_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 /// The plane of `surface`: the surface itself or the basis of a rectangular trimmed
 /// surface; null otherwise (the planar test of `CurveOnPlane` and `UVPoints`).
@@ -96,6 +99,11 @@ fn curve_in_plane_frame(
 }
 
 impl BRepTool {
+    #[doc(hidden)]
+    pub fn curve_on_plane_call_count() -> usize {
+        CURVE_ON_PLANE_CALLS.load(Ordering::Relaxed)
+    }
+
     /// `CurveOnPlane(E, S, L, First, Last)`: for a plane (or a rectangular trimmed
     /// plane) and an edge with a 3D curve whose range is valid, the p-curve built by
     /// projecting the trimmed 3D curve on the plane (the basis of a trimmed result). A
@@ -107,6 +115,7 @@ impl BRepTool {
         surface: &Handle<dyn GeomSurface>,
         location: &Location,
     ) -> Result<(Handle<dyn Geom2dCurve>, f64, f64), Failure> {
+        CURVE_ON_PLANE_CALLS.fetch_add(1, Ordering::Relaxed);
         let plane = plane_of(surface);
         let Some(plane_ref) = plane.get() else {
             return Ok((Handle::default(), 0.0, 0.0));

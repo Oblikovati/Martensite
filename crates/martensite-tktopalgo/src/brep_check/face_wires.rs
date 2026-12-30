@@ -5,6 +5,7 @@ use super::explore::sub_shapes;
 use super::face::BRepCheckFace;
 use super::status::BRepCheckStatus;
 use super::wire_closed::record;
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
@@ -35,8 +36,9 @@ fn load_pcurve(
     adaptor: &Geom2dAdaptorCurve,
     edge: &Edge,
     face: &Face,
+    pcurves: Option<&mut FacePCurves>,
 ) -> Result<(f64, f64), Failure> {
-    let found = BRepTool::curve_on_face(edge, face)?;
+    let found = FacePCurves::resolve(pcurves, edge, face)?;
     adaptor.load(&found.pcurve)?;
     let (mut first, mut last) = (found.first, found.last);
     if adaptor.first_parameter()? > first {
@@ -49,14 +51,17 @@ fn load_pcurve(
 }
 
 /// The boxes of every edge and wire of `face`.
-fn wire_boxes(face: &Face) -> Result<DataMapOfShapeBox2d, Failure> {
+fn wire_boxes(
+    face: &Face,
+    mut pcurves: Option<&mut FacePCurves>,
+) -> Result<DataMapOfShapeBox2d, Failure> {
     let mut boxes = DataMapOfShapeBox2d::default();
     let adaptor = Geom2dAdaptorCurve::default();
     for wire in sub_shapes(face, ShapeEnum::Wire)? {
         let mut wire_box = BoundingBox2::default();
         for shape in sub_shapes(&wire, ShapeEnum::Edge)? {
             let edge = Edge::unchecked(shape);
-            let (first, last) = load_pcurve(&adaptor, &edge, face)?;
+            let (first, last) = load_pcurve(&adaptor, &edge, face, pcurves.as_deref_mut())?;
             let mut edge_box = BoundingBox2::default();
             Add2dCurve::add_adaptor_range(&adaptor, first, last, 0.0, &mut edge_box)?;
             boxes.bind(edge.into_shape(), edge_box.clone());
@@ -65,6 +70,21 @@ fn wire_boxes(face: &Face) -> Result<DataMapOfShapeBox2d, Failure> {
         boxes.bind(wire, wire_box);
     }
     Ok(boxes)
+}
+
+fn validate_single_wire_pcurves(
+    face: &Face,
+    mut pcurves: Option<&mut FacePCurves>,
+) -> Result<(), Failure> {
+    let adaptor = Geom2dAdaptorCurve::default();
+    for wire in sub_shapes(face, ShapeEnum::Wire)? {
+        for shape in sub_shapes(&wire, ShapeEnum::Edge)? {
+            let found =
+                FacePCurves::resolve(pcurves.as_deref_mut(), &Edge::unchecked(shape), face)?;
+            adaptor.load(&found.pcurve)?;
+        }
+    }
+    Ok(())
 }
 
 /// The common vertices of two wires and their points on the surface.
@@ -138,7 +158,12 @@ impl WirePair<'_> {
     }
 
     /// `Intersect(wir1, wir2, F, theMapEdgeBox)`.
-    fn intersect(&self, wire1: &Shape, wire2: &Shape) -> Result<bool, Failure> {
+    fn intersect(
+        &self,
+        wire1: &Shape,
+        wire2: &Shape,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<bool, Failure> {
         let (c1, c2) = (Geom2dAdaptorCurve::default(), Geom2dAdaptorCurve::default());
         let mut inter = GInter::new();
         let first = sub_shapes(wire1, ShapeEnum::Edge)?;
@@ -148,7 +173,7 @@ impl WirePair<'_> {
         let second = sub_shapes(wire2, ShapeEnum::Edge)?;
         for s1 in first {
             let edge1 = Edge::unchecked(s1);
-            let range1 = load_pcurve(&c1, &edge1, self.face)?;
+            let range1 = load_pcurve(&c1, &edge1, self.face, pcurves.as_deref_mut())?;
             let box1 = self.edge_box(&edge1, &c1, range1)?;
             for s2 in &second {
                 if edge1.is_same(s2) {
@@ -165,7 +190,7 @@ impl WirePair<'_> {
                     continue;
                 }
                 let edge2 = Edge::unchecked(s2.clone());
-                let range2 = load_pcurve(&c2, &edge2, self.face)?;
+                let range2 = load_pcurve(&c2, &edge2, self.face, pcurves.as_deref_mut())?;
                 let box2 = self.edge_box(&edge2, &c2, range2)?;
                 if box1.is_out_box(&box2) {
                     continue;
@@ -256,6 +281,14 @@ impl BRepCheckFace {
     /// so a second computation finds every wire again, as natively);
     /// `checker.intersect_wires(false)?`.
     pub fn intersect_wires(&self, update: bool) -> Result<BRepCheckStatus, Failure> {
+        self.intersect_wires_with_pcurves(update, None)
+    }
+
+    pub(super) fn intersect_wires_with_pcurves(
+        &self,
+        update: bool,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let list = self.own_list()?;
         let (done, result) = {
             let fields = self.fields.read();
@@ -270,13 +303,16 @@ impl BRepCheckFace {
             fields.intdone = true;
             fields.intres = BRepCheckStatus::NoError;
         }
-        let status = self.compute_intersect_wires()?;
+        let status = self.compute_intersect_wires(pcurves)?;
         self.fields.write().intres = status;
         record(&list, update, status);
         Ok(status)
     }
 
-    fn compute_intersect_wires(&self) -> Result<BRepCheckStatus, Failure> {
+    fn compute_intersect_wires(
+        &self,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let face = self.face();
         {
             let mut fields = self.fields.write();
@@ -287,9 +323,13 @@ impl BRepCheckFace {
                 }
             }
         }
-        let boxes = wire_boxes(&face)?;
-        let wires = sub_shapes(&face, ShapeEnum::Wire)?;
         let nb_wire = self.fields.read().map_imb.extent();
+        if nb_wire <= 1 {
+            validate_single_wire_pcurves(&face, pcurves)?;
+            return Ok(BRepCheckStatus::NoError);
+        }
+        let boxes = wire_boxes(&face, pcurves.as_deref_mut())?;
+        let wires = sub_shapes(&face, ShapeEnum::Wire)?;
         for index in 1..nb_wire {
             let wire1 = wires.get(index - 1).cloned().ok_or_else(|| {
                 type_mismatch(&format!(
@@ -315,7 +355,7 @@ impl BRepCheckFace {
                     surface,
                     common,
                 };
-                if pair.intersect(&wire1, wire2)? {
+                if pair.intersect(&wire1, wire2, pcurves.as_deref_mut())? {
                     return Ok(BRepCheckStatus::IntersectingWires);
                 }
             }

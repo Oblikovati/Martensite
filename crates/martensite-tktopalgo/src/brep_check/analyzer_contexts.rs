@@ -9,6 +9,7 @@ use super::face::BRepCheckFace;
 use super::result::BRepCheckResult;
 use super::status::BRepCheckStatus;
 use super::{vertex::BRepCheckVertex, wire::BRepCheckWire};
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::topods::{Edge, Shape};
 use martensite_tkbrep::toptools::MapOfShape;
 use martensite_tkernel::osd::Parallel;
@@ -45,13 +46,14 @@ fn sub_in_context(
     context: &Shape,
     context_checker: &Handle<dyn BRepCheckResult>,
     curve_bound: Option<&CertifiedCylindricalTrim>,
+    pcurves: Option<&mut FacePCurves>,
 ) -> Result<bool, Failure> {
     let checker = checker_of(map, sub)?;
     let member = EnumeratedContext {
         context,
         member: sub,
     };
-    let outcome = check_enumerated(&checker, &member, curve_bound);
+    let outcome = check_enumerated(&checker, &member, curve_bound, pcurves);
     if outcome.is_err() {
         mark_failed(context_checker, context);
         if let Some(c) = checker.get() {
@@ -66,6 +68,7 @@ fn check_enumerated(
     checker: &Handle<dyn BRepCheckResult>,
     member: &EnumeratedContext<'_>,
     curve_bound: Option<&CertifiedCylindricalTrim>,
+    pcurves: Option<&mut FacePCurves>,
 ) -> Result<(), Failure> {
     let Some(fallback) = checker.get() else {
         return Err(super::errors::null_object(
@@ -74,15 +77,15 @@ fn check_enumerated(
     };
     let parent = member.context;
     let checked = match member.member.shape_type()? {
-        ShapeEnum::Edge => checker
-            .downcast_ref::<BRepCheckEdge>()
-            .map(|edge| edge.check_in_context_with_bound(parent, curve_bound, Some(member))),
+        ShapeEnum::Edge => checker.downcast_ref::<BRepCheckEdge>().map(|edge| {
+            edge.check_in_context_with_pcurves(parent, curve_bound, Some(member), pcurves)
+        }),
         ShapeEnum::Vertex => checker
             .downcast_ref::<BRepCheckVertex>()
             .map(|vertex| vertex.check_context(parent, Some(member))),
         ShapeEnum::Wire => checker
             .downcast_ref::<BRepCheckWire>()
-            .map(|wire| wire.check_context(parent, Some(member))),
+            .map(|wire| wire.check_context_with_pcurves(parent, Some(member), pcurves)),
         _ => None,
     };
     checked.unwrap_or_else(|| fallback.in_context(parent))
@@ -104,7 +107,7 @@ fn subs_in_context(
     let mut seen = MapOfShape::default();
     for sub in sub_shapes(shape, kind)? {
         if seen.add(sub.clone()) {
-            sub_in_context(map, &sub, shape, checker, None)?;
+            sub_in_context(map, &sub, shape, checker, None, None)?;
         }
     }
     Ok(())
@@ -133,33 +136,28 @@ fn check_edge(
     subs_in_context(map, shape, ShapeEnum::Vertex, checker)
 }
 
-/// Whether the edge statuses in the face forbid the wire checks.
-fn blocks_wires(statuses: &[BRepCheckStatus]) -> bool {
-    statuses.iter().any(|s| {
-        matches!(
-            s,
-            BRepCheckStatus::NoCurveOnSurface
-                | BRepCheckStatus::InvalidCurveOnSurface
-                | BRepCheckStatus::InvalidRange
-                | BRepCheckStatus::InvalidCurveOnClosedSurface
-        )
-    })
+/// Whether the edge status in the face forbids the wire checks.
+fn blocks_wire_status(status: BRepCheckStatus) -> bool {
+    matches!(
+        status,
+        BRepCheckStatus::NoCurveOnSurface
+            | BRepCheckStatus::InvalidCurveOnSurface
+            | BRepCheckStatus::InvalidRange
+            | BRepCheckStatus::InvalidCurveOnClosedSurface
+    )
 }
 
-/// The statuses of `sub`'s checker in the context `shape`, if any.
-fn statuses_in(
+fn context_status_any(
     map: &CheckerMap,
     sub: &Shape,
     shape: &Shape,
-) -> Result<Vec<BRepCheckStatus>, Failure> {
+    predicate: impl Fn(BRepCheckStatus) -> bool,
+) -> Result<bool, Failure> {
     let checker = checker_of(map, sub)?;
     let Some(c) = checker.get() else {
-        return Ok(Vec::new());
+        return Ok(false);
     };
-    if !c.is_status_on_shape(shape) {
-        return Ok(Vec::new());
-    }
-    Ok(c.status_on_shape_of(shape)?.iter().copied().collect())
+    Ok(c.result_base().context_status_any(shape, predicate))
 }
 
 /// A face: its vertices, edges and wires in its context, then the orientation of its
@@ -171,6 +169,7 @@ fn check_face(
     bounds: Option<&CylindricalCurveBounds>,
 ) -> Result<(), Failure> {
     subs_in_context(map, shape, ShapeEnum::Vertex, checker)?;
+    let mut face_pcurves = FacePCurves::for_shape(shape)?;
     let mut perform_wire = true;
     let mut seen = MapOfShape::default();
     for sub in sub_shapes(shape, ShapeEnum::Edge)? {
@@ -178,25 +177,23 @@ fn check_face(
             continue;
         }
         let bound = bounds.and_then(|bounds| bounds.find(&sub, shape));
-        let checked = sub_in_context(map, &sub, shape, checker, bound)?;
-        if checked && perform_wire && blocks_wires(&statuses_in(map, &sub, shape)?) {
+        let checked = sub_in_context(map, &sub, shape, checker, bound, face_pcurves.as_mut())?;
+        if checked && perform_wire && context_status_any(map, &sub, shape, blocks_wire_status)? {
             perform_wire = false;
         }
     }
     let mut orient_wires = perform_wire;
     let wires = sub_shapes(shape, ShapeEnum::Wire)?;
     for wire in &wires {
-        let checked = sub_in_context(map, wire, shape, checker, None)?;
+        let checked = sub_in_context(map, wire, shape, checker, None, face_pcurves.as_mut())?;
         if checked
             && orient_wires
-            && statuses_in(map, wire, shape)?
-                .iter()
-                .any(|s| *s != BRepCheckStatus::NoError)
+            && context_status_any(map, wire, shape, |s| s != BRepCheckStatus::NoError)?
         {
             orient_wires = false;
         }
     }
-    if face_orientation(checker, perform_wire && orient_wires).is_err() {
+    if face_orientation(checker, perform_wire && orient_wires, face_pcurves.as_mut()).is_err() {
         mark_failed(checker, shape);
         for wire in &wires {
             let wire_checker = checker_of(map, wire)?;
@@ -211,13 +208,17 @@ fn check_face(
 }
 
 /// The face's `OrientationOfWires(true)`, or `SetUnorientable()`.
-fn face_orientation(checker: &Handle<dyn BRepCheckResult>, orient: bool) -> Result<(), Failure> {
+fn face_orientation(
+    checker: &Handle<dyn BRepCheckResult>,
+    orient: bool,
+    pcurves: Option<&mut FacePCurves>,
+) -> Result<(), Failure> {
     let face_checker = checker.cast::<BRepCheckFace>();
     let f = face_checker
         .get()
         .ok_or_else(|| super::errors::null_object("BRepCheck_Analyzer: not a face checker"))?;
     if orient {
-        f.orientation_of_wires(true)?;
+        f.orientation_of_wires_with_pcurves(true, pcurves)?;
         return Ok(());
     }
     f.set_unorientable()
@@ -235,7 +236,7 @@ fn check_shape(
         ShapeEnum::Face => check_face(map, shape, &checker, bounds),
         ShapeEnum::Solid => {
             for sub in sub_shapes(shape, ShapeEnum::Shell)? {
-                sub_in_context(map, &sub, shape, &checker, None)?;
+                sub_in_context(map, &sub, shape, &checker, None, None)?;
             }
             Ok(())
         }

@@ -6,6 +6,7 @@ use super::status::BRepCheckStatus;
 use super::wire::BRepCheckWire;
 use super::wire_choix_uv::choix_uv;
 use super::wire_closed::record;
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
 use martensite_tkbrep::toptools::MapOfShape;
@@ -120,19 +121,32 @@ impl BRepCheckWire {
     /// 2d on a face), `NotClosed` when the chain cannot close on the face;
     /// `checker.orientation(&face, false)?`.
     pub fn orientation(&self, face: &Face, update: bool) -> Result<BRepCheckStatus, Failure> {
+        self.orientation_with_pcurves(face, update, None)
+    }
+
+    pub(super) fn orientation_with_pcurves(
+        &self,
+        face: &Face,
+        update: bool,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let closed = self.closed(false)?;
         let list = self.base_own_list()?;
         if closed != BRepCheckStatus::NotClosed && closed != BRepCheckStatus::NoError {
             record(&list, update, closed);
             return Ok(closed);
         }
-        let status = self.walk_orientation(face)?;
+        let status = self.walk_orientation(face, pcurves)?;
         record(&list, update, status);
         Ok(status)
     }
 
     /// The first oriented edge sets the chain; then the walk.
-    fn walk_orientation(&self, face: &Face) -> Result<BRepCheckStatus, Failure> {
+    fn walk_orientation(
+        &self,
+        face: &Face,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let mut chain = Chain {
             vf: Vertex::default(),
             vl: Vertex::default(),
@@ -153,11 +167,16 @@ impl BRepCheckWire {
                 return Ok(BRepCheckStatus::InvalidDegeneratedFlag);
             }
         }
-        self.walk_chain(face, &mut chain)
+        self.walk_chain(face, &mut chain, pcurves)
     }
 
     /// The loop over `Index < nbOriNoDegen`.
-    fn walk_chain(&self, face: &Face, chain: &mut Chain) -> Result<BRepCheckStatus, Failure> {
+    fn walk_chain(
+        &self,
+        face: &Face,
+        chain: &mut Chain,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let (nb_ori_no_degen, cstat) = {
             let fields = self.fields.read();
             (fields.map_ve.extent(), fields.cstat)
@@ -184,15 +203,24 @@ impl BRepCheckWire {
                 chain.the_edge = chain.the_ref.clone();
                 changed_direction = true;
             } else if !face.is_null() {
-                choix_uv(&pivot, &chain.the_edge, face, &mut ledge)?;
+                choix_uv(
+                    &pivot,
+                    &chain.the_edge,
+                    face,
+                    &mut ledge,
+                    pcurves.as_deref_mut(),
+                )?;
             }
             match self.step(chain, &ledge, changed_direction)? {
                 Step::Leave(status) => return Ok(status),
                 Step::Continue => {}
             }
-            if let Step::Leave(status) =
-                self.check_closure(chain, face, (index, is_go_fwd, cstat))?
-            {
+            if let Step::Leave(status) = self.check_closure(
+                chain,
+                face,
+                (index, is_go_fwd, cstat),
+                pcurves.as_deref_mut(),
+            )? {
                 return Ok(status);
             }
             index += 1;
@@ -225,6 +253,7 @@ impl BRepCheckWire {
         chain: &Chain,
         face: &Face,
         (index, is_go_fwd, cstat): (i64, bool, BRepCheckStatus),
+        pcurves: Option<&mut FacePCurves>,
     ) -> Result<Step, Failure> {
         let reference = if is_go_fwd && !chain.vf.is_null() {
             Some(&chain.vf)
@@ -251,7 +280,7 @@ impl BRepCheckWire {
                 ledge.append(edg.clone());
             }
         }
-        choix_uv(v_ref, &chain.the_ref, face, &mut ledge)?;
+        choix_uv(v_ref, &chain.the_ref, face, &mut ledge, pcurves)?;
         if ledge.is_empty() {
             return Ok(Step::Leave(BRepCheckStatus::NotClosed));
         }
