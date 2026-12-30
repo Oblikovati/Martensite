@@ -1,4 +1,6 @@
 //! Original topology property regressions hosted with their primitive builder dependency.
+#[path = "gprop_cone_gk_722.rs"]
+mod cone_gk_722;
 #[path = "gprop_extrusion_area.rs"]
 mod extrusion_area;
 #[path = "common/floating.rs"]

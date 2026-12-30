@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `BRepGProp::volume_properties_gk`, `volume_properties_gk_bounded`, `volume_properties_gk_plane`, and `volume_properties_gk_plane_bounded` in `martensite-tktopalgo`, which took more than 6 s on a tapered cone at `eps = 1e-5` when `cg_flag` or `i_flag` was set. First and second moments that cancel by symmetry about the rough barycentre now use the `1e-14 * L^k` bounding-box round-off floor already used by `BRepGProp::volume_properties`, while reporting the unscaled Gauss-Kronrod error estimate and keeping the purely relative stop on `BRepGPropVinertGK` (#722).
+
 ## [0.19.2] - 2026-12-27
 
 ### Fixed

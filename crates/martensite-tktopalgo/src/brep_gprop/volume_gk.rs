@@ -182,7 +182,7 @@ fn closed_shells(shape: &Shape, skip_shared: bool) -> Result<Vec<Shape>, Failure
 }
 
 /// The diagonal of the bounds of `shape`, 0 when it has none: the length that scales the
-/// values of the error-bounded default route. A value that cancels by symmetry about the
+/// round-off floor of `volume_gk` (#397, #722). A value that cancels by symmetry about the
 /// location integrates to round-off, whose relative error never reaches a tolerance.
 fn model_length(shape: &Shape) -> f64 {
     let mut bounds = BoundingBox3::default();
@@ -208,10 +208,7 @@ fn volume_gk(
     let mut volume = BRepGPropVinertGK::new();
     volume.set_location(rough_bary_center(shape)?);
     volume.set_limits(limits);
-    // The explicit `volume_properties_gk` keeps the purely relative stop.
-    if reject_incomplete {
-        volume.round_off_length = model_length(shape);
-    }
+    volume.round_off_length = model_length(shape);
     let (mut tool, mut domain) = (
         BRepGPropFace::new(flags.is_use_span),
         BRepGPropDomain::new(),

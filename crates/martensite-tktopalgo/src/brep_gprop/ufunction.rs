@@ -31,6 +31,8 @@ pub struct BRepGPropUFunction {
     needs_v_sincos: bool,
     value_type: ValueType,
     is_by_point: bool,
+    #[cfg(test)]
+    evaluations: usize,
     failure: Option<Failure>,
 }
 
@@ -52,8 +54,20 @@ impl BRepGPropUFunction {
             needs_v_sincos,
             value_type: ValueType::Unknown,
             is_by_point,
+            #[cfg(test)]
+            evaluations: 0,
             failure: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn evaluations(&self) -> usize {
+        self.evaluations
+    }
+
+    #[cfg(test)]
+    pub(super) fn reset_evaluations(&mut self) {
+        self.evaluations = 0;
     }
 
     /// `SetValueType(theType)`; `f.set_value_type(ValueType::Mass)`.
@@ -166,6 +180,10 @@ impl Function for BRepGPropUFunction {
     /// `Value(X, F)`: the integrand of the value type; false for GProp_Unknown and when
     /// the surface fails (the failure is kept).
     fn value(&mut self, x: f64, result: &mut f64) -> bool {
+        #[cfg(test)]
+        {
+            self.evaluations += 1;
+        }
         let computed = match self.value_type {
             ValueType::Mass => self.volume_value(x).map(|(f, _, _, _)| Some(f)),
             ValueType::CenterMassX | ValueType::CenterMassY | ValueType::CenterMassZ => {

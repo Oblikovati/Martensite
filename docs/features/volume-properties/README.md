@@ -11,10 +11,18 @@ An empty shape, a shape with no eligible faces, or an `only_closed` selection wi
 closed shells completes successfully with zero mass. Faces outside selected closed
 shells do not affect that selection's completion.
 
-The explicit `volume_properties_gk` and `volume_properties_gk_plane` methods retain
+The explicit `volume_properties_gk`, `volume_properties_gk_bounded`,
+`volume_properties_gk_plane` and `volume_properties_gk_plane_bounded` methods retain
 their numeric status contract: negative integration status indicates failure, and an
 empty closed-shell selection returns `-1`. Callers of those methods must inspect the
 status before using the accumulated properties.
+
+Every `BRepGProp` Gauss-Kronrod volume route sets the `1e-14 * L^k` round-off floor from
+the shape's bounding-box diagonal `L` (`k` in `{3, 4, 5}` for volume, first moments and
+second moments). Moments that cancel by symmetry about the integration origin stop
+refining once their absolute error reaches round-off while keeping the unscaled
+Gauss-Kronrod error estimate. Per-face `BRepGPropVinertGK` keeps `round_off_length = 0.0`
+by default so purely relative stopping remains selectable for replay (#397, #722).
 
 The geometric route requests relative quadrature error `1e-5`. Triangulation and
 mesh-only face processing use their existing route.
