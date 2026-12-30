@@ -92,6 +92,13 @@ impl BRepGPropTFunction {
         self.abs_error = 0.;
         self.evaluations = 0;
         self.exhausted = false;
+        #[cfg(test)]
+        self.u_function.reset_evaluations();
+    }
+
+    #[cfg(test)]
+    pub(super) fn evaluation_counts(&self) -> (usize, usize) {
+        (self.evaluations, self.u_function.evaluations())
     }
 
     /// `SetNbKronrodPoints(theNbPoints)`: the outer point count, made odd;

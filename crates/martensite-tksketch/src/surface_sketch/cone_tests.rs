@@ -97,9 +97,8 @@ fn half_turn_cone_explicit_gk_is_bounded_and_plane_matches_closed_form() {
     )
     .unwrap();
     let expected = 53.76 * std::f64::consts::PI / 0.7;
-    if status >= 0. {
-        assert!((gk_props.mass() - expected).abs() < 1e-6);
-    }
+    assert!((0.0..=1e-9).contains(&status), "status={status}");
+    assert!((gk_props.mass() - expected).abs() < 1e-6);
 
     let plane = Plane3::new(
         Point3::new(0., 0., -10.),

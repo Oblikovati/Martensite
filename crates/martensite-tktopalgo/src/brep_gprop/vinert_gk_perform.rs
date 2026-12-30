@@ -376,3 +376,7 @@ fn spans_integral(
     }
     Ok(Some((value, tol_reached)))
 }
+
+#[cfg(test)]
+#[path = "vinert_gk_perform_tests.rs"]
+mod tests;
