@@ -1,14 +1,15 @@
 //! Native five-iteration refinement and pointer-map traversal.
 use super::super::BRepMeshEdgeDiscret;
 use super::*;
-use crate::imesh_data::{EdgePtr, MEMORY_BLOCK_SIZE_HUGE};
+use crate::imesh_data::EdgePtr;
 use martensite_tkernel::ncollection::{
-    BaseAllocator, DefaultHashPolicy, IncrementalAllocatorObject, Map, map_algo,
+    BaseAllocator, DefaultHashPolicy, INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject, Map,
+    map_algo,
 };
 impl BRepMeshModelHealer {
     pub(super) fn amplify_edges(&self) -> Result<(), Failure> {
         let allocator = martensite_tkernel::standard::Handle::new(IncrementalAllocatorObject::new(
-            MEMORY_BLOCK_SIZE_HUGE,
+            INC_DEFAULT_BLOCK_SIZE,
         ));
         let mut edges: Map<EdgePtr> =
             Map::with_allocator(DefaultHashPolicy, 1, BaseAllocator::from_handle(&allocator));
@@ -35,15 +36,17 @@ impl BRepMeshModelHealer {
             |edge| amplify(edge, &parameters),
         )?;
         let faces = affected_faces(edges, allocator)?;
+        let pool = ScratchArenaPool::default();
         crate::model_parallel::model_items(
             faces.iter().cloned().collect(),
             parameters.in_parallel,
-            |face| self.process_pointer(face),
+            |face| {
+                let scratch = pool.take();
+                self.process_face_with_scratch(&face.upgrade(), scratch.clone());
+                pool.recycle(scratch);
+                Ok(())
+            },
         )
-    }
-    fn process_pointer(&self, face: FacePtr) -> Result<(), Failure> {
-        self.process_face(&face.upgrade());
-        Ok(())
     }
     fn pop_edges(&self, edges: &mut Map<EdgePtr>) -> bool {
         for (_, intersections) in self.intersections.read().write().items_mut() {

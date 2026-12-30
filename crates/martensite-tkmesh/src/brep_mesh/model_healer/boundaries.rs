@@ -33,15 +33,20 @@ fn fix_edge(face: &FaceHandle, wire: &WireHandle, index: i32) -> Result<(), Fail
     Ok(())
 }
 fn connect_edges(face: &FaceHandle, wire: &WireHandle, indices: [i32; 3]) -> Result<(), Failure> {
-    let mut curves = Vec::with_capacity(3);
-    for index in indices {
-        curves.push(
-            wire.get_edge(index)?
-                .upgrade()
-                .get_pcurve_for(&face.downgrade(), wire.get_edge_orientation(index)?)?,
-        );
-    }
-    connect::connect(&curves[0], &curves[1], &curves[2])
+    let face_ptr = face.downgrade();
+    let c0 = wire
+        .get_edge(indices[0])?
+        .upgrade()
+        .get_pcurve_for(&face_ptr, wire.get_edge_orientation(indices[0])?)?;
+    let c1 = wire
+        .get_edge(indices[1])?
+        .upgrade()
+        .get_pcurve_for(&face_ptr, wire.get_edge_orientation(indices[1])?)?;
+    let c2 = wire
+        .get_edge(indices[2])?
+        .upgrade()
+        .get_pcurve_for(&face_ptr, wire.get_edge_orientation(indices[2])?)?;
+    connect::connect(&c0, &c1, &c2)
 }
 pub(super) fn degenerate_edges(face: &FaceHandle) -> Result<Handle<FaceEdgeSet>, Failure> {
     if face.wires_nb() != 1 {

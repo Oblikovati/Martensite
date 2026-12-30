@@ -14,7 +14,7 @@ impl BaseAllocator {
         // A built-in heap policy allocates directly via `raw_heap` without the virtual
         // allocation hash map, keeping header provenance compatible with custom `Free` (#584).
         let direct = self.direct_heap_layout(layout)?;
-        crate::standard::memory::raw_heap::heap_allocate(direct.size(), direct.align(), true)
+        crate::standard::memory::raw_heap::heap_allocate(direct.size(), direct.align(), false)
     }
 
     pub(super) fn direct_heap_layout(&self, layout: Layout) -> Option<Layout> {

@@ -1,19 +1,32 @@
+use super::super::delaun_structure::LocalIndexSet;
 use super::BRepMeshDelaun;
-use super::triangle_build::loop_edges;
-use crate::brep_mesh::BRepMeshSelectorOfDataStructureOfDelaun;
 use martensite_tkernel::{ncollection::DataMap, standard::Failure};
 impl BRepMeshDelaun {
     /// Delete triangles attached to auxiliary nodes, then dangling links/nodes; `triangulator.remove_aux_elements()?`.
     pub fn remove_aux_elements(&mut self) -> Result<(), Failure> {
-        let selector = BRepMeshSelectorOfDataStructureOfDelaun::new(&self.mesh);
+        let mesh = self.mesh.clone();
+        let mesh_ref = mesh.get().ok_or_else(|| {
+            Failure::with_type(
+                "Standard_NullObject",
+                "BRepMesh selector mesh is null; expected an initialized mesh handle",
+                "",
+            )
+        })?;
+        let mut elements = LocalIndexSet::default();
         for index in self.auxiliary.iter() {
-            selector.neighbours_of_node(*index)?;
+            mesh_ref.for_each_element_around_node(*index, |element| {
+                elements.add(element);
+            })?;
         }
-        let mut boundary = loop_edges();
-        for index in selector.elements().iter() {
-            self.delete_triangle(index, &mut boundary)?;
-        }
-        self.remove_auxiliary_boundary(&boundary)?;
+        let mut boundary = self.take_scratch_loop();
+        let outcome = (|| -> Result<(), Failure> {
+            for index in elements.iter() {
+                self.delete_triangle(index, &mut boundary)?;
+            }
+            self.remove_auxiliary_boundary(&boundary)
+        })();
+        self.recycle_scratch_loop(boundary);
+        outcome?;
         for index in self.auxiliary.iter() {
             self.mesh_ref()?.remove_node(*index, false)?;
         }

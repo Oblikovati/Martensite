@@ -109,6 +109,20 @@ pub fn purge() -> i32 {
     1
 }
 
+/// Cumulative `(allocated_bytes, cleared_bytes)` observed by the kernel's raw heap backend (#724).
+///
+/// ```
+/// let (before_alloc, before_clear) = martensite_tkernel::standard::memory::allocation_byte_counters();
+/// let _block = martensite_tkernel::standard::memory::allocate(32)?;
+/// let (after_alloc, after_clear) = martensite_tkernel::standard::memory::allocation_byte_counters();
+/// assert!(after_alloc >= before_alloc + 32 && after_clear >= before_clear + 32);
+/// # Ok::<(), martensite_tkernel::standard::Failure>(())
+/// ```
+#[doc(hidden)]
+pub fn allocation_byte_counters() -> (u64, u64) {
+    raw_heap::allocation_byte_counters()
+}
+
 // realloc(ptr, 0) frees the block and returns NULL on glibc and MSVC; other C runtimes
 // (macOS, musl) return a live minimum-size block instead.
 pub(crate) const REALLOC_ZERO_FREES: bool = cfg!(any(

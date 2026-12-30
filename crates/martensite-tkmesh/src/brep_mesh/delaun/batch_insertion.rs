@@ -1,12 +1,9 @@
 //! Insert ordered vertices by replacing their connected circumcircle cavity.
-use super::triangle_build::{LoopEdges, loop_edges};
+use super::triangle_build::LoopEdges;
 use super::{BRepMeshDelaun, DegreeOfFreedom};
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
 use martensite_tkernel::standard::Failure;
-use martensite_tkmath::{
-    bnd::BoundingBox2,
-    gp::{Point2, Xy},
-};
+use martensite_tkmath::{bnd::BoundingBox2, gp::Point2};
 
 impl BRepMeshDelaun {
     /// `AddVertices(theVerticesIndices, theRange)`: sorts the indices in place by the
@@ -42,10 +39,17 @@ impl BRepMeshDelaun {
     /// `compute`: the fan of the first vertex over the super triangle, every vertex
     /// (the first one again included, as natively), then RemoveAuxElements.
     fn compute(&mut self, indices: &[i32], super_edges: [i32; 3]) -> Result<(), Failure> {
-        let mut boundary = super_triangle_edges(super_edges);
+        let mut boundary = self.take_scratch_loop();
+        for edge in super_edges {
+            boundary.bind(edge.abs(), true);
+        }
         if let Some(first) = indices.first() {
-            self.create_triangles(*first, &mut boundary)?;
+            let outcome = self.create_triangles(*first, &mut boundary);
+            self.recycle_scratch_loop(boundary);
+            outcome?;
             self.create_triangles_on_new_vertices(indices, &ProgressRange::default())?;
+        } else {
+            self.recycle_scratch_loop(boundary);
         }
         self.remove_aux_elements()
     }
@@ -79,20 +83,35 @@ impl BRepMeshDelaun {
         vertex: &super::BRepMeshVertex,
         squared_tolerance: f64,
     ) -> Result<(), Failure> {
-        let mut boundary = loop_edges();
-        let mut candidates = self.selected_circles(vertex.coord())?;
-        let Some(triangle) =
-            self.find_insert_triangle(vertex, squared_tolerance, &mut candidates)?
+        let mut candidates = std::mem::take(&mut self.scratch_candidates);
+        let outcome =
+            self.insert_with_candidates(vertex_id, vertex, squared_tolerance, &mut candidates);
+        candidates.clear();
+        self.scratch_candidates = candidates;
+        outcome
+    }
+
+    fn insert_with_candidates(
+        &mut self,
+        vertex_id: i32,
+        vertex: &super::BRepMeshVertex,
+        squared_tolerance: f64,
+        candidates: &mut Vec<i32>,
+    ) -> Result<(), Failure> {
+        candidates.clear();
+        candidates.extend(self.circles.select(vertex.coord())?.iter().copied());
+        let Some(triangle) = self.find_insert_triangle(vertex, squared_tolerance, candidates)?
         else {
             return Ok(());
         };
-        self.delete_triangle(triangle, &mut boundary)?;
-        self.expand_cavity(&mut boundary, &mut candidates)?;
-        self.create_triangles(vertex_id, &mut boundary)
-    }
-
-    fn selected_circles(&mut self, point: &Xy) -> Result<Vec<i32>, Failure> {
-        Ok(self.circles.select(point)?.iter().copied().collect())
+        let mut boundary = self.take_scratch_loop();
+        let outcome = (|| -> Result<(), Failure> {
+            self.delete_triangle(triangle, &mut boundary)?;
+            self.expand_cavity(&mut boundary, candidates)?;
+            self.create_triangles(vertex_id, &mut boundary)
+        })();
+        self.recycle_scratch_loop(boundary);
+        outcome
     }
 
     fn find_insert_triangle(
@@ -166,12 +185,4 @@ impl BRepMeshDelaun {
         bounds.enlarge(martensite_tkernel::precision::p_confusion());
         Ok(bounds)
     }
-}
-
-fn super_triangle_edges(edges: [i32; 3]) -> LoopEdges {
-    let mut boundary = loop_edges();
-    for edge in edges {
-        boundary.bind(edge.abs(), true);
-    }
-    boundary
 }

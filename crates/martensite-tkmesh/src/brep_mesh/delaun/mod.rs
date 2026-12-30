@@ -5,7 +5,7 @@ use super::{
     BRepMeshVertex, DegreeOfFreedom,
 };
 use martensite_tkernel::{
-    ncollection::{DynamicArray, IncrementalAllocatorObject, PackedMap},
+    ncollection::{DynamicArray, PackedMap},
     standard::{Failure, Handle},
 };
 mod api;
@@ -34,6 +34,8 @@ pub struct BRepMeshDelaun {
     auxiliary: DynamicArray<i32>,
     super_edges: [i32; 3],
     initialized_circles: bool,
+    scratch_loop: triangle_build::LoopEdges,
+    scratch_candidates: Vec<i32>,
 }
 impl BRepMeshDelaun {
     /// Native constructor that does not triangulate; `BRepMeshDelaun::from_mesh(&mesh,8,8,true)?`.
@@ -43,15 +45,15 @@ impl BRepMeshDelaun {
         v: i32,
         fill: bool,
     ) -> Result<Self, Failure> {
-        let allocator = Handle::new(IncrementalAllocatorObject::new(
-            crate::imesh_data::MEMORY_BLOCK_SIZE_HUGE,
-        ));
+        let allocator = api::mesh_or_default_allocator(mesh);
         let mut result = Self {
             mesh: mesh.clone(),
             circles: BRepMeshCircleTool::new(&allocator),
             auxiliary: DynamicArray::with_increment(3),
             super_edges: [0; 3],
             initialized_circles: false,
+            scratch_loop: triangle_build::loop_edges(),
+            scratch_candidates: Vec::new(),
         };
         if fill {
             result.init_circles_tool(u, v)?;
@@ -115,19 +117,22 @@ impl BRepMeshDelaun {
             )
         })
     }
+    pub(super) fn take_scratch_loop(&mut self) -> triangle_build::LoopEdges {
+        let mut map = std::mem::replace(&mut self.scratch_loop, triangle_build::loop_edges());
+        map.clear(false);
+        map
+    }
+    pub(super) fn recycle_scratch_loop(&mut self, mut map: triangle_build::LoopEdges) {
+        map.clear(false);
+        self.scratch_loop = map;
+    }
+    pub(super) fn local_edges_by_type(
+        &self,
+        kind: DegreeOfFreedom,
+    ) -> Result<super::delaun_structure::LocalIndexSet, Failure> {
+        self.mesh_ref()?.local_links_by_type(kind)
+    }
     fn edges_by_type(&self, kind: DegreeOfFreedom) -> Result<PackedMap<i32>, Failure> {
-        let mesh = self.mesh_ref()?;
-        let mut result = PackedMap::default();
-        for index in mesh.links_of_domain().iter() {
-            let add = if kind == DegreeOfFreedom::Free {
-                mesh.elements_connected_to(index)?.extent() <= 1
-            } else {
-                self.get_edge(index)?.movability() == kind
-            };
-            if add {
-                result.add(index);
-            }
-        }
-        Ok(result)
+        Ok(self.local_edges_by_type(kind)?.to_cloned_packed_map())
     }
 }

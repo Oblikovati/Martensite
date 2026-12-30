@@ -1,7 +1,7 @@
 //! Cleanup pass over free edges and triangles before auxiliary-node removal.
-use super::triangle_build::loop_edges;
+use super::super::delaun_structure::LocalIndexSet;
 use super::{BRepMeshDelaun, DegreeOfFreedom};
-use martensite_tkernel::{ncollection::PackedMap, standard::Failure};
+use martensite_tkernel::standard::Failure;
 
 impl BRepMeshDelaun {
     /// Remove free triangles unconnected to frontier constraints; `delaun.cleanup_mesh()?`.
@@ -12,20 +12,24 @@ impl BRepMeshDelaun {
     }
 
     fn cleanup_free_triangle_pass(&mut self) -> Result<usize, Failure> {
-        let mut dangling_links = loop_edges();
-        let mut triangles = PackedMap::default();
-        self.collect_free_triangle_removals(&mut dangling_links, &mut triangles)?;
-        let deleted = self.delete_free_triangles(&triangles, &mut dangling_links)?;
-        self.remove_dangling_links(&dangling_links)?;
-        Ok(deleted)
+        let mut dangling_links = self.take_scratch_loop();
+        let mut triangles = LocalIndexSet::default();
+        let outcome = (|| -> Result<usize, Failure> {
+            self.collect_free_triangle_removals(&mut dangling_links, &mut triangles)?;
+            let deleted = self.delete_free_triangles(&triangles, &mut dangling_links)?;
+            self.remove_dangling_links(&dangling_links)?;
+            Ok(deleted)
+        })();
+        self.recycle_scratch_loop(dangling_links);
+        outcome
     }
 
     fn collect_free_triangle_removals(
         &self,
         dangling_links: &mut super::triangle_build::LoopEdges,
-        triangles: &mut PackedMap<i32>,
+        triangles: &mut LocalIndexSet,
     ) -> Result<(), Failure> {
-        for index in self.free_edges()?.iter() {
+        for index in self.local_edges_by_type(DegreeOfFreedom::Free)?.iter() {
             self.collect_free_edge_removal(index, dangling_links, triangles)?;
         }
         Ok(())
@@ -35,7 +39,7 @@ impl BRepMeshDelaun {
         &self,
         link: i32,
         dangling_links: &mut super::triangle_build::LoopEdges,
-        triangles: &mut PackedMap<i32>,
+        triangles: &mut LocalIndexSet,
     ) -> Result<(), Failure> {
         let edge = self.get_edge(link)?;
         if edge.movability() == DegreeOfFreedom::Frontier {
@@ -97,7 +101,7 @@ impl BRepMeshDelaun {
         triangle: i32,
         link: i32,
         edge: &super::BRepMeshEdge,
-        triangles: &mut PackedMap<i32>,
+        triangles: &mut LocalIndexSet,
     ) -> Result<(), Failure> {
         let first = self.is_bound_to_frontier(edge.first_node(), link)?;
         let last = self.is_bound_to_frontier(edge.last_node(), link)?;
@@ -109,7 +113,7 @@ impl BRepMeshDelaun {
 
     fn delete_free_triangles(
         &mut self,
-        triangles: &PackedMap<i32>,
+        triangles: &LocalIndexSet,
         dangling_links: &mut super::triangle_build::LoopEdges,
     ) -> Result<usize, Failure> {
         let mut deleted = 0;

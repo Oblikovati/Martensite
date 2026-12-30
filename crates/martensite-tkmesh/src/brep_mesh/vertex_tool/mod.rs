@@ -30,8 +30,14 @@ impl_transient!(BRepMeshVertexTool, "BRepMesh_VertexTool", StandardTransient);
 impl BRepMeshVertexTool {
     /// Initialize native confusion-sized cells and two-axis tolerance; `BRepMeshVertexTool::new(&allocator)`.
     pub fn new(allocator: &MeshAllocator) -> Self {
+        Self::from_selector(allocator, BRepMeshVertexInspector::new(allocator))
+    }
+    pub(crate) fn with_reserved(allocator: &MeshAllocator, reserved_nodes: i32) -> Self {
+        let selector = BRepMeshVertexInspector::with_reserved(allocator, reserved_nodes);
+        Self::from_selector(allocator, selector)
+    }
+    fn from_selector(allocator: &MeshAllocator, mut selector: BRepMeshVertexInspector) -> Self {
         let tolerance = martensite_tkernel::precision::confusion();
-        let mut selector = BRepMeshVertexInspector::new(allocator);
         selector.set_tolerances(tolerance, tolerance);
         let vertices = selector.change_vertices();
         Self {
@@ -142,6 +148,24 @@ impl BRepMeshVertexTool {
     /// Retain a live deletion queue; `tool.get_list_of_del_nodes()`.
     pub fn get_list_of_del_nodes(&self) -> Handle<DeletedVertexIndices> {
         self.state.read().selector.get_list_of_del_points()
+    }
+    pub(crate) fn reset_for_reuse(&self) {
+        let tolerance = martensite_tkernel::precision::confusion();
+        let arena = self
+            .allocator
+            .get()
+            .map(|_| BaseAllocator::from_handle(&self.allocator));
+        let cell = tolerance + 0.05 * tolerance;
+        let mut state = self.state.write();
+        if state.filter.reset(cell, arena.clone()).is_err()
+            && let Ok(mut sizes) = martensite_tkernel::ncollection::Array1::with_bounds(0, 1)
+        {
+            sizes.as_mut_slice().fill(cell);
+            state.filter.reset_sizes(&sizes, arena);
+        }
+        state.selector.reset_for_reuse();
+        state.selector.set_tolerances(tolerance, tolerance);
+        state.tolerance = [tolerance; 2];
     }
 }
 fn allocator_resource(allocator: &MeshAllocator) -> BaseAllocator {

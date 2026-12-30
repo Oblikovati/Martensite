@@ -1,17 +1,17 @@
 //! Populate discrete topology using native geometric wire analysis and edge identities.
 use crate::{
-    imesh_data::{FaceHandle, MEMORY_BLOCK_SIZE_HUGE, MeshModel, Status},
+    imesh_data::{FaceHandle, MeshModel, Status},
     imesh_tools::ShapeVisitor,
 };
 use martensite_tkbrep::{
     brep_tools,
     topexp::Explorer,
-    topods::{self, Edge, Face, Shape, Wire},
+    topods::{self, Edge, Face, Shape, ShapeIterator, Wire},
     toptools::ShapeMapHasher,
 };
 use martensite_tkernel::{
     impl_transient,
-    ncollection::{BaseAllocator, DataMap},
+    ncollection::DataMap,
     precision,
     standard::{Failure, Handle, SharedState},
 };
@@ -20,6 +20,8 @@ use martensite_tkshhealing::{
     shape_analysis::{ShapeAnalysis, ShapeAnalysisWire, ShapeAnalysisWireOrder},
     shape_extend::{ShapeExtendStatus, ShapeExtendWireData},
 };
+#[path = "shape_visitor/planar_wire.rs"]
+mod planar_wire;
 /// Native visitor building face/wire/pcurve incidence; `BRepMeshShapeVisitor::new(&model)`.
 pub struct BRepMeshShapeVisitor {
     model: Handle<dyn MeshModel>,
@@ -27,13 +29,9 @@ pub struct BRepMeshShapeVisitor {
 }
 impl_transient!(BRepMeshShapeVisitor,"BRepMesh_ShapeVisitor",dyn ShapeVisitor,interfaces:[dyn ShapeVisitor]);
 impl BRepMeshShapeVisitor {
-    /// Retain the model and allocate the native edge lookup arena; `BRepMeshShapeVisitor::new(&model)`.
+    /// Retain the model and allocate the edge lookup map; `BRepMeshShapeVisitor::new(&model)`.
     pub fn new(model: &Handle<dyn MeshModel>) -> Self {
-        let indices = DataMap::with_allocator(
-            ShapeMapHasher,
-            1,
-            BaseAllocator::incremental(MEMORY_BLOCK_SIZE_HUGE),
-        );
+        let indices = DataMap::with_hasher(ShapeMapHasher, 1);
         Self {
             model: model.clone(),
             edge_indices: SharedState::new(indices),
@@ -43,12 +41,14 @@ impl BRepMeshShapeVisitor {
         if wire.is_null() {
             return Ok(false);
         }
+        let topo_face = face.get_face()?;
+        if let Some((edges, count)) = planar_wire::collect_ordered_planar_edges(wire, &topo_face)? {
+            self.append_direct_edges(wire, face, &edges[..count])?;
+            return Ok(true);
+        }
         let wire_data = Handle::new(ShapeExtendWireData::from_wire(wire, true, false)?);
-        let analysis = ShapeAnalysisWire::from_wire_data(
-            &wire_data,
-            &face.get_face()?,
-            precision::confusion(),
-        )?;
+        let analysis =
+            ShapeAnalysisWire::from_wire_data(&wire_data, &topo_face, precision::confusion())?;
         let mut order = ShapeAnalysisWireOrder::new();
         analysis.check_order_with(&mut order, true, false, false)?;
         if analysis.last_check_status(ShapeExtendStatus::Fail) {
@@ -62,6 +62,22 @@ impl BRepMeshShapeVisitor {
         }
         self.append_ordered_wire(wire, face, &wire_data, &order)?;
         Ok(true)
+    }
+    fn append_direct_edges(
+        &self,
+        wire: &Wire,
+        face: &FaceHandle,
+        edges: &[Option<Edge>],
+    ) -> Result<(), Failure> {
+        let discrete_wire = face.add_wire(wire, edges.len() as i32);
+        let face_ptr = face.downgrade();
+        for edge in edges.iter().flatten() {
+            let edge_index = *self.edge_indices.read().find(edge)?;
+            let discrete_edge = self.model.get_edge(edge_index)?;
+            discrete_edge.add_pcurve(face_ptr.clone(), edge.orientation());
+            discrete_wire.add_edge(discrete_edge.downgrade(), edge.orientation());
+        }
+        Ok(())
     }
     fn append_ordered_wire(
         &self,
@@ -98,6 +114,12 @@ impl ShapeVisitor for BRepMeshShapeVisitor {
     fn visit_face(&self, face: &Face) -> Result<(), Failure> {
         brep_tools::update_face(face)?;
         let discrete_face = self.model.add_face(face)?;
+        if let Some(only_wire) = single_direct_wire(face)? {
+            if !self.add_wire(&only_wire, &discrete_face)? {
+                discrete_face.status().set_status(Status::Failure);
+            }
+            return Ok(());
+        }
         let outer = ShapeAnalysis::outer_wire(face)?;
         if !self.add_wire(&outer, &discrete_face)? {
             discrete_face.status().set_status(Status::Failure);
@@ -114,4 +136,17 @@ impl ShapeVisitor for BRepMeshShapeVisitor {
         }
         Ok(())
     }
+}
+
+fn single_direct_wire(face: &Face) -> Result<Option<Wire>, Failure> {
+    let mut iter = ShapeIterator::new(face, true, true);
+    if !iter.more() {
+        return Ok(None);
+    }
+    let first = iter.value()?.clone();
+    iter.next();
+    if iter.more() || first.shape_type()? != ShapeEnum::Wire {
+        return Ok(None);
+    }
+    Ok(Some(topods::wire(&first)?.clone()))
 }

@@ -10,12 +10,20 @@ use martensite_tkmath::cslib::{Class2d, Class2dResult};
 use martensite_tkmath::gp::{Point2, Vector2};
 use std::f64::consts::PI;
 
+struct PendingWire {
+    points: Vec<Point2>,
+    tol_uv: (f64, f64),
+    range_u: (f64, f64),
+    range_v: (f64, f64),
+}
+
 /// The registered wires: one CSLib classifier each and whether its accumulated turning
 /// angle is not negative (an outer, counter-clockwise wire).
 #[derive(Default)]
 struct ClassifierWires {
     tab_class: Vec<Class2d>,
     tab_orient: Vec<bool>,
+    pending: Vec<PendingWire>,
 }
 
 /// `BRepMeshClassifier`: a point is IN when no registered wire rejects it; a point ON
@@ -43,9 +51,27 @@ impl BRepMeshClassifier {
         Self::default()
     }
 
+    pub(crate) fn clear(&self) {
+        let mut wires = self.wires.write();
+        wires.tab_class.clear();
+        wires.tab_orient.clear();
+        wires.pending.clear();
+    }
+
+    fn flush_pending(&self) {
+        if self.wires.read().pending.is_empty() {
+            return;
+        }
+        let mut wires = self.wires.write();
+        for item in std::mem::take(&mut wires.pending) {
+            append_pending_wire(&mut wires, item);
+        }
+    }
+
     /// `Perform(thePoint)`: OUT as soon as one wire classifies the point outside (or on
     /// it), IN otherwise; `classifier.perform(point)`.
     pub fn perform(&self, point: Point2) -> State {
+        self.flush_pending();
         let wires = self.wires.read();
         for (class, orient) in wires.tab_class.iter().zip(&wires.tab_orient) {
             let current = class.si_dans(point);
@@ -74,17 +100,46 @@ impl BRepMeshClassifier {
         if wire.len() < 2 {
             return Ok(());
         }
-        let (angle, points) = accumulate_angle(wire)?;
-        let class = Class2d::from_array(
-            &points, tol_uv.0, tol_uv.1, range_u.0, range_v.0, range_u.1, range_v.1,
-        );
-        let mut wires = self.wires.write();
-        wires.tab_class.push(class);
-        wires
-            .tab_orient
-            .push(angle.partial_cmp(&0.0) != Some(std::cmp::Ordering::Less));
+        self.register_wire_owned(wire.to_vec(), tol_uv, range_u, range_v)
+    }
+
+    pub(crate) fn register_wire_owned(
+        &self,
+        points: Vec<Point2>,
+        tol_uv: (f64, f64),
+        range_u: (f64, f64),
+        range_v: (f64, f64),
+    ) -> Result<(), Failure> {
+        if points.len() < 2 {
+            return Ok(());
+        }
+        self.wires.write().pending.push(PendingWire {
+            points,
+            tol_uv,
+            range_u,
+            range_v,
+        });
         Ok(())
     }
+}
+
+fn append_pending_wire(wires: &mut ClassifierWires, item: PendingWire) {
+    let Ok((angle, points)) = accumulate_angle(&item.points) else {
+        return;
+    };
+    let class = Class2d::from_array(
+        &points,
+        item.tol_uv.0,
+        item.tol_uv.1,
+        item.range_u.0,
+        item.range_v.0,
+        item.range_u.1,
+        item.range_v.1,
+    );
+    wires.tab_class.push(class);
+    wires
+        .tab_orient
+        .push(angle.partial_cmp(&0.0) != Some(std::cmp::Ordering::Less));
 }
 
 /// The native turning-angle loop of RegisterWire: the signed angles between successive

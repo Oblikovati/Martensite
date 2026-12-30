@@ -65,6 +65,11 @@ impl BRepMeshCircleInspector {
         self.hits.clear();
         self.point = point;
     }
+    pub(super) fn reset_for_reuse(&mut self) {
+        self.hits.clear();
+        self.circles.clear(true);
+        self.point = Xy::default();
+    }
     /// Borrow the live mutable result list; `inspector.get_shot_circles().append(7)`.
     pub fn get_shot_circles(&mut self) -> &mut List<i32> {
         &mut self.hits

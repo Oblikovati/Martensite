@@ -13,22 +13,50 @@ impl BRepMeshDelaun {
     /// Sort vertex IDs by `(x + y)` heap order; `delaun.sort_vertex_indices(&mut [1,2])?`.
     #[doc(hidden)]
     pub fn sort_vertex_indices(&self, indices: &mut [i32]) -> Result<(), Failure> {
-        let mut projected = indices
-            .iter()
-            .map(|index| {
-                Ok(ProjectedIndex {
-                    index: *index,
-                    projection: self.get_vertex(*index)?.coord().x()
-                        + self.get_vertex(*index)?.coord().y(),
-                })
-            })
-            .collect::<Result<Vec<_>, Failure>>()?;
-        make_native_heap(&mut projected);
-        sort_native_heap(&mut projected);
-        for (index, entry) in indices.iter_mut().zip(projected) {
-            *index = entry.index;
+        if indices.len() <= 16 {
+            let mut stack = [ProjectedIndex {
+                index: 0,
+                projection: 0.0,
+            }; 16];
+            let slice = &mut stack[..indices.len()];
+            self.fill_projected_indices(indices, slice)?;
+            sort_projected_in_place(indices, slice);
+            return Ok(());
+        }
+        let mut projected = vec![
+            ProjectedIndex {
+                index: 0,
+                projection: 0.0,
+            };
+            indices.len()
+        ];
+        self.fill_projected_indices(indices, &mut projected)?;
+        sort_projected_in_place(indices, &mut projected);
+        Ok(())
+    }
+
+    fn fill_projected_indices(
+        &self,
+        indices: &[i32],
+        out: &mut [ProjectedIndex],
+    ) -> Result<(), Failure> {
+        let mesh = self.mesh_ref()?;
+        for (&index, dst) in indices.iter().zip(out.iter_mut()) {
+            let coord = *mesh.get_node(index)?.coord();
+            *dst = ProjectedIndex {
+                index,
+                projection: coord.x() + coord.y(),
+            };
         }
         Ok(())
+    }
+}
+
+fn sort_projected_in_place(indices: &mut [i32], projected: &mut [ProjectedIndex]) {
+    make_native_heap(projected);
+    sort_native_heap(projected);
+    for (index, entry) in indices.iter_mut().zip(projected.iter()) {
+        *index = entry.index;
     }
 }
 

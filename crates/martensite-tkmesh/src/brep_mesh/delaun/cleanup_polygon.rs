@@ -34,7 +34,7 @@ impl BRepMeshDelaun {
         &mut self,
         polygon: &PolygonLoop,
     ) -> Result<PolygonBoundary, Failure> {
-        let mut vertices = DynamicArray::with_increment(256);
+        let mut vertices = DynamicArray::with_increment((polygon.len() + 2).max(8));
         let mut vertex_set = PackedMap::default();
         let mut ignored = PackedMap::default();
         let mut boundary = loop_edges();

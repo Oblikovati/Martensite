@@ -59,17 +59,35 @@ impl BRepMeshDelaun {
     ) -> Result<(), Failure> {
         let mut links = Vec::new();
         let mut external = Vec::new();
-        let entries = polygon
-            .items()
-            .map(|(edge, forward)| (*edge, *forward))
-            .collect::<Vec<_>>();
-        for (edge, forward) in entries {
-            self.create_polygon_fan(vertex, edge, forward, &mut links, &mut external)?;
-        }
-        polygon.clear_with_allocator(None);
+        self.fan_polygon_entries(vertex, polygon, &mut links, &mut external)?;
+        polygon.clear(false);
         self.remove_external_triangle_fans(&external, polygon)?;
         self.remove_unattached_fan_edges(polygon)?;
         self.recover_fan_holes(&links)
+    }
+
+    fn fan_polygon_entries(
+        &mut self,
+        vertex: i32,
+        polygon: &DataMap<i32, bool>,
+        links: &mut Vec<i32>,
+        external: &mut Vec<i32>,
+    ) -> Result<(), Failure> {
+        if polygon.extent() <= 16 {
+            let mut stack_entries = [(0_i32, false); 16];
+            for (dst, (&edge, &forward)) in stack_entries.iter_mut().zip(polygon.items()) {
+                *dst = (edge, forward);
+            }
+            for &(edge, forward) in &stack_entries[..polygon.extent()] {
+                self.create_polygon_fan(vertex, edge, forward, links, external)?;
+            }
+            return Ok(());
+        }
+        let entries: Vec<(i32, bool)> = polygon.items().map(|(e, f)| (*e, *f)).collect();
+        for (edge, forward) in entries {
+            self.create_polygon_fan(vertex, edge, forward, links, external)?;
+        }
+        Ok(())
     }
 
     fn create_polygon_fan(
@@ -161,8 +179,7 @@ impl BRepMeshDelaun {
     }
 
     fn remove_unattached_fan_edges(&self, polygon: &DataMap<i32, bool>) -> Result<(), Failure> {
-        let edges = polygon.items().map(|(edge, _)| *edge).collect::<Vec<_>>();
-        for edge in edges {
+        for (&edge, _) in polygon.items() {
             if self.mesh_ref()?.elements_connected_to(edge)?.is_empty() {
                 self.mesh_ref()?.remove_link(edge, false)?;
             }

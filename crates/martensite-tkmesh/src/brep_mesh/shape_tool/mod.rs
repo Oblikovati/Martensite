@@ -2,8 +2,7 @@
 use crate::imesh_data::{EdgeHandle, PCurveHandle};
 use martensite_tkbrep::{
     brep::BRepTool,
-    topexp::Explorer,
-    topods::{self, Edge, Face},
+    topods::{self, Edge, Face, Shape, ShapeIterator},
 };
 use martensite_tkernel::{
     impl_transient,
@@ -28,28 +27,31 @@ pub(super) fn native_max(left: f64, right: f64) -> f64 {
 impl ShapeTool {
     /// Maximum face, edge and vertex tolerance; `ShapeTool::max_face_tolerance(&face)?`.
     pub fn max_face_tolerance(face: &Face) -> Result<f64, Failure> {
-        let edge_max = Self::element_tolerance(face, ShapeEnum::Edge)?;
-        let vertex_max = Self::element_tolerance(face, ShapeEnum::Vertex)?;
-        Ok(native_max(
-            BRepTool::face_tolerance(face)?,
-            native_max(edge_max, vertex_max),
-        ))
+        let mut sub_max = -f64::MAX;
+        Self::collect_subshape_max_tolerance(face, &mut sub_max)?;
+        Ok(native_max(BRepTool::face_tolerance(face)?, sub_max))
     }
-    fn element_tolerance(face: &Face, kind: ShapeEnum) -> Result<f64, Failure> {
-        let mut maximum = -f64::MAX;
-        let mut explorer = Explorer::new(face, kind, ShapeEnum::Shape)?;
-        while explorer.more() {
-            let tolerance = if kind == ShapeEnum::Edge {
-                BRepTool::edge_tolerance(&topods::edge(explorer.current())?)?
-            } else {
-                BRepTool::vertex_tolerance(&topods::vertex(explorer.current())?)?
-            };
-            if tolerance > maximum {
-                maximum = tolerance;
+    fn collect_subshape_max_tolerance(shape: &Shape, maximum: &mut f64) -> Result<(), Failure> {
+        let mut iter = ShapeIterator::new(shape, false, false);
+        while iter.more() {
+            let child = iter.value()?;
+            match child.shape_type()? {
+                ShapeEnum::Edge => {
+                    *maximum =
+                        native_max(*maximum, BRepTool::edge_tolerance(&topods::edge(child)?)?);
+                    Self::collect_subshape_max_tolerance(child, maximum)?;
+                }
+                ShapeEnum::Vertex => {
+                    *maximum = native_max(
+                        *maximum,
+                        BRepTool::vertex_tolerance(&topods::vertex(child)?)?,
+                    );
+                }
+                _ => Self::collect_subshape_max_tolerance(child, maximum)?,
             }
-            explorer.next()?;
+            iter.next();
         }
-        Ok(maximum)
+        Ok(())
     }
     /// Largest axis extent, preserving output for void boxes; `ShapeTool::box_max_dimension(&bounds, &mut size)?`.
     pub fn box_max_dimension(bounds: &BoundingBox3, maximum: &mut f64) -> Result<(), Failure> {

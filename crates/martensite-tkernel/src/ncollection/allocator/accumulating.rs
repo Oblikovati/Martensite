@@ -195,14 +195,14 @@ impl AccEngine {
         None
     }
 
-    /// Allocates a new block: zeroed standard allocation of the rounded size, bound by key.
+    /// Allocates a new block: uninitialized standard allocation of the rounded size, bound by key.
     fn allocate_new_block(&mut self, size: usize) -> Option<usize> {
         self.create_new_block(size).ok()
     }
 
     fn create_new_block(&mut self, size: usize) -> Result<usize, AccBlockCreationError> {
         let rounded = aligned_size(size).ok_or(AccBlockCreationError::OutOfMemory)?;
-        let address = heap_allocate(rounded, MALLOC_ALIGNMENT, true)
+        let address = heap_allocate(rounded, MALLOC_ALIGNMENT, false)
             .ok_or(AccBlockCreationError::OutOfMemory)?;
         let key = self.key(address.as_ptr() as usize);
         if !self.bind_block(address, size, key) {

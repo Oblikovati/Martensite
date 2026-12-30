@@ -1,13 +1,12 @@
 //! Native triangle/circumcircle registration is deliberately non-transactional.
 use super::{BRepMeshDelaun, BRepMeshEdge, BRepMeshTriangle, DegreeOfFreedom};
 use martensite_tkernel::{
-    ncollection::{BaseAllocator, DataMap, DefaultHashPolicy},
+    ncollection::{DataMap, DefaultHashPolicy},
     standard::Failure,
 };
 pub(super) type LoopEdges = DataMap<i32, bool>;
 pub(super) fn loop_edges() -> LoopEdges {
-    let arena = BaseAllocator::incremental(crate::imesh_data::MEMORY_BLOCK_SIZE_HUGE);
-    DataMap::with_allocator(DefaultHashPolicy, 10, arena)
+    DataMap::with_hasher(DefaultHashPolicy, 10)
 }
 impl BRepMeshDelaun {
     pub(super) fn add_triangle(

@@ -4,7 +4,11 @@ use crate::{
     brep_mesh::EdgeParameterProvider,
     imesh_data::{CurveHandle, PCurveHandle, ParametersListArrayAdaptor},
 };
-use martensite_tkbrep::{brep::BRepTool, topexp};
+use martensite_tkbrep::{
+    brep::{BRepTool, EdgePCurve},
+    topexp,
+};
+use martensite_tkg2d::geom2d::Geom2dCurve;
 use martensite_tkmath::gp::Point3;
 impl BRepMeshEdgeDiscret {
     /// Append native endpoints or insert only interior samples; `BRepMeshEdgeDiscret::tessellate_3d(&edge, &tessellator, true)?`.
@@ -31,11 +35,53 @@ impl BRepMeshEdgeDiscret {
     }
     /// Transfer 3D parameters through each native pcurve; `BRepMeshEdgeDiscret::tessellate_2d(&edge, true)?`.
     pub fn tessellate_2d(edge: &EdgeHandle, update_ends: bool) -> Result<(), Failure> {
-        for index in 0..edge.pcurves_nb() {
-            tessellate_pcurve(edge, &edge.get_pcurve(index)?, update_ends)?;
-        }
-        Ok(())
+        tessellate_2d_resolved(edge, &[], update_ends)
     }
+}
+
+pub(super) fn tessellate_2d_resolved(
+    edge: &EdgeHandle,
+    resolved: &[Option<EdgePCurve>],
+    update_ends: bool,
+) -> Result<(), Failure> {
+    let same_param = edge.get_same_param();
+    for index in 0..edge.pcurves_nb() {
+        let pcurve = edge.get_pcurve(index)?;
+        let cached = resolved.get(index as usize).and_then(Option::as_ref);
+        if same_param
+            && let Some(found) = cached
+            && !found.is_stored
+            && let Some(geom2d) = found.pcurve.get()
+        {
+            transfer_same_param_pcurve(&pcurve, geom2d, &edge.get_curve(), update_ends)?;
+            continue;
+        }
+        tessellate_pcurve(edge, &pcurve, update_ends)?;
+    }
+    Ok(())
+}
+
+fn transfer_same_param_pcurve(
+    pcurve: &PCurveHandle,
+    geometry: &dyn Geom2dCurve,
+    curve: &CurveHandle,
+    update_ends: bool,
+) -> Result<(), Failure> {
+    let (start, end) = if update_ends {
+        (0, curve.parameters_nb())
+    } else {
+        (1, curve.parameters_nb() - 1)
+    };
+    for index in start..end {
+        let parameter = curve.get_parameter(index)?;
+        let point = geometry.d0(parameter)?;
+        if update_ends {
+            pcurve.add_point(point, parameter);
+        } else {
+            pcurve.insert_point(pcurve.parameters_nb() - 1, point, parameter)?;
+        }
+    }
+    Ok(())
 }
 fn append_endpoint(
     curve: &CurveHandle,

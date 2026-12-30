@@ -1,10 +1,9 @@
 //! Parametric sampling ranges with physical-length scaling.
-use crate::imesh_data::MEMORY_BLOCK_SIZE_HUGE;
 use crate::{imesh_data::FaceHandle, imesh_tools::MeshParameters};
 use martensite_tkbrep::{brep::BRepTool, brep_adaptor::BRepAdaptorSurface};
 use martensite_tkernel::ncollection::BaseAllocator;
 use martensite_tkernel::{
-    ncollection::{IncrementalAllocatorObject, List, Shared},
+    ncollection::{INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject, List, Shared},
     precision,
     standard::{Failure, Handle},
 };
@@ -38,7 +37,7 @@ pub type SurfaceNodes = Handle<Shared<List<Point2>>>;
 /// splitter creates it; `new_surface_nodes().is_empty()`.
 pub(crate) fn new_surface_nodes() -> List<Point2> {
     let allocator = martensite_tkernel::standard::Handle::new(IncrementalAllocatorObject::new(
-        MEMORY_BLOCK_SIZE_HUGE,
+        INC_DEFAULT_BLOCK_SIZE,
     ));
     List::with_allocator(BaseAllocator::from_handle(&allocator))
 }

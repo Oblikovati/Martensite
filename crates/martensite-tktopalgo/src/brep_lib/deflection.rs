@@ -47,7 +47,7 @@ pub fn update_deflection(shape: &Shape) -> Result<(), Failure> {
         }
         let degenerated_nodes: HashSet<i32> = degenerated_nodes(&face, &triangulation, &location)?;
         let tool = EvalDeflection {
-            surface: BRepAdaptorSurface::with_face(&face, true)?,
+            surface: BRepAdaptorSurface::with_face(&face, false)?,
         };
         let sq_deflection =
             mesh_deflection(mesh, &tool, &degenerated_nodes, location.transformation())?;
