@@ -106,6 +106,20 @@ impl Planar {
         shifted: &[(usize, usize)],
         shift: f64,
     ) -> Face {
+        self.build_face(loops, normal, Some((shifted, shift)))
+    }
+
+    /// A planar face bounded by `loops` without storing edge pcurves on its surface.
+    pub fn face_without_pcurves(&mut self, loops: &[&[usize]], normal: Option<Vector3>) -> Face {
+        self.build_face(loops, normal, None)
+    }
+
+    fn build_face(
+        &mut self,
+        loops: &[&[usize]],
+        normal: Option<Vector3>,
+        pcurve_shift: Option<(&[(usize, usize)], f64)>,
+    ) -> Face {
         let frame = self.frame(loops[0], normal);
         let axis = Axis3::new(
             frame.origin,
@@ -124,8 +138,10 @@ impl Planar {
             for k in 0..lp.len() {
                 let (a, c) = (lp[k], lp[(k + 1) % lp.len()]);
                 let key = self.edge(a, c);
-                let delta = if shifted.contains(&key) { shift } else { 0.0 };
-                self.pcurve(key, &surface, &frame, delta);
+                if let Some((shifted, shift)) = pcurve_shift {
+                    let delta = if shifted.contains(&key) { shift } else { 0.0 };
+                    self.pcurve(key, &surface, &frame, delta);
+                }
                 let o = if a < c {
                     Orientation::Forward
                 } else {
