@@ -35,6 +35,7 @@ pub(super) fn gauss_props(base: &GProps) -> GaussProps {
         mass: base.dim,
         gravity_center: base.g,
         inertia: base.inertia,
+        residual_moment: base.residual_moment,
     }
 }
 
@@ -43,6 +44,7 @@ pub(super) fn store_gauss_props(base: &mut GProps, out: &GaussProps) {
     base.dim = out.mass;
     base.g = out.gravity_center;
     base.inertia = out.inertia;
+    base.residual_moment = out.residual_moment;
 }
 
 impl BRepGPropSinert {

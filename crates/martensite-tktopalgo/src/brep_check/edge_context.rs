@@ -12,21 +12,16 @@ use crate::brep_lib::BRepLibValidateEdge;
 use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::access::{edge_tshape, face_tshape};
 use martensite_tkbrep::brep::{BRepCurveRepresentation, BRepGCurve, BRepTool};
-use martensite_tkbrep::topods::{Edge, Face, Shape, face};
+use martensite_tkbrep::topods::{Face, Shape, face};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::Geom2dCurve;
-use martensite_tkg2d::geom2d_adaptor::{Geom2dAdaptorCurve, make_curve};
+use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dCurveOnSurface, Adaptor3dSurface};
-use martensite_tkg3d::geom::{
-    GeomCurve, GeomElementarySurface, GeomGeometry, GeomPlane, GeomRectangularTrimmedSurface,
-    GeomSurface, GeomTrimmedCurve,
-};
-use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
+use martensite_tkg3d::geom::GeomSurface;
+use martensite_tkg3d::geom_adaptor::GeomAdaptorSurface;
 use martensite_tkg3d::top_abs::ShapeEnum;
-use martensite_tkgeombase::geom_proj_lib;
-use martensite_tkgeombase::proj_lib::ProjectedCurve;
 use martensite_tkmath::gp::Transform3;
 use martensite_tkmath::predicates::roots::metric_bounds::CertifiedCylindricalTrim;
 use martensite_tkmath::toploc::Location;
@@ -145,20 +140,34 @@ impl FaceCheck<'_> {
         range: (f64, f64),
         unit_parameter: bool,
     ) -> Result<(), Failure> {
+        let pcurve = r.pcurve()?;
+        let closed = r.is_curve_on_closed_surface();
+        if !closed && self.try_validate_stored_affine_line(&pcurve, range)? == Some(true) {
+            return Ok(());
+        }
         let sb = self.moved_surface()?;
         let gahs: Handle<dyn Adaptor3dSurface> =
             Handle::new(GeomAdaptorSurface::with_surface(&sb)?).into_upcast();
-        let pcurve = r.pcurve()?;
-        let closed = r.is_curve_on_closed_surface();
         if self.exact_unit_curve_check(unit_parameter, closed)
             && (self.cylindrical_distance_bound(&sb, &pcurve)
                 || self.identical_boundary(&sb, &pcurve))
         {
             return Ok(());
         }
-        let ghpc = Handle::new(Geom2dAdaptorCurve::with_range(&pcurve, range.0, range.1)?);
+        self.validate_surface_pcurves(r, &pcurve, range, closed, &gahs)
+    }
+
+    fn validate_surface_pcurves(
+        &self,
+        r: &dyn BRepCurveRepresentation,
+        pcurve: &Handle<dyn Geom2dCurve>,
+        range: (f64, f64),
+        closed: bool,
+        gahs: &Handle<dyn Adaptor3dSurface>,
+    ) -> Result<(), Failure> {
+        let ghpc = Handle::new(Geom2dAdaptorCurve::with_range(pcurve, range.0, range.1)?);
         let ghpc_curve: Handle<dyn Adaptor2dCurve2d> = ghpc.clone().cast();
-        let acs = Handle::new(Adaptor3dCurveOnSurface::with_curve(&ghpc_curve, &gahs)?);
+        let acs = Handle::new(Adaptor3dCurveOnSurface::with_curve(&ghpc_curve, gahs)?);
         if !self.validate(&acs)? {
             let status = if closed {
                 BRepCheckStatus::InvalidCurveOnClosedSurface
@@ -171,12 +180,25 @@ impl FaceCheck<'_> {
         if !closed {
             return Ok(());
         }
-        // The same adaptors are reloaded with the second pcurve, on the same bounds.
-        ghpc.get()
-            .expect("fresh adaptor")
-            .load_range(&r.pcurve2()?, range.0, range.1)?;
-        acs.get().expect("fresh adaptor").load(&ghpc_curve, &gahs)?;
-        if !self.validate(&acs)? {
+        self.validate_second_closed_pcurve(&r.pcurve2()?, range, &ghpc, &ghpc_curve, &acs, gahs)
+    }
+
+    fn validate_second_closed_pcurve(
+        &self,
+        pcurve2: &Handle<dyn Geom2dCurve>,
+        range: (f64, f64),
+        ghpc: &Handle<Geom2dAdaptorCurve>,
+        ghpc_curve: &Handle<dyn Adaptor2dCurve2d>,
+        acs: &Handle<Adaptor3dCurveOnSurface>,
+        gahs: &Handle<dyn Adaptor3dSurface>,
+    ) -> Result<(), Failure> {
+        if let Some(adaptor2d) = ghpc.get() {
+            adaptor2d.load_range(pcurve2, range.0, range.1)?;
+        }
+        if let Some(adaptor3d) = acs.get() {
+            adaptor3d.load(ghpc_curve, gahs)?;
+        }
+        if !self.validate(acs)? {
             add_status(self.list, BRepCheckStatus::InvalidCurveOnClosedSurface);
             if self.same_parameter {
                 add_status(self.list, BRepCheckStatus::InvalidSameParameterFlag);
@@ -240,72 +262,6 @@ impl FaceCheck<'_> {
             self.reference_location.transformation(),
         )
     }
-
-    /// No curve on the face surface: `NoCurveOnSurface` unless the surface is a plane,
-    /// where the reference curve is projected on the fly (as BRep_Tool does) and checked.
-    fn check_projection(
-        &self,
-        edge: &Edge,
-        context: &Face,
-        pcurves: Option<&mut FacePCurves>,
-    ) -> Result<(), Failure> {
-        let plane = plane_of(&self.surface);
-        if plane.is_null() {
-            add_status(self.list, BRepCheckStatus::NoCurveOnSurface);
-            return Ok(());
-        }
-        if !self.gctrl {
-            return Ok(());
-        }
-        if let Some(valid) = self.try_validate_cached_projection(edge, context, &plane, pcurves)? {
-            if !valid {
-                add_status(self.list, BRepCheckStatus::InvalidCurveOnSurface);
-            }
-            return Ok(());
-        }
-        let moved = plane
-            .get()
-            .expect("checked plane")
-            .transformed(self.face_location.transformation())?
-            .cast::<GeomPlane>();
-        let acs = self.projected_curve(&moved)?;
-        if !self.validate(&acs)? {
-            add_status(self.list, BRepCheckStatus::InvalidCurveOnSurface);
-        }
-        Ok(())
-    }
-
-    /// The reference 3d curve projected on `plane`, as a curve on the plane.
-    fn projected_curve(
-        &self,
-        plane: &Handle<GeomPlane>,
-    ) -> Result<Handle<Adaptor3dCurveOnSurface>, Failure> {
-        let gahs: Handle<dyn Adaptor3dSurface> =
-            Handle::new(GeomAdaptorSurface::with_surface(&plane.clone().cast())?).into_upcast();
-        // "Normalement myHCurve est une GeomAdaptor_Curve": a reference curve on surface
-        // is a null dereference natively.
-        let gac = self.hcurve.cast::<GeomAdaptorCurve>();
-        let c3d = gac
-            .get()
-            .ok_or_else(|| {
-                null_object("BRepCheck_Edge::InContext: myHCurve is not a GeomAdaptor_Curve")
-            })?
-            .curve();
-        let (first, last) = hcurve_range(&self.hcurve)?;
-        let trimmed: Handle<dyn GeomCurve> =
-            Handle::new(GeomTrimmedCurve::new(&c3d, first, last, true, true)?).into_upcast();
-        let direction = plane.get().expect("moved plane").position().direction();
-        let on_plane = geom_proj_lib::project_on_plane(&trimmed, plane, direction, true)?;
-        let curve: Handle<dyn Adaptor3dCurve> =
-            Handle::new(GeomAdaptorCurve::with_curve(&on_plane)?).into_upcast();
-        let projection = ProjectedCurve::with_curve(&gahs, &curve)?;
-        let pc = make_curve(&projection)?;
-        let ghpc: Handle<dyn Adaptor2dCurve2d> =
-            Handle::new(Geom2dAdaptorCurve::with_range(&pc, first, last)?).into_upcast();
-        Ok(Handle::new(Adaptor3dCurveOnSurface::with_curve(
-            &ghpc, &gahs,
-        )?))
-    }
 }
 
 /// The range of the reference adaptor.
@@ -314,14 +270,6 @@ pub(super) fn hcurve_range(hcurve: &Handle<dyn Adaptor3dCurve>) -> Result<(f64, 
         .get()
         .ok_or_else(|| null_object("BRepCheck_Edge: no reference curve adaptor"))?;
     Ok((curve.first_parameter()?, curve.last_parameter()?))
-}
-
-/// The plane of a surface or of its rectangular trimmed basis, null for other surfaces.
-fn plane_of(surface: &Handle<dyn GeomSurface>) -> Handle<GeomPlane> {
-    match surface.cast::<GeomRectangularTrimmedSurface>().get() {
-        Some(trimmed) => trimmed.basis_surface().cast::<GeomPlane>(),
-        None => surface.cast::<GeomPlane>(),
-    }
 }
 
 impl BRepCheckEdge {

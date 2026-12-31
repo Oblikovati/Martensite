@@ -8,6 +8,7 @@ use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::{Geom2dBSplineCurve, Geom2dBezierCurve};
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
 use martensite_tkg3d::geom::{GeomBSplineCurve, GeomBezierCurve};
+use martensite_tkg3d::geom_adaptor::DirectCurveEval3d;
 use martensite_tkmath::geom_abs::{CurveType, Shape};
 use martensite_tkmath::gp::{
     Circle2, Circle3, Ellipse2, Ellipse3, Hyperbola2, Hyperbola3, Line2, Line3, Parabola2,
@@ -122,7 +123,34 @@ impl ExtremaCurveTool for CurveTool {
     type Bezier = GeomBezierCurve;
     type BSpline = GeomBSplineCurve;
     type ExtPElC = ExtPElC;
+    type DirectEval = DirectCurveEval3d;
     forwarding_tool_members!();
+    fn direct_eval(curve: &Self::Curve) -> Option<Self::DirectEval> {
+        DirectCurveEval3d::from_adaptor(curve)
+    }
+    fn direct_d0(
+        direct: &Self::DirectEval,
+        _curve: &Self::Curve,
+        u: f64,
+    ) -> Result<Point3, Failure> {
+        direct.d0(u)
+    }
+    fn direct_d1_with_d0(
+        direct: &Self::DirectEval,
+        _curve: &Self::Curve,
+        u: f64,
+    ) -> Result<(Point3, ToolD1<Self>), Failure> {
+        let (p0, p1, v1) = direct.d1_with_d0(u)?;
+        Ok((p0, (p1, v1)))
+    }
+    fn direct_d2_with_d0(
+        direct: &Self::DirectEval,
+        _curve: &Self::Curve,
+        u: f64,
+    ) -> Result<(Point3, ToolD2<Self>), Failure> {
+        let (p0, p2, v1, v2) = direct.d2_with_d0(u)?;
+        Ok((p0, (p2, v1, v2)))
+    }
     /// `CurveTool::IsPeriodic`: circles and ellipses are periodic whatever
     /// their adaptor says.
     fn is_periodic(curve: &Self::Curve) -> Result<bool, Failure> {
@@ -146,6 +174,7 @@ impl ExtremaCurveTool for Curve2dTool {
     type Bezier = Geom2dBezierCurve;
     type BSpline = Geom2dBSplineCurve;
     type ExtPElC = ExtPElC2d;
+    type DirectEval = ();
     forwarding_tool_members!();
     /// `Curve2dTool::IsPeriodic`: the adaptor's answer.
     fn is_periodic(curve: &Self::Curve) -> Result<bool, Failure> {

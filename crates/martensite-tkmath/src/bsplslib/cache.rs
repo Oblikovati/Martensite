@@ -112,23 +112,45 @@ impl CacheState {
 
     /// Point at normalized patch parameters (`D0Local`); `cache.d0_local(0.0, 0.0)?`.
     pub fn d0_local(&self, local_u: f64, local_v: f64) -> Result<Point3, Failure> {
-        let dimension: i32 = if self.is_rational { 4 } else { 3 };
         let cols: i32 = self.poles_weights.nb_columns() as i32;
-        let (min_degree, max_degree) = self.degrees();
         let (min_param, max_param) = if self.u_is_max() {
             (local_v, local_u)
         } else {
             (local_u, local_v)
         };
         let cols_usize: usize = cols.max(0) as usize;
-        let mut stack_buf: [f64; 128] = [0.0; 128];
-        let mut heap_buf: Vec<f64>;
-        let transient: &mut [f64] = if cols_usize <= stack_buf.len() {
-            &mut stack_buf[..cols_usize]
-        } else {
-            heap_buf = vec![0.0; cols_usize];
-            &mut heap_buf
-        };
+        if cols_usize <= 16 {
+            let mut small_buf: [f64; 16] = [0.0; 16];
+            return self.eval_d0_transient(
+                (min_param, max_param),
+                cols,
+                &mut small_buf[..cols_usize],
+            );
+        }
+        self.d0_local_wide((min_param, max_param), cols, cols_usize)
+    }
+
+    fn d0_local_wide(
+        &self,
+        params: (f64, f64),
+        cols: i32,
+        cols_usize: usize,
+    ) -> Result<Point3, Failure> {
+        if cols_usize <= 128 {
+            let mut stack_buf: [f64; 128] = [0.0; 128];
+            return self.eval_d0_transient(params, cols, &mut stack_buf[..cols_usize]);
+        }
+        let mut heap_buf: Vec<f64> = vec![0.0; cols_usize];
+        self.eval_d0_transient(params, cols, &mut heap_buf)
+    }
+
+    fn eval_d0_transient(
+        &self,
+        (min_param, max_param): (f64, f64),
+        cols: i32,
+        transient: &mut [f64],
+    ) -> Result<Point3, Failure> {
+        let (_, max_degree) = self.degrees();
         no_derivative_eval_polynomial(
             max_param,
             max_degree,
@@ -137,23 +159,19 @@ impl CacheState {
             self.poles_weights.as_slice(),
             transient,
         )?;
-        let mut values: [f64; 4] = [0.0; 4];
-        no_derivative_eval_polynomial(
-            min_param,
-            min_degree,
-            dimension,
-            dimension * min_degree,
-            transient,
-            &mut values,
-        )?;
+        self.eval_d0_point(min_param, transient)
+    }
+
+    fn eval_d0_point(&self, min_param: f64, transient: &[f64]) -> Result<Point3, Failure> {
+        let dimension: i32 = if self.is_rational { 4 } else { 3 };
+        let (min_degree, _) = self.degrees();
+        let mut v: [f64; 4] = [0.0; 4];
+        let stride = dimension * min_degree;
+        no_derivative_eval_polynomial(min_param, min_degree, dimension, stride, transient, &mut v)?;
         if self.is_rational {
-            return Ok(Point3::new(
-                values[0] / values[3],
-                values[1] / values[3],
-                values[2] / values[3],
-            ));
+            return Ok(Point3::new(v[0] / v[3], v[1] / v[3], v[2] / v[3]));
         }
-        Ok(point(&values))
+        Ok(point(&v))
     }
 
     fn degrees(&self) -> (i32, i32) {

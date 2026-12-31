@@ -1,4 +1,4 @@
-use super::{Failure, GlobalOptimum, Vector};
+use super::{Failure, GlobalObjective, GlobalOptimum, Vector};
 use crate::math::{Bfgs, Matrix, NewtonMinimum, Powell};
 impl GlobalOptimum<'_> {
     pub(super) fn local(
@@ -7,66 +7,104 @@ impl GlobalOptimum<'_> {
         value: &mut f64,
         output: &mut Vector<'_>,
     ) -> Result<bool, Failure> {
-        if self.continuity >= 2
-            && self.function.has_hessian()
-            && self.newton(start, value, output)?
-        {
-            return Ok(true);
-        }
-        if self.continuity >= 1
-            && self.function.has_gradient()
-            && self.bfgs(start, value, output)?
-        {
-            return Ok(true);
-        }
-        let mut directions: Matrix<'static> =
-            Matrix::filled(1, self.dimension, 1, self.dimension, 0.0).unwrap();
-        for i in 1..=self.dimension {
-            directions[(i, i)] = 1.0;
-        }
-        let mut solver: Powell = Powell::new(&self.function, 1e-10)?;
-        solver.perform(&mut self.function, start, &directions)?;
-        if !solver.is_done() {
-            return Ok(false);
-        }
-        solver.copy_location(output)?;
-        *value = solver.minimum()?;
-        Ok(self.inside(output))
+        let bounds = [&self.global_lower, &self.global_upper];
+        refine_local(
+            self.continuity,
+            self.dimension,
+            &mut self.function,
+            bounds,
+            (start, value, output),
+        )
     }
-    fn newton(
-        &mut self,
-        start: &Vector<'_>,
-        value: &mut f64,
-        output: &mut Vector<'_>,
-    ) -> Result<bool, Failure> {
-        let mut solver: NewtonMinimum = NewtonMinimum::new(&self.function)?;
-        solver.set_boundary(&self.global_lower, &self.global_upper)?;
-        solver.perform(&mut self.function, start)?;
-        if !solver.is_done() {
-            return Ok(false);
-        }
-        solver.copy_location(output)?;
-        *value = solver.minimum()?;
-        Ok(self.inside(output))
+    pub(super) fn local_at_point(&mut self, value: &mut f64) -> Result<bool, Failure> {
+        let bounds = [&self.global_lower, &self.global_upper];
+        refine_local(
+            self.continuity,
+            self.dimension,
+            &mut self.function,
+            bounds,
+            (&self.point, value, &mut self.temporary),
+        )
     }
-    fn bfgs(
-        &mut self,
-        start: &Vector<'_>,
-        value: &mut f64,
-        output: &mut Vector<'_>,
-    ) -> Result<bool, Failure> {
-        let mut solver: Bfgs = Bfgs::new(self.dimension)?;
-        solver.set_boundary(&self.global_lower, &self.global_upper)?;
-        solver.perform(&mut self.function, start)?;
-        if !solver.is_done() {
-            return Ok(false);
-        }
-        solver.copy_location(output)?;
-        *value = solver.minimum()?;
-        Ok(self.inside(output))
+}
+fn refine_local(
+    continuity: i32,
+    dimension: i32,
+    function: &mut GlobalObjective<'_>,
+    bounds: [&Vector<'_>; 2],
+    (start, value, output): (&Vector<'_>, &mut f64, &mut Vector<'_>),
+) -> Result<bool, Failure> {
+    if continuity >= 2
+        && function.has_hessian()
+        && newton_refine(function, bounds, start, value, output)?
+    {
+        return Ok(true);
     }
-    fn inside(&self, point: &Vector<'_>) -> bool {
-        !(1..=self.dimension)
-            .any(|i| point[i] < self.global_lower[i] || point[i] > self.global_upper[i])
+    if continuity >= 1
+        && function.has_gradient()
+        && bfgs_refine(dimension, function, bounds, start, value, output)?
+    {
+        return Ok(true);
     }
+    powell_refine(dimension, function, bounds, start, value, output)
+}
+fn powell_refine(
+    dimension: i32,
+    function: &mut GlobalObjective<'_>,
+    bounds: [&Vector<'_>; 2],
+    start: &Vector<'_>,
+    value: &mut f64,
+    output: &mut Vector<'_>,
+) -> Result<bool, Failure> {
+    let mut directions: Matrix<'static> = Matrix::filled(1, dimension, 1, dimension, 0.0)
+        .map_err(|error| error.into_failure("math_GlobOptMin"))?;
+    for i in 1..=dimension {
+        directions[(i, i)] = 1.0;
+    }
+    let mut solver: Powell = Powell::new(&*function, 1e-10)?;
+    solver.perform(function, start, &directions)?;
+    if !solver.is_done() {
+        return Ok(false);
+    }
+    solver.copy_location(output)?;
+    *value = solver.minimum()?;
+    Ok(inside_bounds(dimension, bounds, output))
+}
+fn newton_refine(
+    function: &mut GlobalObjective<'_>,
+    bounds: [&Vector<'_>; 2],
+    start: &Vector<'_>,
+    value: &mut f64,
+    output: &mut Vector<'_>,
+) -> Result<bool, Failure> {
+    let mut solver: NewtonMinimum = NewtonMinimum::new(&*function)?;
+    solver.set_boundary(bounds[0], bounds[1])?;
+    solver.perform(function, start)?;
+    if !solver.is_done() {
+        return Ok(false);
+    }
+    solver.copy_location(output)?;
+    *value = solver.minimum()?;
+    Ok(inside_bounds(bounds[0].length(), bounds, output))
+}
+fn bfgs_refine(
+    dimension: i32,
+    function: &mut GlobalObjective<'_>,
+    bounds: [&Vector<'_>; 2],
+    start: &Vector<'_>,
+    value: &mut f64,
+    output: &mut Vector<'_>,
+) -> Result<bool, Failure> {
+    let mut solver: Bfgs = Bfgs::new(dimension)?;
+    solver.set_boundary(bounds[0], bounds[1])?;
+    solver.perform(function, start)?;
+    if !solver.is_done() {
+        return Ok(false);
+    }
+    solver.copy_location(output)?;
+    *value = solver.minimum()?;
+    Ok(inside_bounds(dimension, bounds, output))
+}
+fn inside_bounds(dimension: i32, [lower, upper]: [&Vector<'_>; 2], point: &Vector<'_>) -> bool {
+    !(1..=dimension).any(|i| point[i] < lower[i] || point[i] > upper[i])
 }

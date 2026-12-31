@@ -96,6 +96,16 @@ impl<T: VectorItem> VectorBase<'_, T> {
 }
 impl<T: VectorItem> Clone for VectorBase<'_, T> {
     fn clone(&self) -> Self {
+        if self.length <= 32 {
+            let mut inline = [T::ZERO; 32];
+            inline[..self.length].copy_from_slice(self.values());
+            return Self {
+                lower: self.lower,
+                length: self.length,
+                inline,
+                storage: VectorStorage::Inline,
+            };
+        }
         Self {
             lower: self.lower,
             length: self.length,

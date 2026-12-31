@@ -74,6 +74,7 @@ impl LineMoments {
     /// and the centre, `last_point` when the length is below gp::Resolution().
     pub(super) fn store(&self, base: &mut GProps, last_point: Point3) {
         base.dim = self.dim;
+        base.residual_moment = Xyz::default();
         base.inertia = Matrix3::from_columns(
             Xyz::new(self.ixx, -self.ixy, -self.ixz),
             Xyz::new(-self.ixy, self.iyy, -self.iyz),

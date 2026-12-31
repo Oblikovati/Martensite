@@ -1,6 +1,8 @@
 //! `GeomAdaptorTransformedCurve`: a 3D curve adaptor, or a curve on a surface when
 //! one is loaded, seen through a transformation.
 use super::curve::GeomAdaptorCurve;
+use super::direct_eval::DirectCurveEval3d;
+use super::transformed_curve_source::GeomTransformedCurveSource;
 use crate::adaptor3d::{Adaptor3dCurve, Adaptor3dCurveOnSurface};
 use crate::geom::errors::{no_such_object, null_object};
 use crate::geom::{
@@ -50,7 +52,7 @@ impl_transient!(
     GeomAdaptorTransformedCurve,
     "GeomAdaptor_TransformedCurve",
     dyn Adaptor3dCurve,
-    interfaces: [dyn Adaptor3dCurve]
+    interfaces: [dyn Adaptor3dCurve, dyn GeomTransformedCurveSource]
 );
 
 impl GeomAdaptorTransformedCurve {
@@ -198,6 +200,18 @@ impl GeomAdaptorTransformedCurve {
             None => f(&*self.curve, trsf),
         }
     }
+    /// Snapshots an owned, lock-free evaluator for 3D curves (including placed edges);
+    /// `let direct = adaptor.direct_evaluator();`.
+    pub fn direct_evaluator(&self) -> Option<DirectCurveEval3d> {
+        let trsf = {
+            let state = self.state.read();
+            if !state.con_surf.is_null() {
+                return None;
+            }
+            (state.trsf.form() != TransformForm::Identity).then_some(state.trsf)
+        };
+        self.curve.direct_evaluator(trsf)
+    }
     fn identity(&self) -> bool {
         self.state.read().trsf.form() == TransformForm::Identity
     }
@@ -319,10 +333,10 @@ impl Adaptor3dCurve for GeomAdaptorTransformedCurve {
     }
     fn eval_d1(&self, u: f64) -> Result<GeomCurveD1, Failure> {
         self.with_source_and_trsf(|src, trsf| {
-            let result: GeomCurveD1 = src.eval_d1(u)?;
+            let r: GeomCurveD1 = src.eval_d1(u)?;
             Ok(GeomCurveD1 {
-                point: result.point.transformed(trsf),
-                d1: result.d1.transformed(trsf),
+                point: r.point.transformed(trsf),
+                d1: r.d1.transformed(trsf),
             })
         })
     }

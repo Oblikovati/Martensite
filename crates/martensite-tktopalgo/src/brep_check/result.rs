@@ -158,6 +158,15 @@ impl ResultBase {
         fields.map.find(&fields.shape).cloned()
     }
 
+    /// Reads the first status of `myShape` under the read lock without cloning `ListOfStatus`.
+    pub(super) fn own_first_status(&self) -> Result<Option<BRepCheckStatus>, Failure> {
+        let fields = self.fields.read();
+        if let Some(own) = &fields.own {
+            return Ok(own.read().first().copied());
+        }
+        Ok(fields.map.find(&fields.shape)?.read().first().copied())
+    }
+
     /// `myMap.Find(S)`: Standard_NoSuchObject when `shape` has no list.
     pub(crate) fn list_of(&self, shape: &Shape) -> Result<SharedStatusList, Failure> {
         self.fields.read().map.find(shape).cloned()

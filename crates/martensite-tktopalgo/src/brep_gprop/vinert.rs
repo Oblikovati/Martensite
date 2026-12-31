@@ -10,9 +10,8 @@ use martensite_tkmath::gp::{Plane3, Point3};
 use std::ops::Deref;
 
 /// `BRepGProp_Vinert`: the volume, centre and inertia of the region delimited by a
-/// face and the location, a point `O` or a plane (a `GProp_GProps`,
-///); the inherited members are reached through
-/// `Deref`. By plane, the mass and centre are 0 (the native `convert`).
+/// face and the location, a point `O` or a plane (a `GProp_GProps`); the inherited
+/// members are reached through `Deref`.
 ///
 /// ```
 /// use martensite_tktopalgo::brep_gprop::BRepGPropVinert;
@@ -68,7 +67,7 @@ impl BRepGPropVinert {
             VinertBound::Plane(plane) => {
                 let [a, b, c, d] = plane.coefficients()?;
                 (
-                    vec![a, b, c, d - a * loc.x() - b * loc.y() - c * loc.z()],
+                    vec![a, b, c, -d - a * loc.x() - b * loc.y() - c * loc.z()],
                     false,
                 )
             }

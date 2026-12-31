@@ -9,6 +9,9 @@ pub(super) fn property_bits(props: &GProps) -> Vec<u64> {
         props.g.x(),
         props.g.y(),
         props.g.z(),
+        props.residual_moment.x(),
+        props.residual_moment.y(),
+        props.residual_moment.z(),
     ];
     for row in 1..=3 {
         for column in 1..=3 {

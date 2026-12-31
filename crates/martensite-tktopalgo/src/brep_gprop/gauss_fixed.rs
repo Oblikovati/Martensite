@@ -6,7 +6,7 @@ use super::gauss::{BRepGPropGauss, GaussProps, GaussType, Inertia, add_volume_pa
 use super::gauss_table::{GaussRule, gauss_points_and_weights};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::native::{std_max, std_min};
-use martensite_tkmath::gp::Point3;
+use martensite_tkmath::gp::{Point3, Xyz};
 use martensite_tkmath::math;
 
 impl BRepGPropGauss {
@@ -23,36 +23,64 @@ impl BRepGPropGauss {
         by_point: bool,
         out: &mut GaussProps,
     ) -> Result<(), Failure> {
-        let (lower_u, upper_u, lower_v, upper_v) = surface.bounds()?;
-        self.check_bounds((lower_u, upper_u, lower_v, upper_v));
-        let u_order = surface.u_integration_order()?.min(math::gauss_points_max());
-        let v_order = surface.v_integration_order()?.min(math::gauss_points_max());
-        let (pu, wu) = gauss_points_and_weights(u_order)?;
-        let (pv, wv) = gauss_points_and_weights(v_order)?;
-        let um = 0.5 * self.add(upper_u, lower_u);
-        let vm = 0.5 * self.add(upper_v, lower_v);
-        let ur = 0.5 * self.add(upper_u, -lower_u);
-        let mut vr = 0.5 * self.add(upper_v, -lower_v);
+        let bounds = surface.bounds()?;
+        self.check_bounds(bounds);
+        let rules = natural_rules(surface)?;
+        let (mut inertia, vr) =
+            self.integrate_natural_box(surface, bounds, &rules, location, (coeff, by_point))?;
+        self.scale_quadratic_moments(vr, &mut inertia);
+        self.convert(&inertia, (coeff, by_point), out);
+        out.mass *= vr;
+        if out.residual_moment != Xyz::default() {
+            out.residual_moment *= vr;
+        }
+        Ok(())
+    }
+
+    fn midpoint_and_half(&self, lower: f64, upper: f64) -> (f64, f64) {
+        let mid = 0.5 * self.add(upper, lower);
+        (mid, 0.5 * self.add(upper, -lower))
+    }
+
+    fn integrate_natural_box(
+        &self,
+        surface: &BRepGPropFace,
+        (lower_u, upper_u, lower_v, upper_v): (f64, f64, f64, f64),
+        (u_rule, (pv, wv)): &(GaussRule, GaussRule),
+        location: Point3,
+        plane: (&[f64], bool),
+    ) -> Result<(Inertia, f64), Failure> {
+        let ((um, ur), (vm, vr)) = (
+            self.midpoint_and_half(lower_u, upper_u),
+            self.midpoint_and_half(lower_v, upper_v),
+        );
         let mut inertia = Inertia::default();
-        for (point_v, weight_v) in pv.iter().zip(&wv) {
-            let mut part = Inertia::default();
+        for (point_v, weight_v) in pv.iter().zip(wv) {
             let v = self.add(vm, self.mult(vr, *point_v));
-            for (point_u, weight_u) in pu.iter().zip(&wu) {
-                let u = self.add(um, self.mult(ur, *point_u));
-                let (point, normal) = surface.normal(u, v)?;
-                self.add_part(
-                    point,
-                    normal,
-                    location,
-                    *weight_u,
-                    (coeff, by_point),
-                    &mut part,
-                );
-            }
+            let mut part = self.integrate_u_row(surface, u_rule, (um, ur, v), location, plane)?;
             self.mult_inertia(*weight_v, &mut part);
             self.add_inertia(&part, &mut inertia);
         }
-        vr = self.mult(vr, ur);
+        Ok((inertia, self.mult(vr, ur)))
+    }
+
+    fn integrate_u_row(
+        &self,
+        surface: &BRepGPropFace,
+        (pu, wu): &GaussRule,
+        (um, ur, v): (f64, f64, f64),
+        location: Point3,
+        plane: (&[f64], bool),
+    ) -> Result<Inertia, Failure> {
+        let mut part = Inertia::default();
+        for (point_u, weight_u) in pu.iter().zip(wu) {
+            let (point, normal) = surface.normal(self.add(um, self.mult(ur, *point_u)), v)?;
+            self.add_part(point, normal, location, *weight_u, plane, &mut part);
+        }
+        Ok(part)
+    }
+
+    fn scale_quadratic_moments(&self, vr: f64, inertia: &mut Inertia) {
         for field in [
             &mut inertia.ixx,
             &mut inertia.iyy,
@@ -63,9 +91,6 @@ impl BRepGPropGauss {
         ] {
             *field = self.mult(vr, *field);
         }
-        self.convert(&inertia, (coeff, by_point), out);
-        out.mass *= vr;
-        Ok(())
     }
 
     /// `Compute(theSurface, theLocation, Mass, G, I)`: [`BRepGPropGauss::compute_natural`]
@@ -240,4 +265,13 @@ impl BRepGPropGauss {
             GaussType::Sinert => self.convert_surface(inertia, out),
         }
     }
+}
+
+fn natural_rules(surface: &BRepGPropFace) -> Result<(GaussRule, GaussRule), Failure> {
+    let u_order = surface.u_integration_order()?.min(math::gauss_points_max());
+    let v_order = surface.v_integration_order()?.min(math::gauss_points_max());
+    Ok((
+        gauss_points_and_weights(u_order)?,
+        gauss_points_and_weights(v_order)?,
+    ))
 }

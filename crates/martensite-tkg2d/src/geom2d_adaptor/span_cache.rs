@@ -11,29 +11,24 @@ pub const BOUNDARY_LOCATE_TOLERANCE: f64 = precision::p_confusion() / 2.0;
 /// to one span inside `1..=nb_knots`; `None` elsewhere. `locate_u(bound)` is the
 /// curve's `LocateU(bound, BOUNDARY_LOCATE_TOLERANCE, false)`;
 /// `boundary_span(0.0, (0.0, 1.0), 4, |u| curve.locate_u(u, tol, false))?`.
+#[inline]
 pub fn boundary_span(
     u: f64,
     (first, last): (f64, f64),
     nb_knots: impl FnOnce() -> i32,
     locate_u: impl FnOnce(f64) -> Result<(i32, i32), Failure>,
 ) -> Result<Option<(i32, i32)>, Failure> {
+    if u != first && u != last {
+        return Ok(None);
+    }
     if u == first {
-        let (mut start, mut finish) = locate_u(first)?;
-        start = start.max(1);
-        if start >= finish {
-            finish = start + 1;
-        }
-        return Ok(Some((start, finish)));
+        let (s, f) = locate_u(first)?;
+        let start = s.max(1);
+        return Ok(Some((start, f.max(start + 1))));
     }
-    if u == last {
-        let (mut start, mut finish) = locate_u(last)?;
-        finish = finish.min(nb_knots());
-        if start >= finish {
-            start = finish - 1;
-        }
-        return Ok(Some((start, finish)));
-    }
-    Ok(None)
+    let (s, f) = locate_u(last)?;
+    let finish = f.min(nb_knots());
+    Ok(Some((s.min(finish - 1), finish)))
 }
 
 /// The poles, weights and flat knots a cache is built from.

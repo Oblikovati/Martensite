@@ -1,6 +1,7 @@
 //! `BRepLib::SameParameter`: the curves on surface of each edge reparametrized (or
 //! approximated) to follow the 3d curve, the edge tolerance set to the deviation
 //! reached, and the vertex and edge tolerances updated after it.
+mod affine_line;
 mod c0_pcurve;
 mod edge;
 mod measure;

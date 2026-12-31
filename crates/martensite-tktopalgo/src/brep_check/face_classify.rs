@@ -2,6 +2,8 @@
 //! `OrientationOfWires` (the outer wire forward, the holes reversed).
 #[path = "face_classify_fast.rs"]
 mod fast;
+#[path = "face_classify_linear.rs"]
+mod linear;
 
 use super::errors::no_such_object;
 use super::explore::sub_shapes;
@@ -241,20 +243,40 @@ impl BRepCheckFace {
         &self,
         forward: &Face,
         wire1: &Shape,
-        pcurves: Option<&mut FacePCurves>,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<(), Failure> {
-        let classifier = if has_single_direct_wire_child(forward, wire1) {
-            BRepTopAdaptorFClass2d::with_pcurves(forward, precision::p_confusion(), pcurves)?
-        } else {
-            let mut new_face = face(&self.face().empty_copied()?)?;
-            new_face.set_orientation(Orientation::Forward);
-            BRepBuilder::default().add(&mut new_face, wire1)?;
-            BRepTopAdaptorFClass2d::with_pcurves(&new_face, precision::p_confusion(), pcurves)?
-        };
+        if let Some(is_hole) =
+            linear::try_single_linear_wire_is_hole(forward, wire1, pcurves.as_deref_mut())?
+        {
+            if is_hole {
+                self.record_hole_wire(wire1);
+            }
+            return Ok(());
+        }
+        let classifier = self.single_wire_classifier(forward, wire1, pcurves)?;
         if classifier.perform_infinite_point()? != State::Out {
             self.record_hole_wire(wire1);
         }
         Ok(())
+    }
+
+    fn single_wire_classifier(
+        &self,
+        forward: &Face,
+        wire1: &Shape,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepTopAdaptorFClass2d, Failure> {
+        if has_single_direct_wire_child(forward, wire1) {
+            return BRepTopAdaptorFClass2d::with_pcurves(
+                forward,
+                precision::p_confusion(),
+                pcurves,
+            );
+        }
+        let mut new_face = face(&self.face().empty_copied()?)?;
+        new_face.set_orientation(Orientation::Forward);
+        BRepBuilder::default().add(&mut new_face, wire1)?;
+        BRepTopAdaptorFClass2d::with_pcurves(&new_face, precision::p_confusion(), pcurves)
     }
 
     fn record_hole_wire(&self, wire1: &Shape) {

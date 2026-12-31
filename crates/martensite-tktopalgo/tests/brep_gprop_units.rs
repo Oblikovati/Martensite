@@ -154,25 +154,24 @@ fn sinert_on_the_domain_of_a_holed_plate() {
 }
 
 #[test]
-fn vinert_by_plane_keeps_no_mass() {
+fn vinert_by_plane_reports_prism_volume_centroid_and_inertia() {
     let solid = read(&BOX_1);
     let mut tool = BRepGPropFace::with_face(&solid.faces[5], false).unwrap();
     let mut domain = BRepGPropDomain::with_face(&solid.faces[5]).unwrap();
-    let plane = Plane3::new(
-        Point3::new(0.0, 0.0, 0.0),
-        Direction3::new(0.0, 0.0, 1.0).unwrap(),
-    )
-    .unwrap();
-    let props = BRepGPropVinert::with_domain_plane(
-        &mut tool,
-        &mut domain,
-        plane,
-        Point3::new(0.0, 0.0, 0.0),
-    )
-    .unwrap();
-    assert_eq!(props.mass(), 0.0);
+    let z_dir = Direction3::new(0.0, 0.0, 1.0).unwrap();
+    let plane = Plane3::new(Point3::default(), z_dir).unwrap();
+    let props =
+        BRepGPropVinert::with_domain_plane(&mut tool, &mut domain, plane, Point3::default())
+            .unwrap();
+    assert!(near(props.mass(), 1.0, 1e-12));
+    assert!(props.centre_of_mass().distance(&Point3::new(0.5, 0.5, 0.5)) <= 1e-12);
     let m = props.matrix_of_inertia();
-    assert!(m.value(3, 3).unwrap() > 0.0);
+    for row in 1..=3 {
+        for col in 1..=3 {
+            let expected = if row == col { 1.0 / 6.0 } else { 0.0 };
+            assert!(near(m.value(row, col).unwrap(), expected, 1e-12));
+        }
+    }
 }
 
 #[test]

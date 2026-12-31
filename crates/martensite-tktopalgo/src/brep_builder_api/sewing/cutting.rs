@@ -1,9 +1,15 @@
 //! The cutting of the free boundaries at the projections of the nodes of other
 //! boundaries that lie on them, and the projection of points on a curve.
+#[path = "cutting_line.rs"]
+mod cutting_line;
+
 use super::BRepBuilderAPISewing;
 use super::evaluate::global_curve;
 use super::failures::array1;
 use crate::brep_builder_api::BRepBuilderAPIBndBoxTreeSelector;
+use cutting_line::{
+    curve_selection_box, nearest_end_points, project_points_on_line, unwrap_geom_line,
+};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp;
 use martensite_tkbrep::topods::{self, Edge, Shape, ShapeIterator, Vertex};
@@ -16,13 +22,14 @@ use martensite_tkg2d::geom2d::native::std_min;
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
 use martensite_tkg3d::geom::GeomCurve;
 use martensite_tkg3d::geom_adaptor::GeomAdaptorCurve;
-use martensite_tkgeombase::bnd_lib::Add3dCurve;
 use martensite_tkgeombase::extrema::ExtPC;
 use martensite_tkmath::bnd::BoundingBox3;
-use martensite_tkmath::gp::Point3;
+use martensite_tkmath::gp::{Line3, Point3};
 
 /// The native default `TolF` of `Extrema_ExtPC::Initialize`.
 const EXTREMA_TOL_F: f64 = 1.0e-10;
+
+type CandidateVertexBatch = (IndexedMapOfShape, Vec<Point3>, Vertex, Vertex);
 
 /// The output arrays of `ProjectPointsOnCurve`: the distance (-1 when a point does not
 /// project), the parameter and the projected point of each point.
@@ -66,6 +73,32 @@ impl BRepBuilderAPISewing {
         is_consider_ends: bool,
     ) -> Result<(), Failure> {
         out.dist.init(-1.0);
+        if first <= last + precision::confusion()
+            && !precision::is_infinite(first)
+            && !precision::is_infinite(last)
+            && let Some(line) = unwrap_geom_line(c3d)
+        {
+            project_points_on_line(
+                &line,
+                (first, last),
+                arr_pnt,
+                self.my_tolerance,
+                is_consider_ends,
+                out,
+            );
+            return Ok(());
+        }
+        self.project_points_with_extrema(arr_pnt, c3d, (first, last), out, is_consider_ends)
+    }
+
+    fn project_points_with_extrema(
+        &self,
+        arr_pnt: &Array1<'_, Point3>,
+        c3d: &Handle<dyn GeomCurve>,
+        (first, last): (f64, f64),
+        out: &mut Projections,
+        is_consider_ends: bool,
+    ) -> Result<(), Failure> {
         let adaptor = GeomAdaptorCurve::with_curve(c3d)?;
         let mut projector = ExtPC::new();
         projector.initialize(&adaptor, first, last, EXTREMA_TOL_F)?;
@@ -77,27 +110,39 @@ impl BRepBuilderAPISewing {
         };
         let lind = arr_pnt.length();
         for i1 in 1..=lind {
-            let pt = arr_pnt[i1];
-            let mut worktol: f64 = self.my_tolerance;
-            let mut is_projected = false;
-            let ends_count = (is_consider_ends || i1 == 1 || i1 == lind, is_consider_ends);
-            let attempt = self.project_point(
-                &mut projector,
-                &curve,
+            let flags = (is_consider_ends || i1 == 1 || i1 == lind, is_consider_ends);
+            let item = (i1, arr_pnt[i1]);
+            self.project_one_with_fallback(&mut projector, &curve, item, flags, out);
+        }
+        Ok(())
+    }
+
+    fn project_one_with_fallback(
+        &self,
+        projector: &mut ExtPC<'_>,
+        curve: &ProjectionCurve<'_>,
+        (i1, pt): (i32, Point3),
+        ends_count: (bool, bool),
+        out: &mut Projections,
+    ) {
+        let mut worktol = self.my_tolerance;
+        let mut is_projected = false;
+        if self
+            .project_point(
+                projector,
+                curve,
                 (i1, pt),
                 ends_count,
                 &mut is_projected,
                 out,
-            );
-            // The native catch lowers the tolerance of the end test.
-            if attempt.is_err() {
-                worktol = self.min_tolerance();
-            }
-            if !is_projected && is_consider_ends {
-                nearest_end(&curve, (i1, pt), worktol, out);
-            }
+            )
+            .is_err()
+        {
+            worktol = self.min_tolerance();
         }
-        Ok(())
+        if !is_projected && ends_count.1 {
+            nearest_end(curve, (i1, pt), worktol, out);
+        }
     }
 
     /// The `try` block of one point: the nearest extremum (not farther than the nearer
@@ -161,20 +206,7 @@ fn nearest_end(
     worktol: f64,
     out: &mut Projections,
 ) {
-    let (pfirst, plast) = curve.ends;
-    let (dist_f2, dist_l2) = (pfirst.square_distance(&pt), plast.square_distance(&pt));
-    if std_min(dist_f2, dist_l2) >= worktol * worktol {
-        return;
-    }
-    if dist_f2 < dist_l2 {
-        out.dist[i1] = dist_f2.sqrt();
-        out.para[i1] = curve.range.0;
-        out.proj[i1] = pfirst;
-    } else {
-        out.dist[i1] = dist_l2.sqrt();
-        out.para[i1] = curve.range.1;
-        out.proj[i1] = plast;
-    }
+    nearest_end_points(curve.ends, curve.range, (i1, pt), worktol, out);
 }
 
 /// The UB-tree of the boxes of the nodes' points, enlarged by half the tolerance.
@@ -235,27 +267,55 @@ impl BRepBuilderAPISewing {
         (c3d, first, last): (&Handle<dyn GeomCurve>, f64, f64),
         tree: &UBTree<i32, BoundingBox3>,
         selector: &mut BRepBuilderAPIBndBoxTreeSelector,
-    ) -> Result<Option<(IndexedMapOfShape, Vertex, Vertex)>, Failure> {
-        let mut global_box = BoundingBox3::default();
-        let adaptor = GeomAdaptorCurve::with_range(c3d, first, last)?;
-        Add3dCurve::add(&adaptor, self.my_tolerance, &mut global_box)?;
+    ) -> Result<Option<CandidateVertexBatch>, Failure> {
+        let line = unwrap_geom_line(c3d);
+        let global_box = curve_selection_box(c3d, (first, last), line.as_ref(), self.my_tolerance)?;
         selector.set_current(global_box);
         tree.select(selector);
         if selector.res_ind().is_empty() {
             return Ok(None);
         }
         let (v1, v2) = topexp::vertices(bound, false);
-        let node1 = self.my_vertex_node.find_from_key(&v1)?.clone();
-        let node2 = self.my_vertex_node.find_from_key(&v2)?.clone();
+        let ends = (
+            self.my_vertex_node.find_from_key(&v1)?.clone(),
+            self.my_vertex_node.find_from_key(&v2)?.clone(),
+        );
+        let result = self.filter_candidate_hits(selector.res_ind(), &ends, line.as_ref());
+        selector.clear_res_list();
+        let (candidates, points) = result?;
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((candidates, points, v1, v2)))
+    }
+
+    fn filter_candidate_hits(
+        &self,
+        hits: &List<i32>,
+        (node1, node2): &(Shape, Shape),
+        line: Option<&Line3>,
+    ) -> Result<(IndexedMapOfShape, Vec<Point3>), Failure> {
+        let limit = self.my_tolerance * (1.0 + 1.0e-9);
+        let limit2 = limit * limit;
         let mut candidates = IndexedMapOfShape::default();
-        for &index in selector.res_ind().iter() {
+        let mut seen: Vec<(Shape, Point3)> = Vec::new();
+        for &index in hits.iter() {
             let node = self.my_vertex_node.find_from_index(index as usize)?;
-            if !node.is_same(&node1) && !node.is_same(&node2) {
-                candidates.add(self.my_vertex_node.find_key(index as usize)?.clone());
+            if node.is_same(node1) || node.is_same(node2) {
+                continue;
+            }
+            let vtx = self.my_vertex_node.find_key(index as usize)?;
+            let pt = BRepTool::pnt(&topods::vertex(vtx)?)?;
+            if !line.is_some_and(|lin| lin.square_distance(pt) > limit2)
+                && !seen
+                    .iter()
+                    .any(|(n, p)| n.is_same(node) && p.square_distance(&pt) == 0.0)
+            {
+                seen.push((node.clone(), pt));
+                candidates.add(vtx.clone());
             }
         }
-        selector.clear_res_list();
-        Ok(Some((candidates, v1, v2)))
+        Ok((candidates, seen.into_iter().map(|(_, p)| p).collect()))
     }
 
     /// The sections of one boundary (empty when it is not cut).
@@ -265,41 +325,57 @@ impl BRepBuilderAPISewing {
         tree: &UBTree<i32, BoundingBox3>,
         selector: &mut BRepBuilderAPIBndBoxTreeSelector,
     ) -> Result<List<Shape>, Failure> {
-        let mut sections: List<Shape> = List::default();
         let (c3d, first, last) = global_curve(bound)?;
         if c3d.is_null() {
-            return Ok(sections);
+            return Ok(List::default());
         }
-        let curve = (&c3d, first, last);
-        let Some((candidates, v1, v2)) = self.candidate_vertices(bound, curve, tree, selector)?
+        let Some((candidates, points, v1, v2)) =
+            self.candidate_vertices(bound, (&c3d, first, last), tree, selector)?
         else {
-            return Ok(sections);
+            return Ok(List::default());
         };
-        let nb_candidates = candidates.extent() as i32;
-        if nb_candidates == 0 {
-            return Ok(sections);
-        }
-        let mut arr_pnt = array1(nb_candidates, Point3::default())?;
-        for j in 1..=nb_candidates {
-            arr_pnt[j] = BRepTool::pnt(&topods::vertex(candidates.find_key(j as usize)?)?)?;
-        }
-        let mut projections = Projections::new(nb_candidates)?;
-        self.project_points_on_curve(&arr_pnt, &c3d, (first, last), &mut projections, true)?;
+        let projections = self.project_candidate_points(&points, &c3d, (first, last))?;
+        self.build_cut_sections(bound, &candidates, (v1, v2), &projections)
+    }
+
+    fn build_cut_sections(
+        &mut self,
+        bound: &Edge,
+        candidates: &IndexedMapOfShape,
+        (v1, v2): (Vertex, Vertex),
+        projections: &Projections,
+    ) -> Result<List<Shape>, Failure> {
+        let mut sections: List<Shape> = List::default();
         let (mut seq_node, mut seq_para) = (Sequence::default(), Sequence::default());
         let ends = (v1.into_shape(), v2.into_shape());
         self.create_cutting_nodes(
-            &candidates,
+            candidates,
             bound,
             &ends,
-            &projections,
+            projections,
             &mut seq_node,
             &mut seq_para,
         )?;
-        if seq_para.is_empty() {
-            return Ok(sections);
+        if !seq_para.is_empty() {
+            self.create_sections(bound, &seq_node, &seq_para, &mut sections)?;
         }
-        self.create_sections(bound, &seq_node, &seq_para, &mut sections)?;
         Ok(sections)
+    }
+
+    fn project_candidate_points(
+        &self,
+        points: &[Point3],
+        c3d: &Handle<dyn GeomCurve>,
+        range: (f64, f64),
+    ) -> Result<Projections, Failure> {
+        let nb = points.len() as i32;
+        let mut arr_pnt = array1(nb, Point3::default())?;
+        for (j, &pt) in (1..=nb).zip(points) {
+            arr_pnt[j] = pt;
+        }
+        let mut projections = Projections::new(nb)?;
+        self.project_points_on_curve(&arr_pnt, c3d, range, &mut projections, true)?;
+        Ok(projections)
     }
 
     /// The sections of a cut boundary added to the sections of their nodes, bound to

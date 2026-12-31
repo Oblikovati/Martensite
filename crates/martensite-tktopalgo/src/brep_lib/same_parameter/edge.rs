@@ -26,16 +26,16 @@ use martensite_tkmath::toploc::Location;
 const NCONTROL: i32 = 22;
 
 /// An error above which the curve on surface is given up (`BigError`).
-const BIG_ERROR: f64 = 1.0e10;
+pub(super) const BIG_ERROR: f64 = 1.0e10;
 
 /// The 3d curve of `GetCurve3d`: the first 3d curve representation, its range and
 /// location, and the representations of the edge.
-struct Curve3d {
-    curve: Handle<dyn GeomCurve>,
-    first: f64,
-    last: f64,
-    location: Location,
-    list: Vec<Handle<dyn BRepCurveRepresentation>>,
+pub(super) struct Curve3d {
+    pub(super) curve: Handle<dyn GeomCurve>,
+    pub(super) first: f64,
+    pub(super) last: f64,
+    pub(super) location: Location,
+    pub(super) list: Vec<Handle<dyn BRepCurveRepresentation>>,
 }
 
 /// The static `GetCurve3d`.
@@ -98,10 +98,10 @@ impl Adaptors {
 }
 
 /// The running state of the edge: `IsSameP`, `maxdist` and `YaPCu`.
-struct EdgeState {
-    is_same_p: bool,
-    maxdist: f64,
-    ya_pcu: bool,
+pub(super) struct EdgeState {
+    pub(super) is_same_p: bool,
+    pub(super) maxdist: f64,
+    pub(super) ya_pcu: bool,
 }
 
 /// `BRepLib::SameParameter(theEdge, theTolerance, theNewTol, IsUseOldEdge)`: nothing
@@ -124,38 +124,66 @@ pub fn same_parameter_edge_with_tolerance(
     if c3d.curve.is_null() {
         return Ok(Edge::default());
     }
-    let new_edge = if use_old_edge {
-        edge.clone()
-    } else {
-        // will be modified a little bit later, so copy anyway
-        let copy = copied_edge(edge)?;
-        c3d = get_curve3d(&copy)?;
-        copy
+    let new_edge = prepare_target_edge(edge, use_old_edge, &mut c3d)?;
+    if super::affine_line::try_same_parameter_affine_edge(&new_edge, &c3d, tolerance, new_tol)? {
+        return Ok(new_edge);
+    }
+    run_adaptor_same_parameter(&new_edge, &c3d, tolerance, new_tol)?;
+    Ok(new_edge)
+}
+
+fn run_adaptor_same_parameter(
+    new_edge: &Edge,
+    c3d: &Curve3d,
+    tolerance: f64,
+    new_tol: &mut f64,
+) -> Result<(), Failure> {
+    let adaptors = load_curve3d(c3d)?;
+    let Some(gac) = adaptors.gac.get() else {
+        return Ok(());
     };
-    let adaptors = load_curve3d(&c3d)?;
-    let prec_c3d: f64 = BRepCheck::prec_curve(adaptors.gac.get().expect("an adaptor"))?;
+    let context = EdgeContext {
+        tolerance,
+        prec_c3d: BRepCheck::prec_curve(gac)?,
+        edge_tol: BRepTool::edge_tolerance(new_edge)?,
+        same_range: BRepTool::same_range(new_edge)?,
+    };
     let mut state = EdgeState {
         is_same_p: true,
         maxdist: 0.,
         ya_pcu: false,
     };
-    let edge_tol: f64 = BRepTool::edge_tolerance(&new_edge)?;
-    let same_range: bool = BRepTool::same_range(&new_edge)?;
-    let context = EdgeContext {
-        tolerance,
-        prec_c3d,
-        edge_tol,
-        same_range,
-    };
-    for representation in &c3d.list {
+    check_all_curves_on_surface(&c3d.list, &adaptors, &context, &mut state)?;
+    finish_edge(new_edge, (adaptors.f3d, adaptors.l3d), &state, new_tol)
+}
+
+fn prepare_target_edge(
+    edge: &Edge,
+    use_old_edge: bool,
+    c3d: &mut Curve3d,
+) -> Result<Edge, Failure> {
+    if use_old_edge {
+        return Ok(edge.clone());
+    }
+    let copy = copied_edge(edge)?;
+    *c3d = get_curve3d(&copy)?;
+    Ok(copy)
+}
+
+fn check_all_curves_on_surface(
+    list: &[Handle<dyn BRepCurveRepresentation>],
+    adaptors: &Adaptors,
+    context: &EdgeContext,
+    state: &mut EdgeState,
+) -> Result<(), Failure> {
+    for representation in list {
         let gcurve = as_gcurve(representation);
         if let Some(g) = gcurve.get().filter(|g| g.is_curve_on_surface()) {
             state.ya_pcu = true;
-            check_curve_on_surface(g, &adaptors, &context, &mut state)?;
+            check_curve_on_surface(g, adaptors, context, state)?;
         }
     }
-    finish_edge(&new_edge, &adaptors, &state, new_tol)?;
-    Ok(new_edge)
+    Ok(())
 }
 
 /// The range of the 3d curve (clipped to the bounds of a non-periodic curve, unless it
@@ -332,38 +360,67 @@ fn approximate(
     (is_ana, is_bsp): (bool, bool),
 ) -> Result<(), Failure> {
     let tol: f64 = if is_ana && is_bsp { 1.0e-7 } else { tolerance };
-    let same_p =
-        ApproxSameParameter::from_adaptors(&adaptors.hc(), &adaptors.hc2d(), &adaptors.hs(), tol)?;
-    if same_p.is_same_parameter() {
-        state.maxdist = std_max(state.maxdist, same_p.tol_reached());
-    } else if same_p.is_done() {
-        let tolreached: f64 = same_p.tol_reached();
-        if tolreached <= pc_state.error {
-            pc_state.cur_pc = same_p.curve_2d();
-            pc_state.updatepc = true;
-            state.maxdist = std_max(state.maxdist, tolreached);
-        } else {
-            state.maxdist = std_max(state.maxdist, pc_state.error);
-        }
+    if let Some(tol_reached) =
+        super::affine_line::try_affine_adaptor_tol(input.surface, &pc_state.cur_pc, adaptors, tol)?
+    {
+        state.maxdist = std_max(state.maxdist, tol_reached);
     } else {
-        // Approx_SameParameter has failed.
-        // Consequently, the situation might be,
-        // when 3D and 2D-curve do not have same-range.
-        geom_lib::same_range(
-            input.tol_same_range,
-            input.pc,
-            input.g.range(),
-            (adaptors.f3d, adaptors.l3d),
-            &mut pc_state.cur_pc,
+        let same_p = ApproxSameParameter::from_adaptors(
+            &adaptors.hc(),
+            &adaptors.hc2d(),
+            &adaptors.hs(),
+            tol,
         )?;
-        set_pcurve(input, &pc_state.cur_pc)?;
-        state.is_same_p = false;
-        return Ok(());
+        if !apply_approx_outcome(input, adaptors, &same_p, pc_state, state)? {
+            return Ok(());
+        }
     }
     if pc_state.updatepc {
         set_pcurve(input, &pc_state.cur_pc)?;
     }
     Ok(())
+}
+
+fn apply_approx_outcome(
+    input: &PCurveInput<'_>,
+    adaptors: &Adaptors,
+    same_p: &ApproxSameParameter,
+    pc_state: &mut PCurveState,
+    state: &mut EdgeState,
+) -> Result<bool, Failure> {
+    if same_p.is_same_parameter() {
+        state.maxdist = std_max(state.maxdist, same_p.tol_reached());
+        return Ok(true);
+    }
+    if same_p.is_done() {
+        record_done_approx(same_p, pc_state, state);
+        return Ok(true);
+    }
+    geom_lib::same_range(
+        input.tol_same_range,
+        input.pc,
+        input.g.range(),
+        (adaptors.f3d, adaptors.l3d),
+        &mut pc_state.cur_pc,
+    )?;
+    set_pcurve(input, &pc_state.cur_pc)?;
+    state.is_same_p = false;
+    Ok(false)
+}
+
+fn record_done_approx(
+    same_p: &ApproxSameParameter,
+    pc_state: &mut PCurveState,
+    state: &mut EdgeState,
+) {
+    let tolreached: f64 = same_p.tol_reached();
+    if tolreached <= pc_state.error {
+        pc_state.cur_pc = same_p.curve_2d();
+        pc_state.updatepc = true;
+        state.maxdist = std_max(state.maxdist, tolreached);
+    } else {
+        state.maxdist = std_max(state.maxdist, pc_state.error);
+    }
 }
 
 /// `GCurve->PCurve(curPC)` for the first p-curve, `PCurve2` for the second.
@@ -378,14 +435,14 @@ fn set_pcurve(input: &PCurveInput<'_>, pcurve: &Handle<dyn Geom2dCurve>) -> Resu
 /// The end of the edge SameParameter: the 3d range on every representation,
 /// SameRange, and, when SameParameter holds, the tolerance reached (with curves on
 /// surface) and the flag.
-fn finish_edge(
+pub(super) fn finish_edge(
     edge: &Edge,
-    adaptors: &Adaptors,
+    (f3d, l3d): (f64, f64),
     state: &EdgeState,
     new_tol: &mut f64,
 ) -> Result<(), Failure> {
     let builder = BRepBuilder::default();
-    builder.range(edge, adaptors.f3d, adaptors.l3d, false)?;
+    builder.range(edge, f3d, l3d, false)?;
     builder.same_range(edge, true)?;
     if !state.is_same_p {
         return Ok(());

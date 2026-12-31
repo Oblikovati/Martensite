@@ -258,7 +258,11 @@ impl BRepBuilderAPISewing {
         if !self.same_parameter_mode() {
             return Ok(());
         }
+        let mut processed = MapOfShape::default();
         for sec in Explorer::new(&self.my_sewed_shape, ShapeEnum::Edge, ShapeEnum::Shape)? {
+            if !processed.add(sec.clone()) {
+                continue;
+            }
             let edge = topods::edge(&sec)?;
             // The native catch skips the edge.
             let _ = BRepTool::edge_tolerance(&edge)

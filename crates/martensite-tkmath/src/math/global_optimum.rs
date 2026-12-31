@@ -62,18 +62,17 @@ impl<'a> GlobalOptimum<'a> {
         same: f64,
     ) -> Result<Self, Failure> {
         let dimension: i32 = function.variables();
-        let empty: Vector<'static> = Vector::with_bounds(1, dimension)?;
         let mut result: Self = Self {
             function,
             dimension,
-            lower: empty.clone(),
-            upper: empty.clone(),
-            global_lower: empty.clone(),
-            global_upper: empty.clone(),
-            point: empty.clone(),
-            temporary: empty.clone(),
-            steps: empty.clone(),
-            max_steps: empty,
+            lower: Vector::with_bounds(1, dimension)?,
+            upper: Vector::with_bounds(1, dimension)?,
+            global_lower: Vector::with_bounds(1, dimension)?,
+            global_upper: Vector::with_bounds(1, dimension)?,
+            point: Vector::with_bounds(1, dimension)?,
+            temporary: Vector::with_bounds(1, dimension)?,
+            steps: Vector::with_bounds(1, dimension)?,
+            max_steps: Vector::with_bounds(1, dimension)?,
             solutions: Vec::new(),
             count: 0,
             constant,

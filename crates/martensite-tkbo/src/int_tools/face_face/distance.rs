@@ -1,48 +1,58 @@
-//! Native eleven-interval golden-section search using the shared face projector.
+//! Eleven-interval golden-section search using cached curve evaluation and local projection.
 use super::Context;
+use super::distance_local::FaceProjector;
 use martensite_tkbrep::topods::Face;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg3d::geom::GeomCurve;
-use martensite_tkgeomalgo::geom_api::ProjectPointOnSurf;
+use martensite_tkg3d::{
+    adaptor3d::Adaptor3dCurve, geom::GeomCurve, geom_adaptor::GeomAdaptorCurve,
+};
+
 const GOLDEN: f64 = 0.61803398874989484820458683436564;
+
 pub(super) fn face_distance(
     curve: &Handle<dyn GeomCurve>,
-    first: f64,
-    last: f64,
+    (first, last): (f64, f64),
     face: &Face,
     context: &Context,
+    hints: &[[f64; 2]],
+) -> Result<f64, Failure> {
+    let curve_adaptor = GeomAdaptorCurve::with_range(curve, first, last)?;
+    let mut projector = FaceProjector::new(face, context, (first, last), hints)?;
+    max_interval_deviation(&curve_adaptor, (first, last), &mut projector)
+}
+
+fn max_interval_deviation(
+    curve_adaptor: &GeomAdaptorCurve,
+    (first, last): (f64, f64),
+    projector: &mut FaceProjector<'_>,
 ) -> Result<f64, Failure> {
     let step = (last - first) / 11.;
     let epsilon = 1e-4 * step;
-    let mut maximum = 0.;
-    let cache = context.proj_ps(face)?;
-    let mut projector = cache.write();
-    let mut end = first;
+    let (mut maximum, mut end) = (0., first);
     loop {
         let start = end;
         end += step;
         if end > last {
-            break;
+            return Ok(maximum);
         }
-        let distance = interval_distance(curve, start, end, &mut projector, epsilon)?;
-        if distance > maximum {
-            maximum = distance;
-        }
+        let d = interval_distance(curve_adaptor, start, end, projector, epsilon)?;
+        maximum = maximum.max(d);
     }
-    Ok(maximum)
 }
+
 struct GoldenInterval {
     lower: f64,
     upper: f64,
     points: [f64; 2],
     distances: [f64; 2],
 }
+
 impl GoldenInterval {
     fn new(
-        curve: &Handle<dyn GeomCurve>,
+        curve: &GeomAdaptorCurve,
         first: f64,
         last: f64,
-        projector: &mut ProjectPointOnSurf,
+        projector: &mut FaceProjector<'_>,
     ) -> Result<Self, Failure> {
         let points = [
             last - GOLDEN * (last - first),
@@ -59,10 +69,11 @@ impl GoldenInterval {
             distances,
         })
     }
+
     fn advance(
         &mut self,
-        curve: &Handle<dyn GeomCurve>,
-        projector: &mut ProjectPointOnSurf,
+        curve: &GeomAdaptorCurve,
+        projector: &mut FaceProjector<'_>,
     ) -> Result<(), Failure> {
         if self.distances[0] > self.distances[1] {
             self.upper = self.points[1];
@@ -80,11 +91,12 @@ impl GoldenInterval {
         Ok(())
     }
 }
+
 fn interval_distance(
-    curve: &Handle<dyn GeomCurve>,
+    curve: &GeomAdaptorCurve,
     first: f64,
     last: f64,
-    projector: &mut ProjectPointOnSurf,
+    projector: &mut FaceProjector<'_>,
     epsilon: f64,
 ) -> Result<f64, Failure> {
     let mut interval = GoldenInterval::new(curve, first, last, projector)?;
@@ -100,15 +112,11 @@ fn interval_distance(
     }
     Ok(maximum)
 }
+
 fn point_distance(
-    curve: &Handle<dyn GeomCurve>,
+    curve: &GeomAdaptorCurve,
     parameter: f64,
-    projector: &mut ProjectPointOnSurf,
+    projector: &mut FaceProjector<'_>,
 ) -> Result<f64, Failure> {
-    projector.perform(curve.eval_d0(parameter)?)?;
-    if projector.nb_points()? > 0 {
-        projector.lower_distance()
-    } else {
-        Ok(0.)
-    }
+    projector.point_distance(parameter, curve.value(parameter)?)
 }

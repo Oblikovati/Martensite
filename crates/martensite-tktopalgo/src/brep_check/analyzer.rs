@@ -4,7 +4,6 @@ use super::analyzer_contexts::{check_in_contexts, check_scoped_faces};
 use super::cylindrical_curve_bounds::CylindricalCurveBounds;
 use super::edge::BRepCheckEdge;
 use super::errors::null_object;
-use super::explore::sub_shapes;
 use super::face::BRepCheckFace;
 use super::result::BRepCheckResult;
 use super::shell::BRepCheckShell;
@@ -12,6 +11,7 @@ use super::solid::BRepCheckSolid;
 use super::status::BRepCheckStatus;
 use super::vertex::BRepCheckVertex;
 use super::wire::BRepCheckWire;
+use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{Shape, ShapeIterator, edge, face, shell, solid, vertex, wire};
 use martensite_tkernel::ncollection::IndexedDataMap;
 use martensite_tkernel::osd::ThreadPool;
@@ -177,28 +177,51 @@ impl BRepCheckAnalyzer {
 
     /// `IsValid()`: no defect on the shape or its sub-shapes; `analyzer.is_valid()?`.
     pub fn is_valid(&self) -> Result<bool, Failure> {
-        self.is_valid_shape(&self.shape)
+        let mut visited = vec![false; self.map.extent() + 1];
+        self.is_valid_shape_visited(&self.shape, &mut visited)
     }
 
     /// `IsValid(S)`: the first status of `shape` is `NoError`, its children are valid,
     /// and the vertices of an edge, the wires, edges and vertices of a face and the
     /// shells of a solid have no defect in its context; `analyzer.is_valid_shape(&sub)?`.
     pub fn is_valid_shape(&self, shape: &Shape) -> Result<bool, Failure> {
-        let checker = self.map.find_from_key(shape)?.clone();
-        if let Some(c) = checker.get() {
-            // Only the first status is read ("a voir").
-            let first = c.status()?.first().copied();
-            if first != Some(BRepCheckStatus::NoError) {
-                return Ok(false);
-            }
+        let mut visited = vec![false; self.map.extent() + 1];
+        self.is_valid_shape_visited(shape, &mut visited)
+    }
+
+    fn is_valid_shape_visited(&self, shape: &Shape, visited: &mut [bool]) -> Result<bool, Failure> {
+        let index = self.map.find_index(shape);
+        if index == 0 {
+            self.map.find_from_key(shape)?;
+            return Ok(false);
         }
+        if visited[index] {
+            return Ok(true);
+        }
+        if let Some(c) = self.map.find_from_index(index)?.get()
+            && c.result_base().own_first_status()? != Some(BRepCheckStatus::NoError)
+        {
+            return Ok(false);
+        }
+        if !self.valid_direct_children(shape, visited)? || !self.valid_in_own_context(shape)? {
+            return Ok(false);
+        }
+        visited[index] = true;
+        Ok(true)
+    }
+
+    fn valid_direct_children(&self, shape: &Shape, visited: &mut [bool]) -> Result<bool, Failure> {
         let mut iterator = ShapeIterator::new(shape, true, true);
         while let Ok(child) = iterator.value() {
-            if !self.is_valid_shape(child)? {
+            if !self.is_valid_shape_visited(child, visited)? {
                 return Ok(false);
             }
             iterator.next();
         }
+        Ok(true)
+    }
+
+    fn valid_in_own_context(&self, shape: &Shape) -> Result<bool, Failure> {
         Ok(match shape.shape_type()? {
             ShapeEnum::Edge => self.valid_sub(shape, ShapeEnum::Vertex)?,
             ShapeEnum::Face => {
@@ -214,9 +237,11 @@ impl BRepCheckAnalyzer {
     /// `ValidSub(S, SubType)`: the sub-shapes of `kind` have no defect in the context of
     /// `shape`; the scan stops at the first sub-shape not checked in that context.
     fn valid_sub(&self, shape: &Shape, kind: ShapeEnum) -> Result<bool, Failure> {
-        for sub in sub_shapes(shape, kind)? {
-            let checker = self.map.find_from_key(&sub)?.clone();
-            let rv = checker
+        let mut explorer = Explorer::new(shape, kind, ShapeEnum::Shape)?;
+        while explorer.more() {
+            let rv = self
+                .map
+                .find_from_key(explorer.current())?
                 .get()
                 .ok_or_else(|| null_object("BRepCheck_Analyzer::ValidSub: null checker"))?;
             match rv.result_base().context_has_error(shape)? {
@@ -224,6 +249,7 @@ impl BRepCheckAnalyzer {
                 Some(true) => return Ok(false),
                 Some(false) => {}
             }
+            explorer.next()?;
         }
         Ok(true)
     }

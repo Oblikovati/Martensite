@@ -10,15 +10,17 @@ mod generic;
 use crate::extrema::ext_el_cs::ExtElCS;
 use crate::extrema::failures::{extremum_index, not_done, null_object, sequence_value};
 use crate::extrema::pon::{POnCurv, POnSurf};
-use martensite_tkernel::standard::Failure;
+use crate::extrema::surface_ref::SurfaceRef;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::{Adaptor3dCurve, Adaptor3dSurface};
 use martensite_tkmath::elclib;
 use martensite_tkmath::geom_abs::{CurveType, SurfaceType};
 use martensite_tkmath::gp::Point3;
 
 /// `ExtCS`; `ExtCS::with_curve(&curve, &surface, 1e-9, 1e-9)?.nb_ext()?`.
+#[derive(Clone)]
 pub struct ExtCS<'a> {
-    s: Option<&'a dyn Adaptor3dSurface>,
+    s: Option<SurfaceRef<'a>>,
     done: bool,
     is_par: bool,
     ext_el_cs: ExtElCS,
@@ -109,19 +111,41 @@ impl<'a> ExtCS<'a> {
     pub fn initialize_range(
         &mut self,
         surface: &'a dyn Adaptor3dSurface,
+        u: (f64, f64),
+        v: (f64, f64),
+        tolerances: (f64, f64),
+    ) -> Result<(), Failure> {
+        self.initialize_range_ref(SurfaceRef::Borrowed(surface), u, v, tolerances)
+    }
+    /// `Initialize(S, Uinf, Usup, Vinf, Vsup, TolC, TolS)` on a handle-owned surface;
+    /// `extrema.initialize_range_shared(&surface, (0., 1.), (0., 1.), (1e-9, 1e-9))?`.
+    pub fn initialize_range_shared(
+        &mut self,
+        surface: &Handle<dyn Adaptor3dSurface>,
+        u: (f64, f64),
+        v: (f64, f64),
+        tolerances: (f64, f64),
+    ) -> Result<(), Failure> {
+        self.initialize_range_ref(SurfaceRef::Shared(surface.clone()), u, v, tolerances)
+    }
+    fn initialize_range_ref(
+        &mut self,
+        surface_ref: SurfaceRef<'a>,
         (uinf, usup): (f64, f64),
         (vinf, vsup): (f64, f64),
         (tol_c, tol_s): (f64, f64),
     ) -> Result<(), Failure> {
-        self.s = Some(surface);
+        let stype = surface_ref.get().get_type()?;
+        self.s = Some(surface_ref);
         self.is_par = false;
         (self.uinf, self.usup, self.vinf, self.vsup) = (uinf, usup, vinf, vsup);
         (self.tol_c, self.tol_s) = (tol_c, tol_s);
-        self.stype = surface.get_type()?;
+        self.stype = stype;
         Ok(())
     }
-    fn surface(&self) -> Result<&'a dyn Adaptor3dSurface, Failure> {
+    pub(super) fn surface_ref(&self) -> Result<SurfaceRef<'a>, Failure> {
         self.s
+            .clone()
             .ok_or_else(|| null_object("Extrema_ExtCS::Perform()"))
     }
     /// `Perform(C, Uinf, Usup)`; `extrema.perform(&curve, 0.0, 1.0)?`.
@@ -156,7 +180,8 @@ impl<'a> ExtCS<'a> {
         curve: &dyn Adaptor3dCurve,
         ctype: CurveType,
     ) -> Result<bool, Failure> {
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         match (ctype, self.stype) {
             (CurveType::Line, SurfaceType::Sphere) => self
                 .ext_el_cs
@@ -195,7 +220,8 @@ impl<'a> ExtCS<'a> {
         (point_on_curve, point_on_surf): (Point3, Point3),
         square_dist: f64,
     ) -> Result<bool, Failure> {
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         let (mut t, mut u, mut v) = (t, u, v);
         if curve.is_periodic()? {
             t = elclib::in_period(t, self.ucinf, self.ucinf + curve.period()?);
