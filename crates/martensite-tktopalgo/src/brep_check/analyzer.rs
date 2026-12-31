@@ -219,19 +219,10 @@ impl BRepCheckAnalyzer {
             let rv = checker
                 .get()
                 .ok_or_else(|| null_object("BRepCheck_Analyzer::ValidSub: null checker"))?;
-            rv.init_context_iterator()?;
-            while rv.more_shape_in_context() && !rv.contextual_shape()?.is_same(shape) {
-                rv.next_shape_in_context();
-            }
-            if !rv.more_shape_in_context() {
-                break;
-            }
-            if rv
-                .status_on_shape()?
-                .iter()
-                .any(|s| *s != BRepCheckStatus::NoError)
-            {
-                return Ok(false);
+            match rv.result_base().context_has_error(shape)? {
+                None => break,
+                Some(true) => return Ok(false),
+                Some(false) => {}
             }
         }
         Ok(true)

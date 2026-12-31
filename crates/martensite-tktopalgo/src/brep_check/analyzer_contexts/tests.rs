@@ -17,7 +17,7 @@ fn enumerated_native_members_match_the_public_context_statuses() {
             let ordinary = checker(&member);
             ordinary.get().unwrap().in_context(&context).unwrap();
             let enumerated = checker(&member);
-            check_enumerated(&enumerated, &occurrence, None).unwrap();
+            check_enumerated(&enumerated, &occurrence, None, None).unwrap();
             assert_eq!(
                 statuses(&enumerated, &context),
                 statuses(&ordinary, &context),
@@ -41,7 +41,7 @@ fn an_enumerated_member_does_not_admit_a_foreign_checker_or_context() {
         };
         assert!(!occurrence.includes(&foreign, member));
         let mode = checker(other);
-        check_enumerated(&mode, &occurrence, None).unwrap();
+        check_enumerated(&mode, &occurrence, None, None).unwrap();
         assert_eq!(
             statuses(&mode, &context),
             [BRepCheckStatus::SubshapeNotInShape],

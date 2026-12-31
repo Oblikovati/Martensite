@@ -176,8 +176,18 @@ impl BRepCheckEdge {
         (first, last): (f64, f64),
     ) -> Result<Option<Handle<dyn Adaptor3dCurve>>, Failure> {
         let location = (self.base.shape().location() * &r.location())?;
-        let transform = location.transformation();
         let source = r.curve3d()?;
+        if location.is_identity() {
+            source
+                .get()
+                .ok_or_else(|| null_object("BRepCheck_Edge::Minimum: null 3d curve"))?;
+            if !range_fits(curve_bounds3d(&source)?, (first, last)) {
+                return Ok(None);
+            }
+            let adaptor = GeomAdaptorCurve::with_range(&source, first, last)?;
+            return Ok(Some(Handle::new(adaptor).into_upcast()));
+        }
+        let transform = location.transformation();
         let c3d = source
             .get()
             .ok_or_else(|| null_object("BRepCheck_Edge::Minimum: null 3d curve"))?

@@ -9,9 +9,10 @@ use super::explore::{holds_same, sub_shapes};
 use super::result::{BRepCheckResult, SharedStatusList, add_status, close_status_list};
 use super::status::BRepCheckStatus;
 use crate::brep_lib::BRepLibValidateEdge;
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::access::{edge_tshape, face_tshape};
 use martensite_tkbrep::brep::{BRepCurveRepresentation, BRepGCurve, BRepTool};
-use martensite_tkbrep::topods::{Face, Shape, face};
+use martensite_tkbrep::topods::{Edge, Face, Shape, face};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
@@ -30,28 +31,34 @@ use martensite_tkmath::gp::Transform3;
 use martensite_tkmath::predicates::roots::metric_bounds::CertifiedCylindricalTrim;
 use martensite_tkmath::toploc::Location;
 
+#[path = "edge_planar_projection.rs"]
+mod edge_planar_projection;
+
 /// The frame of the face checks: the reference curve, the face, the list and the
 /// tolerance and flags the validations use.
-struct FaceCheck<'a> {
-    list: &'a SharedStatusList,
-    hcurve: Handle<dyn Adaptor3dCurve>,
-    cref: Handle<dyn BRepCurveRepresentation>,
+pub(super) struct FaceCheck<'a> {
+    pub(super) list: &'a SharedStatusList,
+    pub(super) hcurve: Handle<dyn Adaptor3dCurve>,
+    pub(super) cref: Handle<dyn BRepCurveRepresentation>,
     /// `Floc * TFloc`: the face location composed with its surface location.
-    face_location: Location,
-    reference_location: Location,
-    surface: Handle<dyn GeomSurface>,
-    tol: f64,
-    same_parameter: bool,
-    gctrl: bool,
-    exact: bool,
-    parallel: bool,
-    cylindrical_bound: Option<&'a CertifiedCylindricalTrim>,
+    pub(super) face_location: Location,
+    pub(super) reference_location: Location,
+    pub(super) surface: Handle<dyn GeomSurface>,
+    pub(super) tol: f64,
+    pub(super) same_parameter: bool,
+    pub(super) gctrl: bool,
+    pub(super) exact: bool,
+    pub(super) parallel: bool,
+    pub(super) cylindrical_bound: Option<&'a CertifiedCylindricalTrim>,
 }
 
 impl FaceCheck<'_> {
     /// One `BRepLib_ValidateEdge` of the reference curve against `other`, with the
     /// edge tolerance as limit; true when it is done and within the tolerance.
-    fn validate(&self, other: &Handle<Adaptor3dCurveOnSurface>) -> Result<bool, Failure> {
+    pub(super) fn validate(
+        &self,
+        other: &Handle<Adaptor3dCurveOnSurface>,
+    ) -> Result<bool, Failure> {
         let mut validate = BRepLibValidateEdge::new(&self.hcurve, other, self.same_parameter);
         validate.set_exit_if_tolerance_exceeded(self.tol)?;
         validate.set_exact_method(self.exact);
@@ -228,13 +235,24 @@ impl FaceCheck<'_> {
 
     /// No curve on the face surface: `NoCurveOnSurface` unless the surface is a plane,
     /// where the reference curve is projected on the fly (as BRep_Tool does) and checked.
-    fn check_projection(&self) -> Result<(), Failure> {
+    fn check_projection(
+        &self,
+        edge: &Edge,
+        context: &Face,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<(), Failure> {
         let plane = plane_of(&self.surface);
         if plane.is_null() {
             add_status(self.list, BRepCheckStatus::NoCurveOnSurface);
             return Ok(());
         }
         if !self.gctrl {
+            return Ok(());
+        }
+        if let Some(valid) = self.try_validate_cached_projection(edge, context, &plane, pcurves)? {
+            if !valid {
+                add_status(self.list, BRepCheckStatus::InvalidCurveOnSurface);
+            }
             return Ok(());
         }
         let moved = plane
@@ -283,7 +301,7 @@ impl FaceCheck<'_> {
 }
 
 /// The range of the reference adaptor.
-fn hcurve_range(hcurve: &Handle<dyn Adaptor3dCurve>) -> Result<(f64, f64), Failure> {
+pub(super) fn hcurve_range(hcurve: &Handle<dyn Adaptor3dCurve>) -> Result<(f64, f64), Failure> {
     let curve = hcurve
         .get()
         .ok_or_else(|| null_object("BRepCheck_Edge: no reference curve adaptor"))?;
@@ -312,6 +330,16 @@ impl BRepCheckEdge {
         cylindrical_bound: Option<&CertifiedCylindricalTrim>,
         member: Option<&EnumeratedContext<'_>>,
     ) -> Result<(), Failure> {
+        self.check_in_context_with_pcurves(context, cylindrical_bound, member, None)
+    }
+
+    pub(super) fn check_in_context_with_pcurves(
+        &self,
+        context: &Shape,
+        cylindrical_bound: Option<&CertifiedCylindricalTrim>,
+        member: Option<&EnumeratedContext<'_>>,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<(), Failure> {
         let Some(list) = self.result_base().bind_context_list(context) else {
             return Ok(());
         };
@@ -325,7 +353,7 @@ impl BRepCheckEdge {
         }
         match context.shape_type()? {
             ShapeEnum::Face if self.fields.read().cref.is_some() => {
-                if !self.check_in_face(&face(context)?, &list, tol, cylindrical_bound)? {
+                if !self.check_in_face(&face(context)?, &list, tol, cylindrical_bound, pcurves)? {
                     return Ok(());
                 }
             }
@@ -343,6 +371,7 @@ impl BRepCheckEdge {
         list: &SharedStatusList,
         tol: f64,
         cylindrical_bound: Option<&CertifiedCylindricalTrim>,
+        pcurves: Option<&mut FacePCurves>,
     ) -> Result<bool, Failure> {
         let shape = self.edge();
         let tedge = edge_tshape(&shape, "BRepCheck_Edge::InContext")?;
@@ -407,7 +436,7 @@ impl BRepCheckEdge {
             return Ok(false);
         }
         if !pcurve_found {
-            check.check_projection()?;
+            check.check_projection(&shape, context, pcurves)?;
         }
         Ok(true)
     }

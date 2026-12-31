@@ -105,5 +105,64 @@ fn surface_value_copy_retains_warm_values_and_shallow_copy_rebuilds() {
     assert_eq!(source.value(0.25, 0.5).unwrap(), expected);
 }
 
+#[test]
+fn pre_resolved_edge_pcurve_adaptors_match_located_planar_face_without_reprojecting() {
+    use martensite_tkbrep::{brep::BRepTool, brep_adaptor::BRepAdaptorCurve2d};
+    use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
+    use martensite_tkg3d::geom::GeomLine;
+    use martensite_tkmath::{
+        gp::{Axis1, Direction3, Transform3, Vector3},
+        toploc::Location,
+    };
+
+    let builder = BRepBuilder::default();
+    let plane: Handle<dyn GeomSurface> = Handle::new(GeomPlane::new(Axis3::default())).cast();
+    let mut base_face = Face::default();
+    builder
+        .make_face_on_surface(&mut base_face, &plane, 1e-7)
+        .unwrap();
+    let mut trsf = Transform3::default();
+    trsf.set_translation(Vector3::new(3.0, -4.0, 5.0));
+    let located_face = Face::unchecked(base_face.moved(&Location::new(trsf), true).unwrap());
+
+    let line_axis = Axis1::new(
+        Point3::new(3.0, -4.0, 5.0),
+        Direction3::new(0.6, 0.8, 0.0).unwrap(),
+    );
+    let line: Handle<dyn GeomCurve> = Handle::new(GeomLine::new(line_axis)).cast();
+    let mut edge = Edge::default();
+    builder
+        .make_edge_with_curve(&mut edge, &line, 1e-7)
+        .unwrap();
+    builder.range(&edge, 0.0, 10.0, true).unwrap();
+
+    let (surface, surface_loc) = BRepTool::surface_with_location(&located_face).unwrap();
+    let found = BRepTool::curve_on_face(&edge, &located_face).unwrap();
+    let calls_before = BRepTool::curve_on_plane_call_count();
+    let cached_2d =
+        BRepAdaptorCurve2d::from_edge_pcurve(&edge, &located_face, found.clone()).unwrap();
+    let cached_3d =
+        BRepAdaptorCurve::from_edge_pcurve_on_surface(&edge, &found, &surface, &surface_loc)
+            .unwrap();
+    assert_eq!(BRepTool::curve_on_plane_call_count(), calls_before);
+
+    let direct_2d = BRepAdaptorCurve2d::with_edge_on_face(&edge, &located_face).unwrap();
+    let direct_3d = BRepAdaptorCurve::with_edge_on_face(&edge, &located_face).unwrap();
+    assert!(
+        cached_2d
+            .value(4.0)
+            .unwrap()
+            .distance(direct_2d.value(4.0).unwrap())
+            <= 1e-12
+    );
+    assert!(
+        cached_3d
+            .value(4.0)
+            .unwrap()
+            .distance(&direct_3d.value(4.0).unwrap())
+            <= 1e-12
+    );
+}
+
 #[path = "adaptor_value_copy/transformed_grid.rs"]
 mod transformed_grid;

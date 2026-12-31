@@ -48,3 +48,8 @@ path = "tests/brep_lib_makers.rs"
 [[test]]
 name = "extrema_exception_capture"
 path = "tests/extrema_exception_capture.rs"
+
+# Reads the process-wide BRepTool::curve_on_plane call counter (#725).
+[[test]]
+name = "brep_check_curve_on_plane"
+path = "tests/brep_check_curve_on_plane.rs"

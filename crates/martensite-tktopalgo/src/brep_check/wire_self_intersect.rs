@@ -5,6 +5,7 @@ use super::explore::sub_shapes;
 use super::status::BRepCheckStatus;
 use super::wire::BRepCheckWire;
 use super::wire_closed::record;
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face, Shape, ShapeIterator};
@@ -40,6 +41,7 @@ pub(super) enum Scan {
 /// The state of the scan: the native locals of SelfIntersect.
 pub(super) struct SelfIntersect<'a> {
     pub(super) face: &'a Face,
+    pcurves: Option<&'a mut FacePCurves>,
     /// `HS`: the unrestricted face surface.
     pub(super) hs: BRepAdaptorSurface,
     pub(super) inter: GInter,
@@ -71,10 +73,15 @@ pub(super) fn point_on_edge(
 }
 
 impl<'a> SelfIntersect<'a> {
-    fn new(face: &'a Face, edges: Vec<Edge>) -> Result<Self, Failure> {
+    fn new(
+        face: &'a Face,
+        edges: Vec<Edge>,
+        pcurves: Option<&'a mut FacePCurves>,
+    ) -> Result<Self, Failure> {
         let count = edges.len();
         Ok(Self {
             face,
+            pcurves,
             hs: BRepAdaptorSurface::with_face(face, false)?,
             inter: GInter::new(),
             c1: Geom2dAdaptorCurve::default(),
@@ -129,7 +136,8 @@ impl<'a> SelfIntersect<'a> {
         let count = self.edges.len();
         for i in 0..count {
             if i == 0 {
-                let found = BRepTool::curve_on_face(&self.edges[0], self.face)?;
+                let found =
+                    FacePCurves::resolve(self.pcurves.as_deref_mut(), &self.edges[0], self.face)?;
                 if found.pcurve.is_null() {
                     return Ok(Scan::FoundOne(self.edges[0].clone()));
                 }
@@ -153,7 +161,8 @@ impl<'a> SelfIntersect<'a> {
     fn scan_pairs(&mut self, i: usize) -> Result<Option<Scan>, Failure> {
         for j in i + 1..self.edges.len() {
             if i == 0 {
-                let found = BRepTool::curve_on_face(&self.edges[j], self.face)?;
+                let found =
+                    FacePCurves::resolve(self.pcurves.as_deref_mut(), &self.edges[j], self.face)?;
                 self.tab_cur[j] = found.pcurve.clone();
                 if found.pcurve.is_null() {
                     return Ok(Some(Scan::Leave(BRepCheckStatus::NoCurveOnSurface)));
@@ -236,13 +245,24 @@ impl BRepCheckWire {
         e2: &mut Edge,
         update: bool,
     ) -> Result<BRepCheckStatus, Failure> {
+        self.self_intersect_with_pcurves(face, e1, e2, update, None)
+    }
+
+    pub(super) fn self_intersect_with_pcurves(
+        &self,
+        face: &Face,
+        e1: &mut Edge,
+        e2: &mut Edge,
+        update: bool,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let list = self.base_own_list()?;
         let edges = wire_edges(&self.wire())?;
         if edges.is_empty() {
             record(&list, update, BRepCheckStatus::EmptyWire);
             return Ok(BRepCheckStatus::EmptyWire);
         }
-        let mut scan = SelfIntersect::new(face, edges)?;
+        let mut scan = SelfIntersect::new(face, edges, pcurves)?;
         let status = match scan.run()? {
             Scan::Clean => BRepCheckStatus::NoError,
             Scan::FoundOne(first) => {

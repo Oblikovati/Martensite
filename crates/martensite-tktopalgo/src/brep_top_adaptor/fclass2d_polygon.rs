@@ -1,22 +1,25 @@
 //! The first polygon of a wire in `BRepTopAdaptor_FClass2d`: `NbSamples` (times 4)
 //! points per edge along its pcurve, skipping the points whose 3d point repeats the
 //! previous one, with the largest deflection of the middle point of each triple.
+use super::face_pcurves::FacePCurves;
 use super::fclass2d::BRepTopAdaptorFClass2d;
-use martensite_tkbrep::brep::BRepTool;
+use martensite_tkbrep::brep::{BRepTool, EdgePCurve};
 use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorCurve2d};
 use martensite_tkbrep::brep_tools::WireExplorer;
 use martensite_tkbrep::topexp::{self, Explorer};
 use martensite_tkbrep::topods::{Edge, Face, Wire};
 use martensite_tkernel::ncollection::LinearVector;
 use martensite_tkernel::precision;
-use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::next_after;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
+use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkgeomalgo::geom2d_int::Geom2dCurveTool;
 use martensite_tkmath::elclib;
 use martensite_tkmath::gp::{Direction2, Line2, Point2, Point3, Vector2};
+use martensite_tkmath::toploc::Location;
 
 /// The polygon of one wire and the counters of its sampling.
 pub(super) struct WirePolygon {
@@ -54,6 +57,9 @@ impl WirePolygon {
     pub(super) fn sample(
         classifier: &mut BRepTopAdaptorFClass2d,
         wire: &Wire,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<Option<Self>, Failure> {
         let nb_edges: i32 = Explorer::new(wire, ShapeEnum::Edge, ShapeEnum::Shape)?.count() as i32;
         let mut polygon = Self::fallback(LinearVector::default(), 0.0, 0.0);
@@ -68,7 +74,14 @@ impl WirePolygon {
         while explorer.more() {
             polygon.nb_edges_left -= 1;
             let edge: Edge = explorer.current().clone();
-            if !polygon.sample_edge(classifier, &mut walk, &edge)? {
+            if !polygon.sample_edge(
+                classifier,
+                &mut walk,
+                &edge,
+                surface,
+                location,
+                pcurves.as_deref_mut(),
+            )? {
                 return Ok(None);
             }
             explorer.next()?;
@@ -95,13 +108,16 @@ impl WirePolygon {
         classifier: &mut BRepTopAdaptorFClass2d,
         walk: &mut EdgeWalk,
         edge: &Edge,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
+        pcurves: Option<&mut FacePCurves>,
     ) -> Result<bool, Failure> {
         let orientation: Orientation = edge.orientation();
         if orientation != Orientation::Forward && orientation != Orientation::Reversed {
             return Ok(true);
         }
         let face: Face = classifier.face.clone();
-        let found = BRepTool::curve_on_face(edge, &face)?;
+        let found = FacePCurves::resolve_on_surface(pcurves, edge, &face, surface, location)?;
         if found.pcurve.is_null() {
             return Ok(false);
         }
@@ -109,7 +125,7 @@ impl WirePolygon {
         if (plbid - pfbid).abs() < 1.0e-9 {
             return Ok(true);
         }
-        let mut sampling = EdgeSampling::new(edge, &face, (pfbid, plbid), orientation)?;
+        let mut sampling = EdgeSampling::new(edge, &face, &found, surface, location, orientation)?;
         //-- Check distance uv between the start point of the edge
         //-- and the last point registered in SeqPnt2d
         //-- Try to remote the first point of the current edge
@@ -193,16 +209,20 @@ impl EdgeSampling {
     fn new(
         edge: &Edge,
         face: &Face,
-        (pfbid, plbid): (f64, f64),
+        found: &EdgePCurve,
+        surface: &Handle<dyn GeomSurface>,
+        location: &Location,
         orientation: Orientation,
     ) -> Result<Self, Failure> {
+        let (pfbid, plbid) = (found.first, found.last);
         let (va, vb) = topexp::vertices(edge, false);
         let mut degenerated: bool = BRepTool::degenerated(edge)?
             || BRepTool::is_closed_on_face(edge, face)?
             || va.is_null()
             || vb.is_null();
-        let curve2d = BRepAdaptorCurve2d::with_edge_on_face(edge, face)?;
-        let curve3d = BRepAdaptorCurve::with_edge_on_face(edge, face)?;
+        let curve2d = BRepAdaptorCurve2d::from_edge_pcurve(edge, face, found.clone())?;
+        let curve3d =
+            BRepAdaptorCurve::from_edge_pcurve_on_surface(edge, found, surface, location)?;
         //-- Check cases when it was forgotten to code degenerated :  PRO17410 (janv 99)
         if !degenerated {
             degenerated = is_degenerated(&curve3d, pfbid, plbid)?;

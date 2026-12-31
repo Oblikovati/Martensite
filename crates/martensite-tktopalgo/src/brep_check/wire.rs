@@ -5,6 +5,7 @@ use super::analyzer_contexts::EnumeratedContext;
 use super::explore::{holds_same, sub_shapes};
 use super::result::{BRepCheckResult, ResultBase, add_status, close_status_list};
 use super::status::BRepCheckStatus;
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::topods::{Edge, Shape, Wire, face};
 use martensite_tkbrep::toptools::{IndexedDataMapOfShapeListOfShape, MapOfShape};
 use martensite_tkernel::impl_transient;
@@ -91,11 +92,21 @@ impl BRepCheckWire {
 
     /// The wire InContext of a face: the first failing check among `SelfIntersect`
     /// (with the geometric controls), `Closed`, `Orientation` and `Closed2d`.
-    fn check_in_face(&self, context: &Shape) -> Result<BRepCheckStatus, Failure> {
+    fn check_in_face(
+        &self,
+        context: &Shape,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let f = face(context)?;
         if self.geometric_controls() {
             let (mut e1, mut e2) = (Edge::default(), Edge::default());
-            let status = self.self_intersect(&f, &mut e1, &mut e2, true)?;
+            let status = self.self_intersect_with_pcurves(
+                &f,
+                &mut e1,
+                &mut e2,
+                true,
+                pcurves.as_deref_mut(),
+            )?;
             if status != BRepCheckStatus::NoError {
                 return Ok(status);
             }
@@ -104,11 +115,11 @@ impl BRepCheckWire {
         if status != BRepCheckStatus::NoError {
             return Ok(status);
         }
-        let status = self.orientation(&f, false)?;
+        let status = self.orientation_with_pcurves(&f, false, pcurves.as_deref_mut())?;
         if status != BRepCheckStatus::NoError {
             return Ok(status);
         }
-        self.closed2d(&f, false)
+        self.closed2d_with_pcurves(&f, false, pcurves)
     }
 }
 
@@ -165,6 +176,15 @@ impl BRepCheckWire {
         context: &Shape,
         member: Option<&EnumeratedContext<'_>>,
     ) -> Result<(), Failure> {
+        self.check_context_with_pcurves(context, member, None)
+    }
+
+    pub(super) fn check_context_with_pcurves(
+        &self,
+        context: &Shape,
+        member: Option<&EnumeratedContext<'_>>,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<(), Failure> {
         let Some(list) = self.base.bind_context_list(context) else {
             return Ok(());
         };
@@ -176,7 +196,7 @@ impl BRepCheckWire {
             return Ok(());
         }
         let status = match context.shape_type()? {
-            ShapeEnum::Face => self.check_in_face(context)?,
+            ShapeEnum::Face => self.check_in_face(context, pcurves)?,
             _ => BRepCheckStatus::NoError,
         };
         if status != BRepCheckStatus::NoError {

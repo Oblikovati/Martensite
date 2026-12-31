@@ -6,10 +6,10 @@ use super::face::BRepCheckFace;
 use super::face_wires::DataMapOfShapeBox2d;
 use super::status::BRepCheckStatus;
 use super::wire_closed::record;
-use crate::brep_top_adaptor::BRepTopAdaptorFClass2d;
+use crate::brep_top_adaptor::{BRepTopAdaptorFClass2d, FacePCurves};
 use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
 use martensite_tkbrep::topexp;
-use martensite_tkbrep::topods::{Edge, Face, Shape, Wire, face};
+use martensite_tkbrep::topods::{Edge, Face, Shape, ShapeIterator, Wire, face};
 use martensite_tkernel::ncollection::List;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
@@ -23,13 +23,17 @@ use martensite_tkmath::gp::Vector2;
 /// `ComputeWireUVBounds`: the 2d box of a closed wire whose pcurves are finite and
 /// within their curve bounds (`IsInside()` uses the original edge ranges, so a clamped
 /// box cannot safely reject the wire); `None` otherwise or for an open box.
-fn compute_wire_uv_bounds(face: &Face, wire: &Shape) -> Result<Option<BoundingBox2>, Failure> {
+fn compute_wire_uv_bounds(
+    face: &Face,
+    wire: &Shape,
+    mut pcurves: Option<&mut FacePCurves>,
+) -> Result<Option<BoundingBox2>, Failure> {
     if !BRepTool::is_closed(wire)? {
         return Ok(None);
     }
     let mut bounds = BoundingBox2::default();
     for shape in sub_shapes(wire, ShapeEnum::Edge)? {
-        let found = BRepTool::curve_on_face(&Edge::unchecked(shape), face)?;
+        let found = FacePCurves::resolve(pcurves.as_deref_mut(), &Edge::unchecked(shape), face)?;
         if found.pcurve.is_null() {
             return Ok(None);
         }
@@ -70,10 +74,11 @@ fn is_inside(
     hole: bool,
     classifier: &BRepTopAdaptorFClass2d,
     face: &Face,
+    mut pcurves: Option<&mut FacePCurves>,
 ) -> Result<bool, Failure> {
     for shape in sub_shapes(wire, ShapeEnum::Edge)? {
         let edge = Edge::unchecked(shape);
-        let found = BRepTool::curve_on_face(&edge, face)?;
+        let found = FacePCurves::resolve(pcurves.as_deref_mut(), &edge, face)?;
         let Some(parameter) = sample_parameter(&edge, (found.first, found.last))? else {
             continue;
         };
@@ -125,7 +130,11 @@ fn sample_parameter(edge: &Edge, (first, last): (f64, f64)) -> Result<Option<f64
 /// `CheckThin(w, f)`: a wire of two edges between the same two vertices whose pcurves
 /// run in opposite directions (or whose orientations differ) is a thin face, allowed to
 /// define a hole as the exterior wire.
-fn check_thin(wire: &Shape, face: &Face) -> Result<bool, Failure> {
+fn check_thin(
+    wire: &Shape,
+    face: &Face,
+    mut pcurves: Option<&mut FacePCurves>,
+) -> Result<bool, Failure> {
     let edges = sub_shapes(wire, ShapeEnum::Edge)?;
     if edges.len() != 2 {
         return Ok(false);
@@ -147,8 +156,8 @@ fn check_thin(wire: &Shape, face: &Face) -> Result<bool, Failure> {
     if !first_shared || !last_shared {
         return Ok(false);
     }
-    let pc1 = BRepTool::curve_on_face(&e1, face)?;
-    let pc2 = BRepTool::curve_on_face(&e2, face)?;
+    let pc1 = FacePCurves::resolve(pcurves.as_deref_mut(), &e1, face)?;
+    let pc2 = FacePCurves::resolve(pcurves, &e2, face)?;
     let (Some(c1), Some(c2)) = (pc1.pcurve.get(), pc2.pcurve.get()) else {
         return Ok(false);
     };
@@ -168,6 +177,14 @@ impl BRepCheckFace {
     /// bounds a hole and is recorded reversed); one wire must hold all the others, or
     /// none may hold any (`InvalidImbricationOfWires`); `checker.classify_wires(false)?`.
     pub fn classify_wires(&self, update: bool) -> Result<BRepCheckStatus, Failure> {
+        self.classify_wires_with_pcurves(update, None)
+    }
+
+    pub(super) fn classify_wires_with_pcurves(
+        &self,
+        update: bool,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let list = self.own_list()?;
         let (done, result) = {
             let fields = self.fields.read();
@@ -178,36 +195,65 @@ impl BRepCheckFace {
             return Ok(result);
         }
         self.fields.write().imbdone = true;
-        let status = self.intersect_wires(false)?;
+        let status = self.intersect_wires_with_pcurves(false, pcurves.as_deref_mut())?;
         self.fields.write().imbres = status;
         if status != BRepCheckStatus::NoError {
             record(&list, update, status);
             return Ok(status);
         }
-        let status = self.compute_classify_wires()?;
+        let status = self.compute_classify_wires(pcurves)?;
         self.fields.write().imbres = status;
         record(&list, update, status);
         Ok(status)
     }
 
-    fn compute_classify_wires(&self) -> Result<BRepCheckStatus, Failure> {
+    fn compute_classify_wires(
+        &self,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let nb_wire = self.fields.read().map_imb.extent();
         if nb_wire < 1 {
             return Ok(BRepCheckStatus::NoError);
         }
         let forward = face(&self.face().oriented(Orientation::Forward))?;
         let wires = sub_shapes(&forward, ShapeEnum::Wire)?;
+        if nb_wire == 1 && wires.len() == 1 {
+            self.nest_single_wire(&forward, &wires[0], pcurves)?;
+            return self.check_nesting(nb_wire);
+        }
         // Precomputed reliable UV bounds for a cheap rejection of disjoint wire pairs.
         let mut boxes = DataMapOfShapeBox2d::default();
         for wire in &wires {
-            if let Some(bounds) = compute_wire_uv_bounds(&forward, wire)? {
+            if let Some(bounds) = compute_wire_uv_bounds(&forward, wire, pcurves.as_deref_mut())? {
                 boxes.bind(wire.clone(), bounds);
             }
         }
         for wire1 in &wires {
-            self.nest_in(wire1, &wires, &boxes)?;
+            self.nest_in(wire1, &wires, &boxes, pcurves.as_deref_mut())?;
         }
         self.check_nesting(nb_wire)
+    }
+
+    fn nest_single_wire(
+        &self,
+        forward: &Face,
+        wire1: &Shape,
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<(), Failure> {
+        let classifier = if has_single_direct_wire_child(forward, wire1) {
+            BRepTopAdaptorFClass2d::with_pcurves(forward, precision::p_confusion(), pcurves)?
+        } else {
+            let mut new_face = face(&self.face().empty_copied()?)?;
+            new_face.set_orientation(Orientation::Forward);
+            BRepBuilder::default().add(&mut new_face, wire1)?;
+            BRepTopAdaptorFClass2d::with_pcurves(&new_face, precision::p_confusion(), pcurves)?
+        };
+        if classifier.perform_infinite_point()? != State::Out {
+            let mut fields = self.fields.write();
+            fields.map_imb.unbind(wire1);
+            fields.map_imb.bind(wire1.reversed(), List::default());
+        }
+        Ok(())
     }
 
     /// The wires inside `wire1`, recorded under it (reversed first when it is a hole).
@@ -216,11 +262,16 @@ impl BRepCheckFace {
         wire1: &Shape,
         wires: &[Shape],
         boxes: &DataMapOfShapeBox2d,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<(), Failure> {
         let mut new_face = face(&self.face().empty_copied()?)?;
         new_face.set_orientation(Orientation::Forward);
         BRepBuilder::default().add(&mut new_face, wire1)?;
-        let classifier = BRepTopAdaptorFClass2d::new(&new_face, precision::p_confusion())?;
+        let classifier = BRepTopAdaptorFClass2d::with_pcurves(
+            &new_face,
+            precision::p_confusion(),
+            pcurves.as_deref_mut(),
+        )?;
         let hole: bool = classifier.perform_infinite_point()? != State::Out;
         if hole {
             // The given wire defines a hole.
@@ -239,7 +290,7 @@ impl BRepCheckFace {
             {
                 continue;
             }
-            if is_inside(wire2, hole, &classifier, &new_face)? {
+            if is_inside(wire2, hole, &classifier, &new_face, pcurves.as_deref_mut())? {
                 self.fields
                     .write()
                     .map_imb
@@ -273,6 +324,14 @@ impl BRepCheckFace {
     /// orientation (unless it is a thin face) and the holes must be reversed; a finite
     /// face needs an outer wire; `checker.orientation_of_wires(false)?`.
     pub fn orientation_of_wires(&self, update: bool) -> Result<BRepCheckStatus, Failure> {
+        self.orientation_of_wires_with_pcurves(update, None)
+    }
+
+    pub(super) fn orientation_of_wires_with_pcurves(
+        &self,
+        update: bool,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
         let list = self.own_list()?;
         let infinite: bool = self.face().infinite()?;
         let (done, result) = {
@@ -284,13 +343,13 @@ impl BRepCheckFace {
             return Ok(result);
         }
         self.fields.write().oridone = true;
-        let status = self.classify_wires(false)?;
+        let status = self.classify_wires_with_pcurves(false, pcurves.as_deref_mut())?;
         self.fields.write().orires = status;
         if status != BRepCheckStatus::NoError {
             record(&list, update, status);
             return Ok(status);
         }
-        match self.compute_orientation_of_wires(infinite)? {
+        match self.compute_orientation_of_wires(infinite, pcurves)? {
             Some(status) => {
                 self.fields.write().orires = status;
                 record(&list, update, status);
@@ -324,6 +383,7 @@ impl BRepCheckFace {
     fn compute_orientation_of_wires(
         &self,
         infinite: bool,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<Option<BRepCheckStatus>, Failure> {
         let nb_wire = self.fields.read().map_imb.extent();
         let outer = self.outer_wire(infinite);
@@ -342,7 +402,7 @@ impl BRepCheckFace {
                     continue;
                 }
                 // The exterior wire defines a hole.
-                if check_thin(&wire, &face(&forward)?)? {
+                if check_thin(&wire, &face(&forward)?, pcurves.as_deref_mut())? {
                     return Ok(None);
                 }
                 return Ok(Some(BRepCheckStatus::BadOrientationOfSubshape));
@@ -369,4 +429,14 @@ impl BRepCheckFace {
                 no_such_object("BRepCheck_Face::OrientationOfWires: wire not in the map")
             })
     }
+}
+
+fn has_single_direct_wire_child(forward: &Face, wire1: &Shape) -> bool {
+    let mut iter = ShapeIterator::new(forward, true, true);
+    let Ok(first) = iter.value() else {
+        return false;
+    };
+    let matches = first.is_same(wire1);
+    iter.next();
+    matches && !iter.more()
 }

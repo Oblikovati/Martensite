@@ -1,6 +1,7 @@
 //! `ChoixUV`: among the edges leaving a vertex on a face, the one the wire goes on
 //! with (the smallest turning angle in 2d on a FORWARD face, the largest otherwise).
 use super::wire_closed::{is_distance_in_2d_tolerance, is_distance_in_3d_tolerance};
+use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
 use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
@@ -35,8 +36,12 @@ fn curve_dir_for_parameter(
 }
 
 /// The pcurve of `edge` on `face` with its range.
-fn pcurve_of(edge: &Edge, face: &Face) -> Result<(Handle<dyn Geom2dCurve>, f64, f64), Failure> {
-    let found = BRepTool::curve_on_face(edge, face)?;
+fn pcurve_of(
+    edge: &Edge,
+    face: &Face,
+    pcurves: Option<&mut FacePCurves>,
+) -> Result<(Handle<dyn Geom2dCurve>, f64, f64), Failure> {
+    let found = FacePCurves::resolve(pcurves, edge, face)?;
     Ok((found.pcurve, found.first, found.last))
 }
 
@@ -81,11 +86,12 @@ pub(super) fn choix_uv(
     edge: &Edge,
     face: &Face,
     list: &mut List<Shape>,
+    mut pcurves: Option<&mut FacePCurves>,
 ) -> Result<(), Failure> {
     list.retain(|shape| !edge.is_same(shape));
     let tol3d: f64 = BRepTool::vertex_tolerance(vertex)?;
     let surface = BRepAdaptorSurface::with_face(face, false)?;
-    let (c2d, first, last) = pcurve_of(edge, face)?;
+    let (c2d, first, last) = pcurve_of(edge, face, pcurves.as_deref_mut())?;
     if c2d.is_null() {
         // JAG 10.12.96
         return Ok(());
@@ -116,12 +122,27 @@ pub(super) fn choix_uv(
     };
     let candidates: Vec<Shape> = list.iter().cloned().collect();
     for (position, candidate) in candidates.iter().enumerate() {
-        let angle = candidate_angle(&pivot, candidate, face, &surface, tol3d, &mut choice)?;
+        let angle = candidate_angle(
+            &pivot,
+            candidate,
+            face,
+            &surface,
+            tol3d,
+            &mut choice,
+            pcurves.as_deref_mut(),
+        )?;
         if let Some(angle) = angle {
             choice.take(position + 1, angle, face.orientation());
         }
     }
-    let keep = choose(&pivot, &choice, (edge, face), &surface, (tol3d, list))?;
+    let keep = choose(
+        &pivot,
+        &choice,
+        (edge, face),
+        &surface,
+        (tol3d, list),
+        pcurves,
+    )?;
     match keep {
         Some(index) => keep_only(list, index),
         None => list.clear(),
@@ -131,6 +152,7 @@ pub(super) fn choix_uv(
 
 /// The turning angle from the pivot direction to `candidate`, `None` when the
 /// candidate is skipped (no pcurve, not at the pivot in 2d, null derivatives).
+#[allow(clippy::too_many_arguments)]
 fn candidate_angle(
     pivot: &Pivot,
     candidate: &Shape,
@@ -138,9 +160,10 @@ fn candidate_angle(
     surface: &BRepAdaptorSurface,
     tol3d: f64,
     choice: &mut Choice,
+    pcurves: Option<&mut FacePCurves>,
 ) -> Result<Option<f64>, Failure> {
     let edge = Edge::unchecked(candidate.clone());
-    let (c2d, first, last) = pcurve_of(&edge, face)?;
+    let (c2d, first, last) = pcurve_of(&edge, face, pcurves)?;
     if c2d.is_null() {
         return Ok(None);
     }
@@ -179,6 +202,7 @@ fn choose(
     (edge, face): (&Edge, &Face),
     surface: &BRepAdaptorSurface,
     (tol3d, list): (f64, &List<Shape>),
+    mut pcurves: Option<&mut FacePCurves>,
 ) -> Result<Option<usize>, Failure> {
     if choice.index_min != 0 {
         return Ok(Some(choice.index_min));
@@ -194,9 +218,22 @@ fn choose(
         return Ok(None);
     }
     // Closure in 3d.
-    let on_edge = BRepAdaptorCurve::with_edge_on_face(edge, face)?.value(pivot.parameter)?;
-    let on_found =
-        BRepAdaptorCurve::with_edge_on_face(&found, face)?.value(choice.last_parameter)?;
+    let (geom_surface, surface_loc) = match pcurves.as_deref() {
+        Some(cache) => (cache.surface().clone(), cache.location().clone()),
+        None => BRepTool::surface_with_location(face)?,
+    };
+    let pc_edge = FacePCurves::resolve(pcurves.as_deref_mut(), edge, face)?;
+    let pc_found = FacePCurves::resolve(pcurves, &found, face)?;
+    let on_edge =
+        BRepAdaptorCurve::from_edge_pcurve_on_surface(edge, &pc_edge, &geom_surface, &surface_loc)?
+            .value(pivot.parameter)?;
+    let on_found = BRepAdaptorCurve::from_edge_pcurve_on_surface(
+        &found,
+        &pc_found,
+        &geom_surface,
+        &surface_loc,
+    )?
+    .value(choice.last_parameter)?;
     if is_distance_in_3d_tolerance(&on_edge, &on_found, tol3d) {
         return Ok(Some(1));
     }
