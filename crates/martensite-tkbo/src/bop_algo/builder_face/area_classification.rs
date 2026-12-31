@@ -37,7 +37,7 @@ impl LoopClassification {
         context: &Context,
     ) -> Result<(), Failure> {
         let face = draft_face(wire, support)?;
-        if self.is_growth(wire, &face, context)? {
+        if self.is_growth(wire, &face, support, context)? {
             self.growths.push(face);
         } else {
             self.holes.add(face.into_shape());
@@ -45,12 +45,22 @@ impl LoopClassification {
         }
         Ok(())
     }
-    fn is_growth(&self, wire: &Shape, face: &Face, context: &Context) -> Result<bool, Failure> {
+    fn is_growth(
+        &self,
+        wire: &Shape,
+        face: &Face,
+        support: &FaceSupport,
+        context: &Context,
+    ) -> Result<bool, Failure> {
         if is_growth_wire(wire, &self.hole_edges) {
             return Ok(true);
         }
-        // The fast check gave no result: run the classification.
-        Ok(!context.fclass2d(face)?.read().is_hole())
+        let _ = context;
+        // Hole draft faces are never point-classified; check single-wire orientation directly.
+        Ok(!crate::int_tools::FClass2d::is_single_wire_hole(
+            face,
+            support.tolerance,
+        )?)
     }
 }
 

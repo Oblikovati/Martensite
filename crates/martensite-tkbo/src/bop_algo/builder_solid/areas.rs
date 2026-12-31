@@ -78,15 +78,16 @@ impl BuilderSolid {
             return Ok(());
         }
         if groups.holes.is_empty() {
-            return self.publish_growths(&groups.growths);
+            return self.publish_growths(&groups.growths, stage.context);
         }
         self.nested_holes(&groups, stage)
     }
 
-    fn publish_growths(&mut self, growths: &[Shape]) -> Result<(), Failure> {
+    fn publish_growths(&mut self, growths: &[Shape], context: &Context) -> Result<(), Failure> {
         for solid in growths {
             self.area.areas.append(solid.clone());
-            self.boxes.bind(solid.clone(), shape_box(solid)?);
+            self.boxes
+                .bind(solid.clone(), solid_box_from_context(solid, context)?);
         }
         Ok(())
     }
@@ -280,6 +281,21 @@ fn solid_of(shell: &Shape) -> Result<Shape, Failure> {
     let mut solid = solid.into_shape();
     builder.add(&mut solid, shell)?;
     Ok(solid)
+}
+
+fn solid_box_from_context(solid: &Shape, context: &Context) -> Result<BoundingBox3, Failure> {
+    let mut bounds = BoundingBox3::default();
+    let mut any_face = false;
+    for face in martensite_tkbrep::topexp::Explorer::new(solid, ShapeEnum::Face, ShapeEnum::Shape)?
+    {
+        any_face = true;
+        bounds.add_box(&context.bnd_box(&face)?.read());
+    }
+    if any_face {
+        Ok(bounds)
+    } else {
+        shape_box(solid)
+    }
 }
 
 fn shape_box(shape: &Shape) -> Result<BoundingBox3, Failure> {

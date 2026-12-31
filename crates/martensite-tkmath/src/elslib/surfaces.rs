@@ -27,14 +27,17 @@ pub trait CurvedSurface: ElementarySurface {
 }
 
 /// elslib::value overloads; `elslib::value(0.5,0.2,&sphere)`.
+#[inline]
 pub fn value<S: ElementarySurface>(u: f64, v: f64, surface: &S) -> Point3 {
     surface.value(u, v)
 }
 /// elslib::d0 overloads; `elslib::d0(0.5,0.2,&sphere)`.
+#[inline]
 pub fn d0<S: ElementarySurface>(u: f64, v: f64, surface: &S) -> Point3 {
     surface.d0(u, v)
 }
 /// elslib::d1 overloads; `elslib::d1(0.5,0.2,&sphere)`.
+#[inline]
 pub fn d1<S: ElementarySurface>(u: f64, v: f64, surface: &S) -> SurfaceD1 {
     surface.d1(u, v)
 }
@@ -58,12 +61,15 @@ pub fn parameters<S: ElementarySurface>(surface: &S, point: Point3) -> (f64, f64
 macro_rules! elementary_surface {
     ($surface:ty, ($($len:ident),*), $value:path, $d0:path, $d1:path, $dn:path, $parameters:path) => {
         impl ElementarySurface for $surface {
+            #[inline]
             fn value(&self, u: f64, v: f64) -> Point3 {
                 $value(u, v, self.position() $(, self.$len())*)
             }
+            #[inline]
             fn d0(&self, u: f64, v: f64) -> Point3 {
                 $d0(u, v, self.position() $(, self.$len())*)
             }
+            #[inline]
             fn d1(&self, u: f64, v: f64) -> SurfaceD1 {
                 $d1(u, v, self.position() $(, self.$len())*)
             }

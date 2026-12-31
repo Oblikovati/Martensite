@@ -6,6 +6,7 @@ use crate::gp::{Axis3, Point3, Vector3};
 pub type SurfaceD1 = (Point3, Vector3, Vector3);
 
 /// Plane point with the X and Y directions as derivatives; `plane_d1(1.0,2.0,frame)`.
+#[inline]
 pub fn plane_d1(u: f64, v: f64, position: Axis3) -> SurfaceD1 {
     let frame = Frame::of(position);
     (

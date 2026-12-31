@@ -89,13 +89,33 @@ impl BRepGPropUFunction {
         self.failure.take()
     }
 
+    /// True when inner U samples can share precomputed `sincos(u)` across `v` nodes.
+    #[inline]
+    pub(super) fn uses_u_sincos(&self) -> bool {
+        self.surface.uses_u_sincos()
+    }
+
+    pub(super) fn store_failure(&mut self, failure: Failure) {
+        self.failure = Some(failure);
+    }
+
     /// `VolumeValue(X, thePMP0, theS, theD1)`: the volume integrand, the point minus the
     /// vertex, and by plane the normal and distance factors (0 by point).
     #[inline]
     fn volume_value(&self, x: f64) -> Result<(f64, Xyz, f64, f64), Failure> {
-        let (point, normal) =
-            self.surface
-                .normal_with_v_sincos(x, self.v_param, self.v_sincos.0, self.v_sincos.1)?;
+        self.volume_value_with_u_sincos(x, None)
+    }
+
+    #[inline]
+    fn volume_value_with_u_sincos(
+        &self,
+        x: f64,
+        u_sincos: Option<(f64, f64)>,
+    ) -> Result<(f64, Xyz, f64, f64), Failure> {
+        let v_sc = self.needs_v_sincos.then_some(self.v_sincos);
+        let (point, normal) = self
+            .surface
+            .normal_with_trig(x, self.v_param, v_sc, u_sincos)?;
         let pmp0 = point.xyz() - self.vertex.xyz();
         if self.is_by_point {
             return Ok((pmp0.dot(*normal.xyz()), pmp0, 0.0, 0.0));
@@ -104,6 +124,54 @@ impl BRepGPropUFunction {
         let s = normal.x() * c[0] + normal.y() * c[1] + normal.z() * c[2];
         let d1 = pmp0.x() * c[0] + pmp0.y() * c[1] + pmp0.z() * c[2] - c[3];
         Ok((s * d1, pmp0, s, d1))
+    }
+
+    /// Evaluates all 10 `VALUE_TYPES` integrands from one surface sample with bit-identical
+    /// arithmetic to single-component `Function::value`.
+    #[inline]
+    pub(super) fn all_values(
+        &self,
+        x: f64,
+        u_sincos: Option<(f64, f64)>,
+    ) -> Result<[f64; 10], Failure> {
+        const AXES: [(usize, usize, bool); 6] = [
+            (1, 2, true),
+            (0, 2, true),
+            (0, 1, true),
+            (0, 1, false),
+            (0, 2, false),
+            (1, 2, false),
+        ];
+        let (f, pmp0, s, d1) = self.volume_value_with_u_sincos(x, u_sincos)?;
+        let p = [pmp0.x(), pmp0.y(), pmp0.z()];
+        let c = &self.coeffs;
+        let mut out = [0.0; 10];
+        out[0] = f;
+        for axis in 0..3 {
+            out[axis + 1] = if self.is_by_point {
+                f * p[axis]
+            } else {
+                f * (p[axis] - 0.5 * c[axis] * d1)
+            };
+        }
+        for (idx, &(first, second, is_moment)) in AXES.iter().enumerate() {
+            out[4 + idx] = if self.is_by_point {
+                let (p1, p2) = (p[first] - c[first], p[second] - c[second]);
+                if is_moment {
+                    f * (p1 * p1 + p2 * p2)
+                } else {
+                    f * (-p1 * p2)
+                }
+            } else {
+                plane_inertia(
+                    (p[first], p[second]),
+                    (c[first], c[second]),
+                    (s, d1),
+                    is_moment,
+                )
+            };
+        }
+        Ok(out)
     }
 
     /// `CenterMassValue(X, F)`: the integrand of a centre coordinate.

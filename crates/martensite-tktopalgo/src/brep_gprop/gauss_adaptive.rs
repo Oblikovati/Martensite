@@ -106,14 +106,6 @@ impl Intervals {
         count + 1
     }
 
-    /// The `Mass` of every interval set to 0 and the errors zeroed.
-    pub(super) fn reset(&mut self) {
-        self.inertia
-            .iter_mut()
-            .for_each(|inertia| inertia.mass = 0.0);
-        self.error.iter_mut().for_each(|error| *error = 0.0);
-    }
-
     /// The bisection step of the loop: the next interval `j` (1-based count) is the
     /// first one while `j` does not pass `end`, else the upper half of the interval of
     /// largest error; the pair of intervals to compute.
@@ -121,7 +113,7 @@ impl Intervals {
         if j <= end {
             return [j - 1, 0];
         }
-        let worst = max_element(&self.error);
+        let worst = max_element(&self.error[..j - 1]);
         self.first[j - 1] = (self.first[worst] + self.second[worst]) * 0.5;
         self.second[j - 1] = self.second[worst];
         self.second[worst] = self.first[j - 1];

@@ -2,11 +2,13 @@
 use super::Class2dResult;
 use martensite_tkernel::precision::p_confusion;
 
-/// Normalized vertices with the first vertex repeated at index `count`.
+/// Normalized vertices with the first vertex repeated at index `count`, plus their
+/// finite normalized bounding box `[min_x, max_x, min_y, max_y]` when representable.
 #[derive(Clone, Debug, Default)]
 pub(super) struct NormalizedPolygon {
     pub(super) xs: Vec<f64>,
     pub(super) ys: Vec<f64>,
+    pub(super) bounds: Option<[f64; 4]>,
 }
 
 /// Crossing counter shared by both scans; it keeps the previous-vertex state.
@@ -53,6 +55,18 @@ impl NormalizedPolygon {
     /// Number of polygon vertices (the closing copy excluded).
     pub(super) fn count(&self) -> usize {
         self.xs.len().saturating_sub(1)
+    }
+
+    /// True when `(px, py)` and all four tolerance corners lie strictly outside the
+    /// normalized polygon's bounding box (padded by 4 ULPs for edge interpolation).
+    #[inline]
+    pub(super) fn is_outside_bounds(&self, px: f64, py: f64, tol_u: f64, tol_v: f64) -> bool {
+        let Some([min_x, max_x, min_y, max_y]) = self.bounds else {
+            return false;
+        };
+        let pad_u = tol_u + 4.0 * f64::EPSILON * min_x.abs().max(max_x.abs()).max(1.0);
+        let pad_v = tol_v + 4.0 * f64::EPSILON * min_y.abs().max(max_y.abs()).max(1.0);
+        px < min_x - pad_u || px > max_x + pad_u || py < min_y - pad_v || py > max_y + pad_v
     }
 
     /// Class2d::internal_si_dans: odd crossings of the +X ray mean inside.

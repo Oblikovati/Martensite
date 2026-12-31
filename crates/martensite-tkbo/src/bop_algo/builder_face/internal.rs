@@ -248,21 +248,29 @@ pub(super) fn is_inside(shape: &Shape, face: &Shape, context: &Context) -> Resul
         IndexedMap::with_hasher(ShapeMapHasher, 1);
     topexp::map_shapes_of_type(face, ShapeEnum::Edge, &mut face_edges)?;
     let face = Face::unchecked(face.clone());
-    let classifier = context.fclass2d(&face)?;
+    is_inside_with_edges(shape, &face, &face_edges, context)
+}
+
+pub(super) fn is_inside_with_edges(
+    shape: &Shape,
+    face: &Face,
+    face_edges: &IndexedMap<Shape, ShapeMapHasher>,
+    context: &Context,
+) -> Result<bool, Failure> {
     for edge in Explorer::new(shape, ShapeEnum::Edge, ShapeEnum::Shape)? {
         let edge = Edge::unchecked(edge);
         if BRepTool::degenerated(&edge)? {
             continue;
         }
         if face_edges.contains(&edge) {
-            // The face contains the edge, so the shape cannot be inside it.
             return Ok(false);
         }
-        let found = BRepTool::curve_on_face(&edge, &face)?;
+        let found = BRepTool::curve_on_face(&edge, face)?;
         let Some(pcurve) = found.pcurve.get() else {
             continue;
         };
         let point = pcurve.value((found.first + found.last) / 2.)?;
+        let classifier = context.fclass2d(face)?;
         return Ok(classifier.read().perform(point, true)? == State::In);
     }
     Ok(false)

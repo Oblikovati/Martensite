@@ -34,10 +34,12 @@ pub trait ThirdDerivativeCurve: SecondDerivativeCurve {
 }
 
 /// elclib::value overloads; `elclib::value(0.5,&circle)`.
+#[inline]
 pub fn value<C: ElementaryCurve>(u: f64, curve: &C) -> C::Point {
     curve.value(u)
 }
 /// elclib::d1 overloads; `elclib::d1(0.5,&circle)`.
+#[inline]
 pub fn d1<C: ElementaryCurve>(u: f64, curve: &C) -> (C::Point, C::Vector) {
     curve.d1(u)
 }
@@ -68,9 +70,11 @@ macro_rules! elementary_curve {
         impl ElementaryCurve for $curve {
             type Point = $point;
             type Vector = $vector;
+            #[inline]
             fn value(&self, u: f64) -> $point {
                 $value(u, self.$place() $(, self.$len())*)
             }
+            #[inline]
             fn d1(&self, u: f64) -> ($point, $vector) {
                 $d1(u, self.$place() $(, self.$len())*)
             }

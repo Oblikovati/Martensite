@@ -140,8 +140,8 @@ impl BOPAlgoBuilder {
         }
     }
 
-    /// Adds the own internal parts of the solids to `internal` and maps the sub-shapes of
-    /// the solid splits (or untouched solids) to their ancestors.
+    /// Adds the own internal parts of the solids to `internal` and, only when at least one
+    /// internal or free part exists, maps the sub-shapes of the solid splits to their ancestors.
     fn solid_parts(
         &self,
         structure: &DataStructure,
@@ -149,12 +149,7 @@ impl BOPAlgoBuilder {
         scope: &ProgressScope<'_>,
         observed: &ProgressCancellation,
     ) -> Result<Option<SolidParts>, Failure> {
-        let mut parts = SolidParts {
-            solids: Vec::new(),
-            connections: IndexedDataMapOfShapeListOfShape::default(),
-            originals: Map::with_hasher(ShapeMapHasher, 100),
-        };
-        let mut fence: Map<Shape, ShapeMapHasher> = Map::with_hasher(ShapeMapHasher, 100);
+        let mut source_solids = Vec::new();
         for index in 0..structure.nb_source_shapes() {
             let info = structure.shape_info(index)?;
             if info.shape_type() != ShapeEnum::Solid {
@@ -163,10 +158,22 @@ impl BOPAlgoBuilder {
             if observe_user_break(self.options(), scope, observed) {
                 return Ok(None);
             }
-            let solid = info.shape();
-            for own in own_internal_shapes(solid).iter() {
+            let solid = info.shape().clone();
+            for own in own_internal_shapes(&solid).iter() {
                 self.add_images(own, internal);
             }
+            source_solids.push(solid);
+        }
+        if internal.is_empty() {
+            return Ok(None);
+        }
+        let mut parts = SolidParts {
+            solids: Vec::new(),
+            connections: IndexedDataMapOfShapeListOfShape::default(),
+            originals: Map::with_hasher(ShapeMapHasher, 100),
+        };
+        let mut fence: Map<Shape, ShapeMapHasher> = Map::with_hasher(ShapeMapHasher, 100);
+        for solid in &source_solids {
             let splits: Vec<Shape> = match self.images.seek(solid) {
                 Some(splits) => splits.iter().cloned().collect(),
                 None => vec![solid.clone()],

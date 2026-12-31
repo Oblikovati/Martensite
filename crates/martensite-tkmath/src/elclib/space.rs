@@ -38,6 +38,7 @@ fn degenerate_focal(focal: f64) -> bool {
 }
 
 /// Point at `u` along an axis, `origin + u·direction`; `line_value(2.0,axis)`.
+#[inline]
 pub fn line_value(u: f64, position: Axis1) -> Point3 {
     let (direction, origin) = (Xyz::from(position.direction()), position.location().xyz());
     Point3::from(direction * u + origin)
@@ -72,6 +73,7 @@ pub fn parabola_value(u: f64, position: Axis2, focal: f64) -> Point3 {
 }
 
 /// Point and unit tangent of a line; `line_d1(2.0,axis)`.
+#[inline]
 pub fn line_d1(u: f64, position: Axis1) -> SpaceD1 {
     let direction = Xyz::from(position.direction());
     (

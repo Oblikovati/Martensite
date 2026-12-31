@@ -37,6 +37,7 @@ fn degenerate_focal(focal: f64) -> bool {
 }
 
 /// Point at `u` along a planar axis; `line_value_2d(2.0,axis)`.
+#[inline]
 pub fn line_value_2d(u: f64, position: Axis2d) -> Point2 {
     Point2::from(position.direction().xy() * u + position.location().xy())
 }

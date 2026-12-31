@@ -174,7 +174,7 @@ impl BRepClass3dSolidExplorer {
         surface: &BRepAdaptorSurface,
         rectangle: UvRectangle,
     ) -> Result<bool, Failure> {
-        if let Some(intersector) = self.my_map_of_inter.seek(face) {
+        if let Some(intersector) = self.seek_intersector(face)? {
             let mut search = GridSearch {
                 explorer: self,
                 intersector,

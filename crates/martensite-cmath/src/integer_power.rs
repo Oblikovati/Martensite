@@ -12,6 +12,7 @@
 /// assert_eq!(martensite_cmath::powi(3.0, 4), 81.0);
 /// assert_eq!(martensite_cmath::powi(2.0, -2), 0.25);
 /// ```
+#[inline]
 pub fn powi(x: f64, n: i32) -> f64 {
     observed!(powi(x, n) => repeated_squaring(x, n))
 }

@@ -2,6 +2,7 @@
 //! Gauss-Kronrod volume properties, itself the inner U integral.
 use super::face::BRepGPropFace;
 use super::ufunction::BRepGPropUFunction;
+use super::vinert_gk_memo::{EdgeSampleMemo, INV_SQRT_3, MemoizedUFunction};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::epsilon;
@@ -42,6 +43,8 @@ pub struct BRepGPropTFunction {
     evaluations: usize,
     exhausted: bool,
     failure: Option<Failure>,
+    memo: Option<EdgeSampleMemo>,
+    active_slot: Option<usize>,
 }
 
 impl BRepGPropTFunction {
@@ -82,6 +85,8 @@ impl BRepGPropTFunction {
             evaluations: 0,
             exhausted: false,
             failure: None,
+            memo: None,
+            active_slot: None,
         }
     }
 
@@ -114,6 +119,22 @@ impl BRepGPropTFunction {
     /// `SetValueType(aType)`: also the type of the U function; `f.set_value_type(t)`.
     pub fn set_value_type(&mut self, value_type: ValueType) {
         self.value_type = value_type;
+        self.active_slot = None;
+        self.u_function.set_value_type(value_type);
+    }
+
+    pub(super) fn set_edge_memo(&mut self, mut memo: EdgeSampleMemo) {
+        memo.clear();
+        self.memo = Some(memo);
+    }
+
+    pub(super) fn take_edge_memo(&mut self) -> Option<EdgeSampleMemo> {
+        self.memo.take()
+    }
+
+    pub(super) fn set_indexed_value_type(&mut self, slot: usize, value_type: ValueType) {
+        self.value_type = value_type;
+        self.active_slot = Some(slot);
         self.u_function.set_value_type(value_type);
     }
 
@@ -189,7 +210,14 @@ impl BRepGPropTFunction {
             self.exhausted = true;
             return Ok(None);
         }
-        let (p2d, v2d) = self.surface.d12d(x)?;
+        let t_bits = x.to_bits();
+        let (p2d, v2d) = match self.memo.as_mut() {
+            Some(memo) => {
+                let surface = &self.surface;
+                memo.outer_d12d(t_bits, || surface.d12d(x))?
+            }
+            None => self.surface.d12d(x)?,
+        };
         let u_max = p2d.x();
         // #386: a narrow trim still has measure; quadrature owns its error budget.
         if u_max <= self.u_min {
@@ -203,29 +231,72 @@ impl BRepGPropTFunction {
         if abs_coeff <= precision::angular() {
             return Ok(Some(0.));
         }
-        let result = if let Some(order) = self.cached_u_order {
-            let stack_knots = [self.u_min, u_max];
-            let start = std::cmp::min(15, order + 1).max(5);
-            self.u_integrals(&stack_knots, start)?
-        } else {
-            let knots = self.surface.get_u_knots(self.u_min, u_max)?;
-            let knots_slice = knots.as_slice();
-            let start = std::cmp::min(
-                15,
-                self.surface.u_integration_order()? / (knots_slice.len() as i32 - 1) + 1,
-            )
-            .max(5);
-            self.u_integrals(knots_slice, start)?
-        };
+        if self.can_use_planar_u_exact(u_max, p2d.y()) {
+            let Some(val) = self.planar_u_exact(t_bits, u_max)? else {
+                return Ok(None);
+            };
+            return Ok(Some(self.account(val * coeff, 0.0)));
+        }
+        let result = self.nonplanar_u_integral(u_max, t_bits)?;
         let Some((value, local_err)) = result else {
             return Ok(None);
         };
         Ok(Some(self.account(value * coeff, local_err * abs_coeff)))
     }
 
+    #[inline]
+    fn can_use_planar_u_exact(&self, u_max: f64, v: f64) -> bool {
+        self.surface.is_cached_plane()
+            && self.u_min.is_finite()
+            && u_max.is_finite()
+            && v.is_finite()
+    }
+
+    fn planar_u_exact(&mut self, t_bits: u64, u_max: f64) -> Result<Option<f64>, Failure> {
+        if let (Some(memo), Some(slot)) = (self.memo.as_mut(), self.active_slot) {
+            let val =
+                memo.planar_u_integral(&self.u_function, t_bits, slot, (self.u_min, u_max))?;
+            return Ok(Some(val));
+        }
+        let (um, ur) = (0.5 * (u_max + self.u_min), 0.5 * (u_max - self.u_min));
+        let du = ur * INV_SQRT_3;
+        let (mut left, mut right) = (0.0, 0.0);
+        let ok =
+            self.u_function.value(um - du, &mut left) && self.u_function.value(um + du, &mut right);
+        if let Some(failure) = self.u_function.take_failure() {
+            return Err(failure);
+        }
+        Ok(ok.then_some(ur * (left + right)))
+    }
+
+    fn nonplanar_u_integral(
+        &mut self,
+        u_max: f64,
+        t_bits: u64,
+    ) -> Result<Option<(f64, f64)>, Failure> {
+        if let Some(order) = self.cached_u_order {
+            let stack_knots = [self.u_min, u_max];
+            let start = std::cmp::min(15, order + 1).max(5);
+            return self.u_integrals(&stack_knots, start, t_bits);
+        }
+        let knots = self.surface.get_u_knots(self.u_min, u_max)?;
+        let knots_slice = knots.as_slice();
+        let start = std::cmp::min(
+            15,
+            self.surface.u_integration_order()? / (knots_slice.len() as i32 - 1) + 1,
+        )
+        .max(5);
+        self.u_integrals(knots_slice, start, t_bits)
+    }
+
     /// The U integrals over every knot span of positive width, with `start` Kronrod points
     /// and 1000 iterations at most; `None` when one is not done.
-    fn u_integrals(&mut self, knots: &[f64], start: i32) -> Result<Option<(f64, f64)>, Failure> {
+    fn u_integrals(
+        &mut self,
+        knots: &[f64],
+        start: i32,
+        t_bits: u64,
+    ) -> Result<Option<(f64, f64)>, Failure> {
         let mut integral = KronrodSingleIntegration::default();
         integral.set_absolute_floor(self.absolute_floor);
         let (mut value, mut local_err) = (0., 0.);
@@ -233,14 +304,31 @@ impl BRepGPropTFunction {
             if span[1] <= span[0] {
                 continue;
             }
-            integral.perform_with_tolerance(
-                &mut self.u_function,
-                span[0],
-                span[1],
-                start,
-                self.tolerance,
-                self.max_inner_iterations,
-            );
+            if let (Some(memo), Some(slot)) = (self.memo.as_mut(), self.active_slot) {
+                let mut wrapped = MemoizedUFunction {
+                    u_func: &mut self.u_function,
+                    memo,
+                    t_bits,
+                    slot,
+                };
+                integral.perform_with_tolerance(
+                    &mut wrapped,
+                    span[0],
+                    span[1],
+                    start,
+                    self.tolerance,
+                    self.max_inner_iterations,
+                );
+            } else {
+                integral.perform_with_tolerance(
+                    &mut self.u_function,
+                    span[0],
+                    span[1],
+                    start,
+                    self.tolerance,
+                    self.max_inner_iterations,
+                );
+            }
             if let Some(failure) = self.u_function.take_failure() {
                 return Err(failure);
             }

@@ -69,6 +69,14 @@ impl FaceCheck<'_> {
 
     /// The face surface moved by the face location (eap occ332).
     fn moved_surface(&self) -> Result<Handle<dyn GeomSurface>, Failure> {
+        if self.surface.is_null() {
+            return Err(null_object(
+                "BRepCheck_Edge::InContext: face without surface",
+            ));
+        }
+        if self.face_location.is_identity() {
+            return Ok(self.surface.clone());
+        }
         let transform: Transform3 = self.face_location.transformation();
         Ok(self
             .surface

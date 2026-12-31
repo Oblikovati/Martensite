@@ -1,6 +1,6 @@
 //! `BRepCheck_Face::IntersectWires`: two wires of a face must not intersect in 2d,
 //! except at their common vertices (the non-manifold case).
-use super::errors::type_mismatch;
+use super::errors::no_such_object;
 use super::explore::sub_shapes;
 use super::face::BRepCheckFace;
 use super::status::BRepCheckStatus;
@@ -10,9 +10,10 @@ use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
 use martensite_tkbrep::toptools::MapOfShape;
-use martensite_tkernel::ncollection::{DataMap, List};
-use martensite_tkernel::standard::Failure;
+use martensite_tkernel::ncollection::List;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
+use martensite_tkg2d::geom2d::Geom2dCurve;
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
@@ -22,12 +23,23 @@ use martensite_tkgeombase::bnd_lib::Add2dCurve;
 use martensite_tkmath::bnd::BoundingBox2;
 use martensite_tkmath::gp::Point3;
 
-/// `DataMapOfShapeBox2d`: the 2d boxes of the edges and wires (the default hasher, so
-/// the orientation counts).
-pub(super) type DataMapOfShapeBox2d = DataMap<Shape, BoundingBox2>;
-
 /// `Inter2dTol`: the tolerance of the 2d intersections of two wires.
 const INTER2D_TOL: f64 = 1.0e-10;
+
+struct PreparedEdge {
+    edge: Edge,
+    pcurve: Handle<dyn Geom2dCurve>,
+    range: (f64, f64),
+    bounds: BoundingBox2,
+}
+
+struct PreparedWire {
+    wire: Shape,
+    bounds: BoundingBox2,
+    edges: Vec<PreparedEdge>,
+}
+
+type LoadedPCurve = (Handle<dyn Geom2dCurve>, (f64, f64));
 
 /// `C.Load(pcurve)` of `edge` on `face`, and its range clamped to the curve bounds
 /// ("to avoid exception in Segment if C1 is BSpline - IFV"); Standard_NullObject for an
@@ -37,7 +49,7 @@ fn load_pcurve(
     edge: &Edge,
     face: &Face,
     pcurves: Option<&mut FacePCurves>,
-) -> Result<(f64, f64), Failure> {
+) -> Result<LoadedPCurve, Failure> {
     let found = FacePCurves::resolve(pcurves, edge, face)?;
     adaptor.load(&found.pcurve)?;
     let (mut first, mut last) = (found.first, found.last);
@@ -47,29 +59,41 @@ fn load_pcurve(
     if adaptor.last_parameter()? < last {
         last = adaptor.last_parameter()?;
     }
-    Ok((first, last))
+    Ok((found.pcurve, (first, last)))
 }
 
-/// The boxes of every edge and wire of `face`.
-fn wire_boxes(
+/// Precomputes every wire's edges, pcurves, clamped ranges, and 2d boxes once.
+fn prepare_wires(
     face: &Face,
     mut pcurves: Option<&mut FacePCurves>,
-) -> Result<DataMapOfShapeBox2d, Failure> {
-    let mut boxes = DataMapOfShapeBox2d::default();
+) -> Result<Vec<PreparedWire>, Failure> {
+    let raw_wires = sub_shapes(face, ShapeEnum::Wire)?;
+    let mut prepared = Vec::with_capacity(raw_wires.len());
     let adaptor = Geom2dAdaptorCurve::default();
-    for wire in sub_shapes(face, ShapeEnum::Wire)? {
+    for wire in raw_wires {
+        let raw_edges = sub_shapes(&wire, ShapeEnum::Edge)?;
         let mut wire_box = BoundingBox2::default();
-        for shape in sub_shapes(&wire, ShapeEnum::Edge)? {
+        let mut edges = Vec::with_capacity(raw_edges.len());
+        for shape in raw_edges {
             let edge = Edge::unchecked(shape);
-            let (first, last) = load_pcurve(&adaptor, &edge, face, pcurves.as_deref_mut())?;
+            let (pcurve, range) = load_pcurve(&adaptor, &edge, face, pcurves.as_deref_mut())?;
             let mut edge_box = BoundingBox2::default();
-            Add2dCurve::add_adaptor_range(&adaptor, first, last, 0.0, &mut edge_box)?;
-            boxes.bind(edge.into_shape(), edge_box.clone());
+            Add2dCurve::add_adaptor_range(&adaptor, range.0, range.1, 0.0, &mut edge_box)?;
             wire_box.add_box(&edge_box);
+            edges.push(PreparedEdge {
+                edge,
+                pcurve,
+                range,
+                bounds: edge_box,
+            });
         }
-        boxes.bind(wire, wire_box);
+        prepared.push(PreparedWire {
+            wire,
+            bounds: wire_box,
+            edges,
+        });
     }
-    Ok(boxes)
+    Ok(prepared)
 }
 
 fn validate_single_wire_pcurves(
@@ -85,6 +109,29 @@ fn validate_single_wire_pcurves(
         }
     }
     Ok(())
+}
+
+fn boxes_may_overlap(a: &BoundingBox2, b: &BoundingBox2) -> bool {
+    a.is_void() || b.is_void() || !a.is_out_box(b)
+}
+
+/// Fast check before building `BRepAdaptorSurface` or `CommonPoints`: returns true only
+/// when at least one distinct `(edge1, edge2)` pair has overlapping 2d bounding boxes.
+fn wires_have_overlapping_edges(w1: &PreparedWire, w2: &PreparedWire) -> bool {
+    if !boxes_may_overlap(&w1.bounds, &w2.bounds) {
+        return false;
+    }
+    for e1 in &w1.edges {
+        if !boxes_may_overlap(&e1.bounds, &w2.bounds) {
+            continue;
+        }
+        for e2 in &w2.edges {
+            if !e1.edge.is_same(&e2.edge) && boxes_may_overlap(&e1.bounds, &e2.bounds) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The common vertices of two wires and their points on the surface.
@@ -118,8 +165,6 @@ impl CommonPoints {
         Ok(Self { vertices, points })
     }
 
-    /// Whether `point` is within the tolerance of a common vertex plus 1e-8 (the
-    /// possible tolerance of the intersection point).
     fn holds(&self, point: &Point3) -> Result<bool, Failure> {
         for (vertex, common) in self.vertices.iter().zip(&self.points) {
             let tolv: f64 = BRepTool::vertex_tolerance(vertex)? + 1.0e-8;
@@ -129,140 +174,7 @@ impl CommonPoints {
         }
         Ok(false)
     }
-}
 
-/// The 2d intersection of two wires of the face.
-struct WirePair<'a> {
-    face: &'a Face,
-    boxes: &'a DataMapOfShapeBox2d,
-    surface: BRepAdaptorSurface,
-    common: CommonPoints,
-}
-
-impl WirePair<'_> {
-    /// The box of `edge`: the recorded one, else the box of its range.
-    fn edge_box(
-        &self,
-        edge: &Edge,
-        adaptor: &Geom2dAdaptorCurve,
-        range: (f64, f64),
-    ) -> Result<BoundingBox2, Failure> {
-        let mut edge_box = BoundingBox2::default();
-        if let Some(found) = self.boxes.seek(edge) {
-            edge_box = found.clone();
-        }
-        if edge_box.is_void() {
-            Add2dCurve::add_adaptor_range(adaptor, range.0, range.1, 0.0, &mut edge_box)?;
-        }
-        Ok(edge_box)
-    }
-
-    /// `Intersect(wir1, wir2, F, theMapEdgeBox)`.
-    fn intersect(
-        &self,
-        wire1: &Shape,
-        wire2: &Shape,
-        mut pcurves: Option<&mut FacePCurves>,
-    ) -> Result<bool, Failure> {
-        let (c1, c2) = (Geom2dAdaptorCurve::default(), Geom2dAdaptorCurve::default());
-        let mut inter = GInter::new();
-        let first = sub_shapes(wire1, ShapeEnum::Edge)?;
-        if first.is_empty() {
-            return Ok(false);
-        }
-        let second = sub_shapes(wire2, ShapeEnum::Edge)?;
-        for s1 in first {
-            let edge1 = Edge::unchecked(s1);
-            let range1 = load_pcurve(&c1, &edge1, self.face, pcurves.as_deref_mut())?;
-            let box1 = self.edge_box(&edge1, &c1, range1)?;
-            for s2 in &second {
-                if edge1.is_same(s2) {
-                    continue;
-                }
-                // wire_boxes already read this exact occurrence's pcurve and range.
-                // Use the same non-void bounds before loading another adaptor for the pair.
-                if !box1.is_void()
-                    && self
-                        .boxes
-                        .seek(s2)
-                        .is_some_and(|bounds| !bounds.is_void() && box1.is_out_box(bounds))
-                {
-                    continue;
-                }
-                let edge2 = Edge::unchecked(s2.clone());
-                let range2 = load_pcurve(&c2, &edge2, self.face, pcurves.as_deref_mut())?;
-                let box2 = self.edge_box(&edge2, &c2, range2)?;
-                if box1.is_out_box(&box2) {
-                    continue;
-                }
-                let d1 = self.domain(&edge1, range1)?;
-                let d2 = self.domain(&edge2, range2)?;
-                inter.perform(&c1, &d1, &c2, &d2, INTER2D_TOL, INTER2D_TOL)?;
-                if let Some(found) = self.verdict(&inter)? {
-                    return Ok(found);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    fn domain(&self, edge: &Edge, (first, last): (f64, f64)) -> Result<Domain, Failure> {
-        let (pfirst, plast) = BRepTool::uv_points_on_face(edge, self.face)?;
-        let mut domain = Domain::new();
-        domain.set_values(pfirst, first, INTER2D_TOL, plast, last, INTER2D_TOL);
-        Ok(domain)
-    }
-
-    /// The answer of one edge pair: `Some(true)` for an intersection outside the
-    /// common vertices (or a failed intersection), `Some(false)` when all segments or
-    /// points are at common vertices, `None` without results.
-    fn verdict(&self, inter: &GInter) -> Result<Option<bool>, Failure> {
-        if !inter.is_done() {
-            return Ok(Some(true));
-        }
-        let nb_segments = inter.nb_segments()?;
-        if nb_segments > 0 {
-            if self.common.points.is_empty() {
-                return Ok(Some(true));
-            }
-            let mut coincident = 0;
-            for i in 1..=nb_segments {
-                let segment = inter.segment(i)?;
-                if !segment.has_first_point() || !segment.has_last_point() {
-                    return Ok(Some(true));
-                }
-                let first = segment.first_point()?.value();
-                let last = segment.last_point()?.value();
-                let first3d = self.surface.value(first.x(), first.y())?;
-                let last3d = self.surface.value(last.x(), last.y())?;
-                if self.common.holds_either(&first3d, &last3d)? {
-                    coincident += 1;
-                }
-            }
-            return Ok(Some(coincident != nb_segments));
-        }
-        let nb_points = inter.nb_points()?;
-        if nb_points == 0 {
-            return Ok(None);
-        }
-        if self.common.points.is_empty() {
-            return Ok(Some(true));
-        }
-        let mut coincident = 0;
-        for i in 1..=nb_points {
-            let uv = inter.point(i)?.value();
-            let point = self.surface.value(uv.x(), uv.y())?;
-            if self.common.holds(&point)? {
-                coincident += 1;
-            }
-        }
-        Ok(Some(coincident != nb_points))
-    }
-}
-
-impl CommonPoints {
-    /// Whether one of the segment ends is `IsEqual` to a common vertex point within the
-    /// tolerance of that vertex (the first vertex matching either end counts).
     fn holds_either(&self, first: &Point3, last: &Point3) -> Result<bool, Failure> {
         for (vertex, common) in self.vertices.iter().zip(&self.points) {
             let tolv: f64 = BRepTool::vertex_tolerance(vertex)?;
@@ -272,6 +184,129 @@ impl CommonPoints {
         }
         Ok(false)
     }
+}
+
+struct WirePair<'a> {
+    face: &'a Face,
+    surface: &'a BRepAdaptorSurface,
+    wire1: &'a PreparedWire,
+    wire2: &'a PreparedWire,
+    common: Option<CommonPoints>,
+}
+
+impl WirePair<'_> {
+    fn common_points(&mut self) -> Result<&CommonPoints, Failure> {
+        if self.common.is_none() {
+            self.common = Some(CommonPoints::of(
+                &self.wire1.wire,
+                &self.wire2.wire,
+                self.face,
+                self.surface,
+            )?);
+        }
+        self.common
+            .as_ref()
+            .ok_or_else(|| no_such_object("BRepCheck_Face::IntersectWires: missing common points"))
+    }
+
+    fn intersect(&mut self) -> Result<bool, Failure> {
+        if self.wire1.edges.is_empty() || self.wire2.edges.is_empty() {
+            return Ok(false);
+        }
+        let (c1, c2) = (Geom2dAdaptorCurve::default(), Geom2dAdaptorCurve::default());
+        let mut inter = GInter::new();
+        for e1 in &self.wire1.edges {
+            if !boxes_may_overlap(&e1.bounds, &self.wire2.bounds) {
+                continue;
+            }
+            let mut c1_loaded = false;
+            let mut d1_cached: Option<Domain> = None;
+            for e2 in &self.wire2.edges {
+                if e1.edge.is_same(&e2.edge) || !boxes_may_overlap(&e1.bounds, &e2.bounds) {
+                    continue;
+                }
+                if !c1_loaded {
+                    c1.load(&e1.pcurve)?;
+                    c1_loaded = true;
+                }
+                let d1 = match d1_cached.as_ref() {
+                    Some(dom) => dom,
+                    None => d1_cached.insert(edge_domain(self.face, &e1.edge, e1.range)?),
+                };
+                c2.load(&e2.pcurve)?;
+                let d2 = edge_domain(self.face, &e2.edge, e2.range)?;
+                inter.perform(&c1, d1, &c2, &d2, INTER2D_TOL, INTER2D_TOL)?;
+                if let Some(found) = self.verdict(&inter)? {
+                    return Ok(found);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn verdict(&mut self, inter: &GInter) -> Result<Option<bool>, Failure> {
+        if !inter.is_done() {
+            return Ok(Some(true));
+        }
+        let nb_segments = inter.nb_segments()?;
+        if nb_segments > 0 {
+            return self.segments_verdict(inter, nb_segments);
+        }
+        let nb_points = inter.nb_points()?;
+        if nb_points == 0 {
+            return Ok(None);
+        }
+        self.points_verdict(inter, nb_points)
+    }
+
+    fn segments_verdict(
+        &mut self,
+        inter: &GInter,
+        nb_segments: i32,
+    ) -> Result<Option<bool>, Failure> {
+        if self.common_points()?.points.is_empty() {
+            return Ok(Some(true));
+        }
+        let surface = self.surface;
+        let mut coincident = 0;
+        for i in 1..=nb_segments {
+            let segment = inter.segment(i)?;
+            if !segment.has_first_point() || !segment.has_last_point() {
+                return Ok(Some(true));
+            }
+            let first = segment.first_point()?.value();
+            let last = segment.last_point()?.value();
+            let first3d = surface.value(first.x(), first.y())?;
+            let last3d = surface.value(last.x(), last.y())?;
+            if self.common_points()?.holds_either(&first3d, &last3d)? {
+                coincident += 1;
+            }
+        }
+        Ok(Some(coincident != nb_segments))
+    }
+
+    fn points_verdict(&mut self, inter: &GInter, nb_points: i32) -> Result<Option<bool>, Failure> {
+        if self.common_points()?.points.is_empty() {
+            return Ok(Some(true));
+        }
+        let surface = self.surface;
+        let mut coincident = 0;
+        for i in 1..=nb_points {
+            let uv = inter.point(i)?.value();
+            let point = surface.value(uv.x(), uv.y())?;
+            if self.common_points()?.holds(&point)? {
+                coincident += 1;
+            }
+        }
+        Ok(Some(coincident != nb_points))
+    }
+}
+
+fn edge_domain(face: &Face, edge: &Edge, (first, last): (f64, f64)) -> Result<Domain, Failure> {
+    let (pfirst, plast) = BRepTool::uv_points_on_face(edge, face)?;
+    let mut domain = Domain::new();
+    domain.set_values(pfirst, first, INTER2D_TOL, plast, last, INTER2D_TOL);
+    Ok(domain)
 }
 
 impl BRepCheckFace {
@@ -311,7 +346,7 @@ impl BRepCheckFace {
 
     fn compute_intersect_wires(
         &self,
-        mut pcurves: Option<&mut FacePCurves>,
+        pcurves: Option<&mut FacePCurves>,
     ) -> Result<BRepCheckStatus, Failure> {
         let face = self.face();
         {
@@ -328,34 +363,26 @@ impl BRepCheckFace {
             validate_single_wire_pcurves(&face, pcurves)?;
             return Ok(BRepCheckStatus::NoError);
         }
-        let boxes = wire_boxes(&face, pcurves.as_deref_mut())?;
-        let wires = sub_shapes(&face, ShapeEnum::Wire)?;
-        for index in 1..nb_wire {
-            let wire1 = wires.get(index - 1).cloned().ok_or_else(|| {
-                type_mismatch(&format!(
-                    "BRepCheck_Face::IntersectWires: wire {index} of {}",
-                    wires.len()
-                ))
-            })?;
-            let box1 = boxes.seek(&wire1).cloned().unwrap_or_default();
-            let mut box2 = BoundingBox2::default();
-            for wire2 in wires.iter().skip(index) {
-                // A wire without a recorded box keeps the previous box, as natively.
-                if let Some(found) = boxes.seek(wire2) {
-                    box2 = found.clone();
-                }
-                if !box1.is_void() && !box2.is_void() && box1.is_out_box(&box2) {
+        let wires = prepare_wires(&face, pcurves)?;
+        let limit = nb_wire.min(wires.len());
+        let mut surface: Option<BRepAdaptorSurface> = None;
+        for i in 0..limit.saturating_sub(1) {
+            for j in (i + 1)..limit {
+                if !wires_have_overlapping_edges(&wires[i], &wires[j]) {
                     continue;
                 }
-                let surface = BRepAdaptorSurface::with_face(&face, false)?;
-                let common = CommonPoints::of(&wire1, wire2, &face, &surface)?;
-                let pair = WirePair {
-                    face: &face,
-                    boxes: &boxes,
-                    surface,
-                    common,
+                let surf = match surface.as_ref() {
+                    Some(s) => s,
+                    None => surface.insert(BRepAdaptorSurface::with_face(&face, false)?),
                 };
-                if pair.intersect(&wire1, wire2, pcurves.as_deref_mut())? {
+                let mut pair = WirePair {
+                    face: &face,
+                    surface: surf,
+                    wire1: &wires[i],
+                    wire2: &wires[j],
+                    common: None,
+                };
+                if pair.intersect()? {
                     return Ok(BRepCheckStatus::IntersectingWires);
                 }
             }

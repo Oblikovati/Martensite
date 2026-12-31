@@ -1,5 +1,6 @@
 use super::*;
 use martensite_tkgeomalgo::geom_int::adjust_periodic;
+
 struct PeriodicScan {
     uv: [f64; 2],
     adjusted: [f64; 2],
@@ -7,32 +8,25 @@ struct PeriodicScan {
     periodic: [bool; 2],
     reframed: [bool; 2],
 }
+
 impl PeriodicScan {
-    fn new(
-        surface: &BRepAdaptorSurface,
-        p: Point2,
-        b: [f64; 4],
-        recadre: bool,
-    ) -> Result<Self, Failure> {
-        let periodic = [surface.is_u_periodic()?, surface.is_v_periodic()?];
-        let period = [
-            if periodic[0] { surface.u_period()? } else { 0. },
-            if periodic[1] { surface.v_period()? } else { 0. },
-        ];
+    fn new(periodic: [bool; 2], period: [f64; 2], p: Point2, b: [f64; 4], recadre: bool) -> Self {
         let uv = [p.x(), p.y()];
-        Ok(Self {
+        Self {
             uv,
             adjusted: adjusted_point(uv, b, period, periodic, recadre),
             period,
             periodic,
             reframed: [false; 2],
-        })
+        }
     }
+
     fn finished(&self, state: State, recadre: bool) -> bool {
         !recadre
             || (!self.periodic[0] && !self.periodic[1])
             || matches!(state, State::In | State::On)
     }
+
     fn next(&mut self, b: [f64; 4]) -> bool {
         self.advance_axis(0);
         if self.uv[0] > b[1] || !self.periodic[0] {
@@ -44,6 +38,7 @@ impl PeriodicScan {
         }
         true
     }
+
     fn advance_axis(&mut self, axis: usize) {
         if !self.reframed[axis] {
             self.uv[axis] = self.adjusted[axis];
@@ -53,6 +48,7 @@ impl PeriodicScan {
         }
     }
 }
+
 impl FClass2d {
     pub(super) fn classify(
         &self,
@@ -63,20 +59,19 @@ impl FClass2d {
         if self.classifiers.is_empty() {
             return Ok(State::In);
         }
-        let surface = BRepAdaptorSurface::with_face(&self.face, false)?;
-        let scan = PeriodicScan::new(&surface, p, self.bounds, recadre)?;
-        self.scan_copies(&surface, scan, on, recadre)
+        let scan = PeriodicScan::new(self.periodic, self.period, p, self.bounds, recadre);
+        self.scan_copies(scan, on, recadre)
     }
+
     fn scan_copies(
         &self,
-        surface: &BRepAdaptorSurface,
         mut scan: PeriodicScan,
         on: Option<f64>,
         recadre: bool,
     ) -> Result<State, Failure> {
         loop {
             let p = Point2::new(scan.uv[0], scan.uv[1]);
-            let state = self.state_at(p, surface, on)?;
+            let state = self.state_at(p, on)?;
             if scan.finished(state, recadre) {
                 return Ok(state);
             }
@@ -85,12 +80,8 @@ impl FClass2d {
             }
         }
     }
-    fn state_at(
-        &self,
-        p: Point2,
-        s: &BRepAdaptorSurface,
-        on: Option<f64>,
-    ) -> Result<State, Failure> {
+
+    fn state_at(&self, p: Point2, on: Option<f64>) -> Result<State, Failure> {
         if self.orientations[0] != -1 {
             let state = self.polygon_state(p, on);
             if state != State::On || on.is_some() {
@@ -99,10 +90,11 @@ impl FClass2d {
         }
         let tolerance = match on {
             Some(tolerance) => tolerance,
-            None => self.exact_tolerance(p, s)?,
+            None => self.exact_tolerance(p),
         };
         self.exact_state(p, tolerance)
     }
+
     fn exact_state(&self, p: Point2, tolerance: f64) -> Result<State, Failure> {
         let mut guard = self.explorer.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
@@ -112,6 +104,7 @@ impl FClass2d {
             BRepClassFaceClassifier::with_explorer(guard.as_mut().unwrap(), &p, tolerance)?;
         Ok(classifier.state())
     }
+
     fn polygon_state(&self, p: Point2, on: Option<f64>) -> State {
         for (classifier, orientation) in self.classifiers.iter().zip(&self.orientations) {
             let state = match on {
@@ -129,18 +122,18 @@ impl FClass2d {
         }
         State::In
     }
-    fn exact_tolerance(&self, p: Point2, s: &BRepAdaptorSurface) -> Result<f64, Failure> {
-        let u = s.u_resolution(self.tolerance)?;
-        let v = s.v_resolution(self.tolerance)?;
+
+    fn exact_tolerance(&self, p: Point2) -> f64 {
+        let [u, v] = self.uv_resolution;
         let ui = p.x() >= self.bounds[0] && p.x() <= self.bounds[1];
         let vi = p.y() >= self.bounds[2] && p.y() <= self.bounds[3];
-        Ok(if ui == vi {
+        if ui == vi {
             std_min(u, v)
         } else if !ui {
             u
         } else {
             v
-        })
+        }
     }
 }
 

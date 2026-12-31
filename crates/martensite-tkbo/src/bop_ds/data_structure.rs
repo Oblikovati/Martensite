@@ -11,10 +11,12 @@ use martensite_tkbrep::{
     brep_adaptor::BRepAdaptorCurve,
 };
 use martensite_tkernel::ncollection::{BaseAllocator, DataMap, DynamicArray, Map};
-use martensite_tkernel::standard::Failure;
+use martensite_tkernel::standard::{Failure, RuntimeTyped};
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
+use martensite_tkg3d::geom::GeomPlane;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkmath::bnd::BoundingBox3;
+use martensite_tkmath::poly::mesh_purpose;
 use martensite_tktopalgo::brep_bnd_lib::BRepBndLib;
 use std::sync::Arc;
 
@@ -487,20 +489,22 @@ impl DataStructure {
         let mut iterator = ShapeIterator::new(shape, true, true);
         while iterator.more() {
             let child = iterator.value()?.clone();
-            let child_index = self.append_or_find(&child)?;
-            self.init_shape(child_index, &child)?;
+            let (child_index, is_new) = self.append_or_find_status(&child);
+            if is_new {
+                self.init_shape(child_index, &child)?;
+            }
             self.append_unique_child(shape_index, child_index)?;
             iterator.next();
         }
         Ok(())
     }
 
-    fn append_or_find(&mut self, shape: &Shape) -> Result<i32, Failure> {
+    fn append_or_find_status(&mut self, shape: &Shape) -> (i32, bool) {
         let found = self.index(shape);
         if found >= 0 {
-            return Ok(found);
+            return (found, false);
         }
-        Ok(self.append_shape(shape))
+        (self.append_shape(shape), true)
     }
 
     fn append_unique_child(&mut self, parent: i32, child: i32) -> Result<(), Failure> {
@@ -621,11 +625,16 @@ impl DataStructure {
     fn prepare_face(&mut self, index: i32, added_gap: f64) -> Result<(), Failure> {
         let face = Face::unchecked(self.shape(index)?.clone());
         let mut bounds = self.shape_info(index)?.box_bounds().clone();
-        BRepBndLib::add(&face, &mut bounds, true)?;
         let sub_shapes = self.shape_info(index)?.sub_shapes().to_vec();
         let mut flattened = VertexIndexSet::default();
-        self.collect_face_wire_children(index, &sub_shapes, &mut flattened, &mut bounds)?;
-        self.collect_face_isolated_vertices(&face, &mut flattened);
+        let can_reuse_edge_boxes =
+            self.collect_face_wire_children(index, &sub_shapes, &mut flattened, &mut bounds)?;
+        self.collect_face_isolated_vertices(&face, &mut flattened, &mut bounds)?;
+        if can_reuse_edge_boxes && is_untriangulated_planar_face(&face)? {
+            bounds.enlarge(BRepTool::face_tolerance(&face)?);
+        } else {
+            BRepBndLib::add(&face, &mut bounds, true)?;
+        }
         let ordered = flattened.iter().copied().collect();
         bounds.set_gap(bounds.gap() + added_gap);
         let info = self.change_shape_info(index)?;
@@ -640,25 +649,24 @@ impl DataStructure {
         wire_indices: &[i32],
         flattened: &mut VertexIndexSet,
         bounds: &mut BoundingBox3,
-    ) -> Result<(), Failure> {
+    ) -> Result<bool, Failure> {
+        let mut had_edge = false;
+        let mut all_unmeshed = true;
         for wire_index in wire_indices {
             let edge_indices = self.shape_info(*wire_index)?.sub_shapes().to_vec();
             for edge_index in edge_indices {
+                had_edge = true;
                 bounds.add_box(self.shape_info(edge_index)?.box_bounds());
                 flattened.add(edge_index);
-                self.mark_degenerated_edge(face_index, edge_index)?;
+                let edge = Edge::unchecked(self.shape(edge_index)?.clone());
+                all_unmeshed &= BRepTool::polygon3d(&edge)?.0.is_null();
+                if BRepTool::degenerated(&edge)? {
+                    self.change_shape_info(edge_index)?.set_flag(face_index);
+                }
                 self.add_edge_vertices(edge_index, flattened)?;
             }
         }
-        Ok(())
-    }
-
-    fn mark_degenerated_edge(&mut self, face_index: i32, edge_index: i32) -> Result<(), Failure> {
-        let edge = Edge::unchecked(self.shape(edge_index)?.clone());
-        if BRepTool::degenerated(&edge)? {
-            self.change_shape_info(edge_index)?.set_flag(face_index);
-        }
-        Ok(())
+        Ok(had_edge && all_unmeshed)
     }
 
     fn add_edge_vertices(
@@ -672,16 +680,26 @@ impl DataStructure {
         Ok(())
     }
 
-    fn collect_face_isolated_vertices(&self, face: &Face, indices: &mut VertexIndexSet) {
+    fn collect_face_isolated_vertices(
+        &self,
+        face: &Face,
+        indices: &mut VertexIndexSet,
+        bounds: &mut BoundingBox3,
+    ) -> Result<(), Failure> {
         let mut children = ShapeIterator::new(face, true, true);
         while children.more() {
             if let Ok(child) = children.value()
                 && child.shape_type().ok() == Some(ShapeEnum::Vertex)
             {
-                indices.add(self.index(child));
+                let v_idx = self.index(child);
+                if v_idx >= 0 {
+                    bounds.add_box(self.shape_info(v_idx)?.box_bounds());
+                }
+                indices.add(v_idx);
             }
             children.next();
         }
+        Ok(())
     }
 
     fn prepare_solids(&mut self) -> Result<(), Failure> {
@@ -905,4 +923,14 @@ fn checked_slot(index: i32, length: usize, operation: &str) -> Result<usize, Fai
             "",
         )
     })
+}
+
+fn is_untriangulated_planar_face(face: &Face) -> Result<bool, Failure> {
+    let (surface, _) = BRepTool::surface_with_location(face)?;
+    if surface.is_null() || !surface.is_kind(GeomPlane::static_type()) {
+        return Ok(false);
+    }
+    Ok(BRepTool::triangulation(face, mesh_purpose::NONE)?
+        .0
+        .is_null())
 }

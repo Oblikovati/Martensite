@@ -115,6 +115,7 @@ impl BOPAlgoBuilder {
             faces.append(face.oriented(Orientation::Reversed));
         }
         let mut builder = BuilderSolid::new();
+        builder.set_context(self.context.clone());
         builder.set_shapes(&faces);
         let parallel = self.options().run_parallel();
         builder.options_mut().set_run_parallel(parallel);

@@ -140,8 +140,6 @@ impl AdaptiveRun<'_, '_> {
         }
         let end = self.l.fill(l1, l2, &boundary.knots, Some(&mut self.err_ul));
         let max = max_subs(end, SUBS_POWER).min(sm());
-        self.l.reset();
-        self.err_ul.iter_mut().for_each(|error| *error = 0.0);
         let (mut error_l, mut k_end, mut j) = (0.0, 1, 0);
         loop {
             j += 1;
@@ -181,7 +179,7 @@ impl AdaptiveRun<'_, '_> {
                 error_l = if self.strict_refinement {
                     self.l.error[..j].iter().sum()
                 } else {
-                    self.l.error[max_element(&self.l.error)]
+                    self.l.error[max_element(&self.l.error[..j])]
                 };
             }
             if !((error_l - self.boundary_budget() > 0.0 && self.is_verify) || k_end == 1) {
@@ -353,6 +351,8 @@ impl AdaptiveRun<'_, '_> {
                 }
                 self.l.error[index] = g.add(g.mult(sub_dim, lr), self.err_ul[index]);
             }
+        } else {
+            self.l.error[index] = 0.0;
         }
         li.ix = g.mult(sums.ix, lr);
         li.iy = g.mult(sums.iy, lr);

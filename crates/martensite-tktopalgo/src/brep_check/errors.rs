@@ -16,8 +16,3 @@ pub(crate) fn null_object(message: &str) -> Failure {
 pub(crate) fn out_of_range(message: &str) -> Failure {
     Failure::with_message("Standard_OutOfRange", message)
 }
-
-/// Standard_TypeMismatch: a `TopoDS::X` cast of a shape of another type.
-pub(crate) fn type_mismatch(message: &str) -> Failure {
-    Failure::with_message("Standard_TypeMismatch", message)
-}

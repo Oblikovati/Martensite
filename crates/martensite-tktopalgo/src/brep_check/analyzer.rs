@@ -278,22 +278,68 @@ impl BRepCheckAnalyzer {
         })
     }
 
-    /// `Perform()`: the shapes dealt to tasks of at least 10 shapes (ten tasks per
-    /// thread of the default pool), each task checking its shapes in their contexts;
-    /// in parallel with the parallel flag, else in order.
+    /// `Perform()`: actionable shapes (`Solid`, `Face`, `Edge`) dealt to tasks, with
+    /// heavy multi-wire faces and solids scheduled as dedicated front tasks in parallel
+    /// mode so workers do not stall behind one 100-wire face.
     fn perform(&self, bounds: Option<&CylindricalCurveBounds>) -> Result<(), Failure> {
-        let size = self.map.extent();
-        let threads = ThreadPool::default_pool(-1).nb_threads().max(1) as usize;
-        let mut tasks = threads * 10;
-        let mut task_size = size.div_ceil(tasks);
-        if task_size < 10 {
-            task_size = 10;
-            tasks = size.div_ceil(task_size);
+        if !self.is_parallel {
+            let mut ordered = Vec::with_capacity(self.map.extent());
+            for index in 1..=self.map.extent() {
+                let item = self.map.find_key(index)?;
+                if is_actionable_shape(item)? {
+                    ordered.push(item.clone());
+                }
+            }
+            return check_in_contexts(&[ordered], &self.map, false, bounds);
         }
-        let mut arrays: Vec<Vec<Shape>> = vec![Vec::new(); tasks];
-        for index in 1..=size {
-            arrays[(index - 1) / task_size].push(self.map.find_key(index)?.clone());
-        }
-        check_in_contexts(&arrays, &self.map, self.is_parallel, bounds)
+        let arrays = self.parallel_task_batches()?;
+        check_in_contexts(&arrays, &self.map, true, bounds)
     }
+
+    fn parallel_task_batches(&self) -> Result<Vec<Vec<Shape>>, Failure> {
+        let mut heavy = Vec::new();
+        let mut regular = Vec::new();
+        for index in 1..=self.map.extent() {
+            let item = self.map.find_key(index)?;
+            if !is_actionable_shape(item)? {
+                continue;
+            }
+            if is_heavy_parallel_item(item)? {
+                heavy.push(vec![item.clone()]);
+            } else {
+                regular.push(item.clone());
+            }
+        }
+        let threads = ThreadPool::default_pool(-1).nb_threads().max(1) as usize;
+        let bucket_target = (threads * 8).max(1);
+        let chunk_len = regular.len().div_ceil(bucket_target).max(8);
+        for chunk in regular.chunks(chunk_len) {
+            heavy.push(chunk.to_vec());
+        }
+        Ok(heavy)
+    }
+}
+
+fn is_actionable_shape(shape: &Shape) -> Result<bool, Failure> {
+    Ok(matches!(
+        shape.shape_type()?,
+        ShapeEnum::Edge | ShapeEnum::Face | ShapeEnum::Solid
+    ))
+}
+
+fn is_heavy_parallel_item(shape: &Shape) -> Result<bool, Failure> {
+    match shape.shape_type()? {
+        ShapeEnum::Solid => Ok(true),
+        ShapeEnum::Face => Ok(has_multiple_children(shape)),
+        _ => Ok(false),
+    }
+}
+
+fn has_multiple_children(shape: &Shape) -> bool {
+    let mut iter = ShapeIterator::new(shape, false, false);
+    if !iter.more() {
+        return false;
+    }
+    iter.next();
+    iter.more()
 }

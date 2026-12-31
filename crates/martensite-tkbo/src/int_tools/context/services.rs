@@ -7,6 +7,10 @@ impl Context {
             FClass2d::new(&forward, BRepTool::face_tolerance(&forward)?)
         })
     }
+    /// Drops any stale cached 2D classifier for `face` after its wire list changes.
+    pub(crate) fn invalidate_fclass2d(&self, face: &Face) {
+        self.classifiers.remove(face);
+    }
     /// Returns the face-restricted adaptor; `context.surface_adaptor(&face)?`.
     pub fn surface_adaptor(&self, face: &Face) -> Result<Cached<BRepAdaptorSurface>, Failure> {
         self.surfaces
