@@ -3,7 +3,9 @@ use super::domain::BRepGPropDomain;
 use super::face::BRepGPropFace;
 use super::tfunction::BRepGPropTFunction;
 use super::vinert_gk::{BRepGPropVinertGK, VinertGKOptions, VolumeGKLimits};
-use super::vinert_gk_memo::EdgeSampleMemo;
+use super::vinert_gk_memo::{
+    EdgeSampleMemo, PlanarLineInput, tight_planar_u_min, try_planar_line_boundary,
+};
 use martensite_cmath::powi;
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::epsilon;
@@ -237,7 +239,8 @@ impl GkRun<'_> {
     /// The loop over the boundaries; `None` when an integral is not done.
     fn integrate(&mut self, location: Point3) -> Result<Option<GkSums>, Failure> {
         let mut sums = GkSums::default();
-        let (u_min, _, _, _) = self.surface.bounds()?;
+        let (raw_u_min, _, _, _) = self.surface.bounds()?;
+        let u_min = tight_planar_u_min(self.surface, self.domain.as_deref_mut(), raw_u_min)?;
         let mut shared_memo =
             (self.flags().iter().filter(|&&on| on).count() > 1).then(EdgeSampleMemo::default);
         let mut is_more = match self.domain.as_deref_mut() {
@@ -289,6 +292,24 @@ impl GkRun<'_> {
             self.surface.first_parameter()?,
             self.surface.last_parameter()?,
         );
+        let flags = self.flags();
+        if self.options.tolerance > 0.0
+            && self.limits.max_t_evaluations.is_none_or(|limit| limit >= 3)
+        {
+            let fast = PlanarLineInput {
+                surface: self.surface,
+                location,
+                by_point: self.by_point,
+                coeffs: self.coeffs,
+                flags,
+                u_min,
+                range: (t_min, t_max),
+                min_span: T_TOL,
+            };
+            if try_planar_line_boundary(&fast, &mut sums.value)? {
+                return Ok(true);
+            }
+        }
         let crv_tol = 0.1 * self.options.tolerance;
         let mut t_func = BRepGPropTFunction::new(
             self.surface,
@@ -303,7 +324,6 @@ impl GkRun<'_> {
         if let Some(memo) = shared_memo.take() {
             t_func.set_edge_memo(memo);
         }
-        let flags = self.flags();
         let knots: Vec<f64> = self
             .surface
             .get_t_knots(t_min, t_max)?

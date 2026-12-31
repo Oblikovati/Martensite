@@ -5,12 +5,12 @@ use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topods::{Edge, Face};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
-use martensite_tkg2d::geom2d::{Geom2dCircle, Geom2dCurve, Geom2dLine};
+use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine};
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::geom::GeomSurface;
 use martensite_tkg3d::top_abs::Orientation;
-use martensite_tkmath::geom_abs::{IsoType, SurfaceType};
+use martensite_tkmath::geom_abs::{CurveType, IsoType, SurfaceType};
 use martensite_tkmath::gp::{
     Circle2, Cone3, Cylinder3, Direction2, Line2, Point2, Point3, Sphere3, Torus3, Vector2,
     Vector3, Xyz,
@@ -80,14 +80,12 @@ enum CachedElementary2d {
     Circle(Circle2),
 }
 
-fn cache_elementary_2d(curve: &Handle<dyn Geom2dCurve>) -> Option<CachedElementary2d> {
-    if let Some(line) = curve.downcast_ref::<Geom2dLine>() {
-        return Some(CachedElementary2d::Line(line.lin2d()));
+fn cache_elementary_2d(adaptor: &Geom2dAdaptorCurve) -> Option<CachedElementary2d> {
+    match adaptor.get_type().ok()? {
+        CurveType::Line => adaptor.line().ok().map(CachedElementary2d::Line),
+        CurveType::Circle => adaptor.circle().ok().map(CachedElementary2d::Circle),
+        _ => None,
     }
-    if let Some(circle) = curve.downcast_ref::<Geom2dCircle>() {
-        return circle.circ2d().ok().map(CachedElementary2d::Circle);
-    }
-    None
 }
 
 /// `BRepGProp_Face`: a face (loaded FORWARD, its orientation kept for the normal) and
@@ -277,6 +275,14 @@ impl BRepGPropFace {
     }
 
     #[inline]
+    pub(super) fn cached_line2d(&self) -> Option<Line2> {
+        match self.cached_curve {
+            Some(CachedElementary2d::Line(line)) => Some(line),
+            _ => None,
+        }
+    }
+
+    #[inline]
     pub(super) fn needs_v_sincos(&self) -> bool {
         matches!(self.cached_surface, Some(CachedElementary::Sphere(_)))
     }
@@ -364,7 +370,7 @@ impl BRepGPropFace {
             curve = pcurve.reversed()?;
         }
         self.curve.load_range(&curve, a, b)?;
-        self.cached_curve = cache_elementary_2d(&curve);
+        self.cached_curve = cache_elementary_2d(&self.curve);
         self.curve_range = Some((a, b));
         Ok(true)
     }

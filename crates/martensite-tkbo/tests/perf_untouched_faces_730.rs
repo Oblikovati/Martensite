@@ -303,3 +303,61 @@ fn sequential_pin_joins_preserve_topology_history_determinism_and_properties_730
     assert!((vol_par.mass() - vol_ser.mass()).abs() <= 1e-12 * exact_vol);
     assert!(vol_par.centre_of_mass().distance(&vol_ser.centre_of_mass()) <= 1e-11);
 }
+
+#[test]
+fn bug31587_1_split_box_with_internal_face_and_shared_free_edges_730() {
+    use martensite_tkbo::bop_algo::{BOPAlgoPaveFiller, BOPAlgoSplitter};
+
+    let b =
+        BRepPrimAPIMakeBox::from_points(Point3::new(0.0, 0.0, 0.0), Point3::new(10.0, 10.0, 10.0))
+            .unwrap()
+            .shape()
+            .unwrap()
+            .clone();
+    let b1 =
+        BRepPrimAPIMakeBox::from_points(Point3::new(2.0, 2.0, 2.0), Point3::new(5.0, 4.0, 3.0))
+            .unwrap()
+            .shape()
+            .unwrap()
+            .clone();
+    let mut b1_faces = IndexedMapOfShape::default();
+    topexp::map_shapes_of_type(&b1, ShapeEnum::Face, &mut b1_faces).unwrap();
+    let b1_1 = b1_faces.find_key(1).unwrap().clone();
+    let b1_2 = b1_faces.find_key(2).unwrap().clone();
+    let mut b1_2_edges = IndexedMapOfShape::default();
+    topexp::map_shapes_of_type(&b1_2, ShapeEnum::Edge, &mut b1_2_edges).unwrap();
+
+    let mut all_args = List::default();
+    all_args.append(b.clone());
+    all_args.append(b1_1.clone());
+    let mut tools = List::default();
+    tools.append(b1_1);
+    for i in 1..=b1_2_edges.extent() {
+        let edge = b1_2_edges.find_key(i).unwrap().clone();
+        all_args.append(edge.clone());
+        tools.append(edge);
+    }
+
+    let mut filler = BOPAlgoPaveFiller::new();
+    filler.set_arguments(&all_args);
+    filler.perform();
+    assert!(!filler.options().has_errors(), "filler errors");
+
+    let mut objects = List::default();
+    objects.append(b);
+    let mut splitter = BOPAlgoSplitter::new();
+    splitter.set_arguments(&objects);
+    splitter.set_tools(&tools);
+    splitter.set_check_inverted(true);
+    splitter.perform_with_filler(&mut filler);
+    assert!(
+        !splitter.options().has_errors(),
+        "splitter failed with errors"
+    );
+    assert!(
+        BRepCheckAnalyzer::new(splitter.shape(), true, false, false)
+            .unwrap()
+            .is_valid()
+            .unwrap()
+    );
+}

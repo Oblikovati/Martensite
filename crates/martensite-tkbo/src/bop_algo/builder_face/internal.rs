@@ -183,6 +183,7 @@ fn place_inside_edges(
     for wire in make_internal_wires(&inside)?.iter() {
         BRepBuilder::default().add(&mut shape, wire)?;
     }
+    context.invalidate_fclass2d(face);
     Ok(true)
 }
 

@@ -74,4 +74,8 @@ impl Context {
         self.solids
             .get(solid, || BRepClass3dSolidClassifier::with_shape(solid))
     }
+    /// Drops any stale cached solid classifier after `solid` gains internal shells.
+    pub(crate) fn invalidate_solid_classifier(&self, solid: &Solid) {
+        self.solids.remove(solid);
+    }
 }

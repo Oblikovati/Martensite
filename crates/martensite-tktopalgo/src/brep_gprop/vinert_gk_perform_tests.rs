@@ -1,10 +1,14 @@
-//! Unit tests bounding outer T and inner U evaluations on cancelling conical moments (#722).
+//! Unit tests bounding outer T and inner U evaluations on cancelling conical moments (#722)
+//! and exact `(Plane, Line2)` Gauss-Legendre volume integration (#730).
 use super::*;
+use crate::brep_builder_api::{BRepBuilderAPIMakeFace, BRepBuilderAPIMakePolygon};
+use crate::brep_gprop::BRepGProp;
 use martensite_cmath::cos;
 use martensite_tkbrep::brep::BRepBuilder;
-use martensite_tkbrep::topods::Face;
+use martensite_tkbrep::topods::{Compound, Face, Shape};
 use martensite_tkernel::standard::Handle;
 use martensite_tkg3d::geom::{GeomConicalSurface, GeomRectangularTrimmedSurface, GeomSurface};
+use martensite_tkgeombase::gprop::GProps;
 use martensite_tkmath::gp::{Axis3, Direction3};
 use std::f64::consts::PI;
 
@@ -75,4 +79,60 @@ fn cancelling_conical_wall_moment_stops_in_one_outer_and_inner_pass() {
         u_evals, 75,
         "inner U evaluations should finish in one 15-point pass per T point"
     );
+}
+
+fn quad_face(corners: [Point3; 4]) -> Shape {
+    let wire = BRepBuilderAPIMakePolygon::from_four_points(
+        corners[0], corners[1], corners[2], corners[3], true,
+    )
+    .unwrap()
+    .wire()
+    .unwrap();
+    BRepBuilderAPIMakeFace::from_wire(&wire, true)
+        .unwrap()
+        .face()
+        .unwrap()
+        .into_shape()
+}
+
+fn unit_cube_compound() -> Shape {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let quads = [
+        [p(0., 0., 0.), p(0., 1., 0.), p(1., 1., 0.), p(1., 0., 0.)],
+        [p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)],
+        [p(0., 0., 0.), p(1., 0., 0.), p(1., 0., 1.), p(0., 0., 1.)],
+        [p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.), p(1., 1., 0.)],
+        [p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.), p(0., 1., 0.)],
+        [p(1., 0., 0.), p(1., 1., 0.), p(1., 1., 1.), p(1., 0., 1.)],
+    ];
+    let mut compound = Compound::default();
+    BRepBuilder::default().make_compound(&mut compound);
+    let mut shape = compound.into_shape();
+    for corners in quads {
+        BRepBuilder::default()
+            .add(&mut shape, &quad_face(corners))
+            .unwrap();
+    }
+    shape
+}
+
+#[test]
+fn unit_cube_planar_line_faces_integrate_to_exact_unit_volume_and_moments_730() {
+    let cube = unit_cube_compound();
+    let mut props = GProps::new();
+    BRepGProp::volume_properties(&cube, &mut props, false, false, false).unwrap();
+    assert!(
+        (props.mass() - 1.0).abs() <= f64::EPSILON && props.mass() <= 1.0,
+        "unit cube volume must stay within 1 ULP without exceeding 1.0: {}",
+        props.mass()
+    );
+    let com = props.centre_of_mass();
+    assert!((com.x() - 0.5).abs() < 1.0e-15 && (com.y() - 0.5).abs() < 1.0e-15);
+    assert!((com.z() - 0.5).abs() < 1.0e-15);
+    let principal = props.principal_properties().unwrap();
+    let (ixx, iyy, izz) = principal.moments();
+    let expected_i = 1.0 / 6.0;
+    assert!((ixx - expected_i).abs() < 1.0e-15);
+    assert!((iyy - expected_i).abs() < 1.0e-15);
+    assert!((izz - expected_i).abs() < 1.0e-15);
 }
