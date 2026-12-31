@@ -115,3 +115,7 @@ path = "tests/modalg_8_bug32721.rs"
 [[test]]
 name = "modalg_8_bug3294x"
 path = "tests/modalg_8_bug3294x.rs"
+
+[[test]]
+name = "perf_untouched_faces_730"
+path = "tests/perf_untouched_faces_730.rs"

@@ -23,6 +23,9 @@ pub fn correct_shape_tolerances(
 pub(super) fn correct_vertices(edge: &Edge, avoided: &IndexedMapOfShape) -> Result<(), Failure> {
     let tolerance = BRepTool::edge_tolerance(edge)?;
     for shape in ShapeIterator::new(edge, true, true) {
+        if !avoided.is_empty() && avoided.contains(&shape) {
+            continue;
+        }
         let vertex = Vertex::unchecked(shape);
         if BRepTool::vertex_tolerance(&vertex)? < tolerance {
             update_tolerance(&vertex, tolerance, avoided)?;
@@ -36,6 +39,9 @@ fn correct_face_children(face: &Face, avoided: &IndexedMapOfShape) -> Result<(),
     for child in ShapeIterator::new(face, true, true) {
         if child.shape_type()? == ShapeEnum::Wire {
             update_wire_edges(&child, face_tolerance, &mut edge_tolerance, avoided)?;
+            continue;
+        }
+        if !avoided.is_empty() && avoided.contains(&child) {
             continue;
         }
         let vertex = Vertex::unchecked(child);

@@ -270,11 +270,12 @@ fn holes_by_face(hole_faces: &HoleFaces) -> Result<FaceHoles, Failure> {
     Ok(face_holes)
 }
 
-/// Adds the wire of each hole face to `face` and updates its cached classifier.
+/// Adds the wire of each hole face to `face` and invalidates its pre-hole cached classifier
+/// so any subsequent internal-shape lookup rebuilds it lazily once instead of eagerly.
 fn add_holes(
     face: &Face,
     holes: &List<Shape>,
-    tolerance: f64,
+    _tolerance: f64,
     context: &Context,
 ) -> Result<(), Failure> {
     let mut shape = face.clone().into_shape();
@@ -284,5 +285,6 @@ fn add_holes(
             BRepBuilder::default().add(&mut shape, &wire)?;
         }
     }
-    context.fclass2d(face)?.write().init(face, tolerance)
+    context.invalidate_fclass2d(face);
+    Ok(())
 }

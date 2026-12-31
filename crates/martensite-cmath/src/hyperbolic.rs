@@ -7,6 +7,7 @@ use crate::INVALID_OPERATION_NAN;
 /// ```
 /// assert_eq!(martensite_cmath::sinh(0.0), 0.0);
 /// ```
+#[inline]
 pub fn sinh(x: f64) -> f64 {
     observed!(sinh(x) => metallic::sinh(x))
 }
@@ -16,6 +17,7 @@ pub fn sinh(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::cosh(0.0), 1.0);
 /// ```
+#[inline]
 pub fn cosh(x: f64) -> f64 {
     observed!(cosh(x) => metallic::cosh(x))
 }

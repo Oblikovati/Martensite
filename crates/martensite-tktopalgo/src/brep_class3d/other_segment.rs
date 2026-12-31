@@ -3,7 +3,6 @@
 use super::{BRepClass3dSolidExplorer, FacePointSample};
 use crate::brep_class::BRepClassFaceClassifier;
 use crate::brep_top_adaptor::BRepTopAdaptorFClass2d;
-use crate::int_curves_face::IntCurvesFaceIntersector;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topexp::Explorer;
@@ -165,9 +164,7 @@ impl BRepClass3dSolidExplorer {
         if classifier.perform_infinite_point()? != State::In {
             return Ok(true);
         }
-        if let Some(slot) = self.my_map_of_inter.change_seek(face) {
-            *slot = IntCurvesFaceIntersector::new(face, precision::confusion(), false, false)?;
-        }
+        self.set_unrestricted_intersector(face)?;
         Ok(false)
     }
 

@@ -175,3 +175,129 @@ fn brep_check_analyzer_located_multi_wire_planar_face_projects_once_and_flags_ba
     let bad_analyzer = BRepCheckAnalyzer::new(&bad_shape, true, false, false).unwrap();
     assert!(!bad_analyzer.is_valid().unwrap());
 }
+
+fn circle_wire_at_z(cx: f64, cy: f64, z: f64, radius: f64) -> martensite_tkbrep::topods::Wire {
+    use martensite_tkmath::gp::{Axis2, Circle3, Direction3};
+    let axis = Axis2::with_x_direction(
+        Point3::new(cx, cy, z),
+        Direction3::new(0.0, 0.0, 1.0).unwrap(),
+        Direction3::new(1.0, 0.0, 0.0).unwrap(),
+    )
+    .unwrap();
+    let circ = Circle3::new(axis, radius).unwrap();
+    let edge = BRepBuilderAPIMakeEdge::from_circ(circ)
+        .unwrap()
+        .edge()
+        .unwrap();
+    BRepBuilderAPIMakeWire::from_edge(&edge)
+        .unwrap()
+        .wire()
+        .unwrap()
+}
+
+#[test]
+fn multi_hole_circular_planar_face_checks_exact_and_props_match_closed_form_730() {
+    let _guard = COUNTER_TEST_LOCK.lock().unwrap();
+    use martensite_tkgeombase::gprop::GProps;
+    use martensite_tkmath::{
+        gp::{Transform3, Vector3},
+        toploc::Location,
+    };
+    use martensite_tktopalgo::brep_gprop::BRepGProp;
+    use std::f64::consts::PI;
+
+    let builder = BRepBuilder::default();
+    let outer = rect_wire_at_z(0.0, 0.0, 20.0, 20.0, 0.0);
+    let mut face = topods::face(
+        &BRepBuilderAPIMakeFace::from_wire(&outer, true)
+            .unwrap()
+            .shape()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+
+    let radius = 0.4;
+    for row in 0..5 {
+        for col in 0..5 {
+            let hole =
+                circle_wire_at_z(2.0 + 3.5 * col as f64, 2.0 + 3.5 * row as f64, 0.0, radius);
+            builder.add(&mut face, &hole.reversed()).unwrap();
+        }
+    }
+
+    let mut shift = Transform3::default();
+    shift.set_translation(Vector3::new(4.0, -3.0, 2.5));
+    let located = face.clone().moved(&Location::new(shift), true).unwrap();
+
+    for parallel in [false, true] {
+        let before = BRepTool::curve_on_plane_call_count();
+        let analyzer = BRepCheckAnalyzer::new(&located, true, parallel, true).unwrap();
+        let after = BRepTool::curve_on_plane_call_count();
+        assert_all_statuses_no_error(&analyzer, &located);
+        assert_eq!(after - before, 4 + 25);
+    }
+
+    let expected_area = 400.0 - 25.0 * PI * radius * radius;
+    for candidate in [located.clone(), located.reversed()] {
+        let mut adaptive = GProps::new();
+        BRepGProp::surface_properties(&candidate, &mut adaptive, false, false).unwrap();
+        let mut fixed = GProps::new();
+        BRepGProp::surface_properties_eps(&candidate, &mut fixed, 1.0, false).unwrap();
+        assert!((adaptive.mass() - expected_area).abs() <= 1e-12 * expected_area);
+        assert!((fixed.mass() - expected_area).abs() <= 1e-12 * expected_area);
+        assert!(adaptive.centre_of_mass().distance(&fixed.centre_of_mass()) <= 1e-12);
+    }
+
+    // Nested hole inside hole (2.0, 2.0) must fail exact imbrication classification.
+    let mut nested = face.clone();
+    builder
+        .add(
+            &mut nested,
+            &circle_wire_at_z(2.0, 2.0, 0.0, 0.15).reversed(),
+        )
+        .unwrap();
+    let nested_shape = nested.into_shape();
+    assert!(
+        !BRepCheckAnalyzer::new(&nested_shape, true, false, true)
+            .unwrap()
+            .is_valid()
+            .unwrap()
+    );
+
+    // Unreversed CCW hole must fail orientation check.
+    let mut bad_orient = topods::face(
+        &BRepBuilderAPIMakeFace::from_wire(&outer, true)
+            .unwrap()
+            .shape()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+    builder
+        .add(&mut bad_orient, &circle_wire_at_z(5.0, 5.0, 0.0, radius))
+        .unwrap();
+    let bad_orient_shape = bad_orient.into_shape();
+    assert!(
+        !BRepCheckAnalyzer::new(&bad_orient_shape, true, false, true)
+            .unwrap()
+            .is_valid()
+            .unwrap()
+    );
+
+    // Hole crossing the outer y = 0 edge must fail wire intersection check.
+    let mut crossing = face;
+    builder
+        .add(
+            &mut crossing,
+            &circle_wire_at_z(10.0, 0.1, 0.0, radius).reversed(),
+        )
+        .unwrap();
+    let crossing_shape = crossing.into_shape();
+    assert!(
+        !BRepCheckAnalyzer::new(&crossing_shape, true, false, true)
+            .unwrap()
+            .is_valid()
+            .unwrap()
+    );
+}

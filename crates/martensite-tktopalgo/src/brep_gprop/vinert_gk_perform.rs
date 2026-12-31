@@ -3,6 +3,9 @@ use super::domain::BRepGPropDomain;
 use super::face::BRepGPropFace;
 use super::tfunction::BRepGPropTFunction;
 use super::vinert_gk::{BRepGPropVinertGK, VinertGKOptions, VolumeGKLimits};
+use super::vinert_gk_memo::{
+    EdgeSampleMemo, PlanarLineInput, tight_planar_u_min, try_planar_line_boundary,
+};
 use martensite_cmath::powi;
 use martensite_tkernel::standard::Failure;
 use martensite_tkernel::standard::real::epsilon;
@@ -236,7 +239,10 @@ impl GkRun<'_> {
     /// The loop over the boundaries; `None` when an integral is not done.
     fn integrate(&mut self, location: Point3) -> Result<Option<GkSums>, Failure> {
         let mut sums = GkSums::default();
-        let (u_min, _, _, _) = self.surface.bounds()?;
+        let (raw_u_min, _, _, _) = self.surface.bounds()?;
+        let u_min = tight_planar_u_min(self.surface, self.domain.as_deref_mut(), raw_u_min)?;
+        let mut shared_memo =
+            (self.flags().iter().filter(|&&on| on).count() > 1).then(EdgeSampleMemo::default);
         let mut is_more = match self.domain.as_deref_mut() {
             None => true,
             Some(domain) => {
@@ -246,7 +252,7 @@ impl GkRun<'_> {
         };
         while is_more {
             self.load_boundary()?;
-            if !self.boundary_integrals(location, u_min, &mut sums)? {
+            if !self.boundary_integrals(location, u_min, &mut sums, &mut shared_memo)? {
                 return Ok(None);
             }
             is_more = match self.domain.as_deref_mut() {
@@ -280,11 +286,30 @@ impl GkRun<'_> {
         location: Point3,
         u_min: f64,
         sums: &mut GkSums,
+        shared_memo: &mut Option<EdgeSampleMemo>,
     ) -> Result<bool, Failure> {
         let (t_min, t_max) = (
             self.surface.first_parameter()?,
             self.surface.last_parameter()?,
         );
+        let flags = self.flags();
+        if self.options.tolerance > 0.0
+            && self.limits.max_t_evaluations.is_none_or(|limit| limit >= 3)
+        {
+            let fast = PlanarLineInput {
+                surface: self.surface,
+                location,
+                by_point: self.by_point,
+                coeffs: self.coeffs,
+                flags,
+                u_min,
+                range: (t_min, t_max),
+                min_span: T_TOL,
+            };
+            if try_planar_line_boundary(&fast, &mut sums.value)? {
+                return Ok(true);
+            }
+        }
         let crv_tol = 0.1 * self.options.tolerance;
         let mut t_func = BRepGPropTFunction::new(
             self.surface,
@@ -296,6 +321,9 @@ impl GkRun<'_> {
         );
         t_func.set_max_inner_iterations(self.limits.max_inner_iterations);
         t_func.set_max_evaluations(self.limits.max_t_evaluations);
+        if let Some(memo) = shared_memo.take() {
+            t_func.set_edge_memo(memo);
+        }
         let knots: Vec<f64> = self
             .surface
             .get_t_knots(t_min, t_max)?
@@ -307,10 +335,10 @@ impl GkRun<'_> {
             std::cmp::min(15, self.surface.integration_order()? / nb_intervals + 1).max(5);
         let mut integral = KronrodSingleIntegration::default();
         for (k, value_type) in VALUE_TYPES.iter().enumerate() {
-            if !self.flags()[k] {
+            if !flags[k] {
                 continue;
             }
-            t_func.set_value_type(*value_type);
+            t_func.set_indexed_value_type(k, *value_type);
             let floor = ROUND_OFF_SHARE * powi(self.round_off_length, value_dimension(k));
             let Some((value, tol)) = spans_integral(
                 &mut t_func,
@@ -325,11 +353,13 @@ impl GkRun<'_> {
                 ),
             )?
             else {
+                *shared_memo = t_func.take_edge_memo();
                 return Ok(false);
             };
             sums.value[k] += value;
             sums.tol_reached[k] += tol;
         }
+        *shared_memo = t_func.take_edge_memo();
         Ok(true)
     }
 }

@@ -1,9 +1,10 @@
-use super::edge::EdgeSampling;
+use super::edge::{EdgeSampling, SurfaceEval};
 use super::*;
 use martensite_tkmath::{
     elclib,
     gp::{Direction2, Line2, Vector2},
 };
+
 #[derive(Default)]
 pub(super) struct WirePolygon {
     pub(super) points: Vec<Point2>,
@@ -13,10 +14,12 @@ pub(super) struct WirePolygon {
     previous: Option<Point3>,
     skip_first: bool,
 }
+
 impl WirePolygon {
     pub(super) fn sample(
         classifier: &mut FClass2d,
         wire: &Wire,
+        eval: &SurfaceEval,
         bad: bool,
     ) -> Result<Option<Self>, Failure> {
         let mut polygon = Self {
@@ -27,73 +30,86 @@ impl WirePolygon {
         let mut explorer = WireExplorer::with_wire_on_face(wire, &face)?;
         while explorer.more() {
             polygon.edges_left -= 1;
-            if !polygon.sample_edge(classifier, explorer.current(), bad)? {
+            if !polygon.sample_edge(classifier, explorer.current(), eval, bad)? {
                 return Ok(None);
             }
             explorer.next()?;
         }
         Ok(Some(polygon))
     }
+
     fn sample_edge(
         &mut self,
         classifier: &mut FClass2d,
         edge: &Edge,
+        eval: &SurfaceEval,
         bad: bool,
     ) -> Result<bool, Failure> {
         if !boundary_edge(edge) {
             return Ok(true);
         }
-        let Some(sampling) = EdgeSampling::new(edge, &classifier.face)? else {
+        let Some(sampling) = EdgeSampling::new(edge, &classifier.face, eval)? else {
             return Ok(false);
         };
-        self.sample_parameters(classifier, &sampling)?;
+        self.sample_parameters(classifier, &sampling, eval)?;
         if bad {
             return Ok(true);
         }
         self.finish_edge(&sampling)
     }
+
     fn finish_edge(&mut self, sampling: &EdgeSampling) -> Result<bool, Failure> {
         self.skip_first = true;
         self.not_empty = true;
-        // The native derivative sequences are not subsequently read, but evaluation can fail.
-        sampling.curve.d1(sampling.parameters[0])?;
-        sampling.curve.d1(*sampling.parameters.last().unwrap())?;
+        sampling.curve.d1(sampling.parameters.first())?;
+        sampling.curve.d1(sampling.parameters.last())?;
         Ok(true)
     }
+
     fn sample_parameters(
         &mut self,
         classifier: &mut FClass2d,
         sampling: &EdgeSampling,
+        eval: &SurfaceEval,
     ) -> Result<(), Failure> {
         let before = self.points.len();
         for index in usize::from(self.skip_first)..sampling.parameters.len() {
-            self.add_sample(classifier, sampling, index, before)?;
+            self.add_sample(classifier, sampling, eval, index, before)?;
         }
         Ok(())
     }
+
     fn add_sample(
         &mut self,
         c: &mut FClass2d,
         e: &EdgeSampling,
+        eval: &SurfaceEval,
         index: usize,
         before: usize,
     ) -> Result<(), Failure> {
-        let parameter = e.parameters[index];
+        let parameter = e.parameters.at(index);
         let uv = e.curve.value(parameter)?;
         c.grow_bounds(uv);
-        self.retain_sample(e, index, uv)?;
+        self.retain_sample(e, eval, index, uv)?;
         if self.points.len() > before + 4 {
             self.update_deflection()?;
         }
         Ok(())
     }
-    fn retain_sample(&mut self, e: &EdgeSampling, index: usize, uv: Point2) -> Result<(), Failure> {
+
+    fn retain_sample(
+        &mut self,
+        e: &EdgeSampling,
+        eval: &SurfaceEval,
+        index: usize,
+        uv: Point2,
+    ) -> Result<(), Failure> {
         let spatial = if e.degenerated {
             Point3::default()
         } else {
-            e.spatial.value(e.parameters[index])?
+            eval.point_at(uv)?
         };
-        if !e.is_repeated(index, spatial, self.previous)? {
+        if !e.is_repeated(eval, index, spatial, self.previous)? {
             if !e.degenerated {
                 self.previous = Some(spatial);
             }
@@ -101,6 +117,7 @@ impl WirePolygon {
         }
         Ok(())
     }
+
     pub(super) fn update_deflection(&mut self) -> Result<(), Failure> {
         let count = self.points.len();
         let (a, b, c) = (

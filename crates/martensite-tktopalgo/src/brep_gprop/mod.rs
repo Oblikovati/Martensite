@@ -30,6 +30,7 @@ mod tfunction;
 mod ufunction;
 mod vinert;
 mod vinert_gk;
+mod vinert_gk_memo;
 mod vinert_gk_perform;
 mod vinert_new;
 mod volume;

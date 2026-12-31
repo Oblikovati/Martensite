@@ -21,7 +21,7 @@ mod internal;
 mod loops;
 #[path = "builder_face/progress.rs"]
 mod progress;
-use internal::is_inside;
+use internal::{is_inside, is_inside_with_edges};
 
 /// Builds the faces bounded by split edges on one face: wires from the edges, faces from
 /// the outer wires with their holes, then the internal edges put into the faces.

@@ -4,7 +4,7 @@
 use super::face_pcurves::FacePCurves;
 use super::fclass2d::BRepTopAdaptorFClass2d;
 use martensite_tkbrep::brep::{BRepTool, EdgePCurve};
-use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorCurve2d};
+use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve2d;
 use martensite_tkbrep::brep_tools::WireExplorer;
 use martensite_tkbrep::topexp::{self, Explorer};
 use martensite_tkbrep::topods::{Edge, Face, Wire};
@@ -13,13 +13,12 @@ use martensite_tkernel::precision;
 use martensite_tkernel::standard::real::next_after;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
-use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
-use martensite_tkg3d::geom::GeomSurface;
+use martensite_tkg3d::geom::{GeomPlane, GeomRectangularTrimmedSurface, GeomSurface};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkgeomalgo::geom2d_int::Geom2dCurveTool;
-use martensite_tkmath::elclib;
-use martensite_tkmath::gp::{Direction2, Line2, Point2, Point3, Vector2};
+use martensite_tkmath::gp::{Direction2, Line2, Plane3, Point2, Point3, Transform3, Vector2};
 use martensite_tkmath::toploc::Location;
+use martensite_tkmath::{elclib, elslib};
 
 /// The polygon of one wire and the counters of its sampling.
 pub(super) struct WirePolygon {
@@ -41,10 +40,55 @@ struct EdgeWalk {
     ancien_pnt3d_initialise: bool,
 }
 
-/// The pcurve and 3d adaptors of one edge and its sampling step.
+/// Direct 3D evaluator from already-computed 2D pcurve points on the face surface,
+/// avoiding 3 heap `Handle` allocations per edge and duplicate pcurve evaluations.
+struct SurfaceEval<'a> {
+    surface: &'a Handle<dyn GeomSurface>,
+    plane: Option<Plane3>,
+    transform: Option<Transform3>,
+}
+
+impl<'a> SurfaceEval<'a> {
+    fn new(surface: &'a Handle<dyn GeomSurface>, location: &Location) -> Self {
+        let plane = extract_plane(surface);
+        let transform = (!location.is_identity()).then(|| location.transformation());
+        Self {
+            surface,
+            plane,
+            transform,
+        }
+    }
+
+    #[inline]
+    fn point_at(&self, uv: Point2) -> Result<Point3, Failure> {
+        let mut pt = match self.plane {
+            Some(ref plane) => elslib::value(uv.x(), uv.y(), plane),
+            None => self
+                .surface
+                .get()
+                .ok_or_else(|| Failure::with_message("Standard_NullObject", "No surface"))?
+                .value(uv.x(), uv.y())?,
+        };
+        if let Some(ref trsf) = self.transform {
+            pt.transform(*trsf);
+        }
+        Ok(pt)
+    }
+}
+
+fn extract_plane(surface: &Handle<dyn GeomSurface>) -> Option<Plane3> {
+    if let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        return trimmed
+            .basis_surface()
+            .downcast_ref::<GeomPlane>()
+            .map(GeomPlane::pln);
+    }
+    surface.downcast_ref::<GeomPlane>().map(GeomPlane::pln)
+}
+
+/// The pcurve adaptor of one edge and its sampling step.
 struct EdgeSampling {
     curve2d: BRepAdaptorCurve2d,
-    curve3d: BRepAdaptorCurve,
     degenerated: bool,
     nbs: i32,
     u: f64,
@@ -69,6 +113,7 @@ impl WirePolygon {
             ancien_pnt3d: Point3::new(0.0, 0.0, 0.0),
             ancien_pnt3d_initialise: false,
         };
+        let eval = SurfaceEval::new(surface, location);
         let face: Face = classifier.face.clone();
         let mut explorer = WireExplorer::with_wire_on_face(wire, &face)?;
         while explorer.more() {
@@ -78,7 +123,7 @@ impl WirePolygon {
                 classifier,
                 &mut walk,
                 &edge,
-                surface,
+                &eval,
                 location,
                 pcurves.as_deref_mut(),
             )? {
@@ -108,7 +153,7 @@ impl WirePolygon {
         classifier: &mut BRepTopAdaptorFClass2d,
         walk: &mut EdgeWalk,
         edge: &Edge,
-        surface: &Handle<dyn GeomSurface>,
+        eval: &SurfaceEval<'_>,
         location: &Location,
         pcurves: Option<&mut FacePCurves>,
     ) -> Result<bool, Failure> {
@@ -117,7 +162,7 @@ impl WirePolygon {
             return Ok(true);
         }
         let face: Face = classifier.face.clone();
-        let found = FacePCurves::resolve_on_surface(pcurves, edge, &face, surface, location)?;
+        let found = FacePCurves::resolve_on_surface(pcurves, edge, &face, eval.surface, location)?;
         if found.pcurve.is_null() {
             return Ok(false);
         }
@@ -125,17 +170,13 @@ impl WirePolygon {
         if (plbid - pfbid).abs() < 1.0e-9 {
             return Ok(true);
         }
-        let mut sampling = EdgeSampling::new(edge, &face, &found, surface, location, orientation)?;
-        //-- Check distance uv between the start point of the edge
-        //-- and the last point registered in SeqPnt2d
-        //-- Try to remote the first point of the current edge
-        //-- from the last saved point
+        let mut sampling = EdgeSampling::new(edge, &face, &found, eval, orientation)?;
         if walk.firstpoint == 2 {
             sampling.u += sampling.du;
         }
         let avant: i32 = self.nbpnts;
         for _ in walk.firstpoint..=sampling.nbs {
-            self.add_sample(classifier, walk, &mut sampling, avant)?;
+            self.add_sample(classifier, walk, &mut sampling, eval, avant)?;
         }
         if walk.firstpoint == 1 {
             walk.firstpoint = 2;
@@ -144,29 +185,31 @@ impl WirePolygon {
         Ok(true)
     }
 
-    /// One sample `e` of the edge: grows the face bounds, keeps the point unless its
-    /// 3d point repeats the previous one, and updates the deflections.
+    /// One sample of the edge: grows the face bounds, keeps the point unless its 3d
+    /// point repeats the previous one, and updates the deflections.
     fn add_sample(
         &mut self,
         classifier: &mut BRepTopAdaptorFClass2d,
         walk: &mut EdgeWalk,
         sampling: &mut EdgeSampling,
+        eval: &SurfaceEval<'_>,
         avant: i32,
     ) -> Result<(), Failure> {
         let u: f64 = sampling.u;
         let p2d: Point2 = sampling.curve2d.value(u)?;
         grow_bounds(classifier, p2d);
-        let mut dist3dptcourant_ancienpnt: f64 = 1e+20; // RealLast();
+        let mut dist3dptcourant_ancienpnt: f64 = 1e+20;
         let mut p3d = Point3::default();
         if !sampling.degenerated {
-            p3d = sampling.curve3d.value(u)?;
+            p3d = eval.point_at(p2d)?;
             if self.nbpnts > 1 && walk.ancien_pnt3d_initialise {
                 dist3dptcourant_ancienpnt = p3d.distance(&walk.ancien_pnt3d);
             }
         }
-        let mut is_real_curve3d: bool = true; // patch
+        let mut is_real_curve3d: bool = true;
         if dist3dptcourant_ancienpnt < precision::confusion() {
-            let mid_p3d: Point3 = sampling.curve3d.value(u - sampling.du / 2.0)?;
+            let mid_2d = sampling.curve2d.value(u - sampling.du / 2.0)?;
+            let mid_p3d: Point3 = eval.point_at(mid_2d)?;
             if p3d.distance(&mid_p3d) < precision::confusion() {
                 is_real_curve3d = false;
             }
@@ -180,38 +223,28 @@ impl WirePolygon {
             self.points.append(p2d);
         }
         sampling.u += sampling.du;
-        //  Modified by Sergey KHROMOV - Fri Apr 19 09:46:12 2002: a repeated end point
-        //  (null chord) gives no deflection.
         let ii: usize = self.nbpnts as usize;
         if self.nbpnts > avant + 4
             && self.points[ii - 3].square_distance(self.points[ii - 1]) != 0.0
         {
             let (du, dv) = triple_deflection(&self.points, ii)?;
-            self.fleche_u = if du > self.fleche_u {
-                du
-            } else {
-                self.fleche_u
-            };
-            self.fleche_v = if dv > self.fleche_v {
-                dv
-            } else {
-                self.fleche_v
-            };
+            if du > self.fleche_u {
+                self.fleche_u = du;
+            }
+            if dv > self.fleche_v {
+                self.fleche_v = dv;
+            }
         }
         Ok(())
     }
 }
 
 impl EdgeSampling {
-    /// The adaptors of `edge` on `face`, whether it counts as degenerated, and the
-    /// samples: `NbSamples` of the pcurve (times 4 above 2) from the first parameter
-    /// of the oriented edge.
     fn new(
         edge: &Edge,
         face: &Face,
         found: &EdgePCurve,
-        surface: &Handle<dyn GeomSurface>,
-        location: &Location,
+        eval: &SurfaceEval<'_>,
         orientation: Orientation,
     ) -> Result<Self, Failure> {
         let (pfbid, plbid) = (found.first, found.last);
@@ -221,14 +254,11 @@ impl EdgeSampling {
             || va.is_null()
             || vb.is_null();
         let curve2d = BRepAdaptorCurve2d::from_edge_pcurve(edge, face, found.clone())?;
-        let curve3d =
-            BRepAdaptorCurve::from_edge_pcurve_on_surface(edge, found, surface, location)?;
-        //-- Check cases when it was forgotten to code degenerated :  PRO17410 (janv 99)
+        // Check cases when it was forgotten to code degenerated: PRO17410 (janv 99).
         if !degenerated {
-            degenerated = is_degenerated(&curve3d, pfbid, plbid)?;
+            degenerated = is_degenerated(&curve2d, eval, pfbid, plbid)?;
         }
         let mut nbs: i32 = Geom2dCurveTool::nb_samples(&curve2d)?;
-        //-- Attention to rational bsplines of degree 3. (ends of circles among others)
         if nbs > 2 {
             nbs *= 4;
         }
@@ -240,7 +270,6 @@ impl EdgeSampling {
         };
         Ok(Self {
             curve2d,
-            curve3d,
             degenerated,
             nbs,
             u,
@@ -284,12 +313,17 @@ pub(super) fn triple_deflection(
 /// `isDegenerated`: whether the 3d curve stays within Precision::Confusion() (in
 /// square distance) of its start point at ten steps of its range; a reversed range
 /// takes no step and is degenerated.
-fn is_degenerated(curve: &BRepAdaptorCurve, start: f64, end: f64) -> Result<bool, Failure> {
+fn is_degenerated(
+    curve2d: &BRepAdaptorCurve2d,
+    eval: &SurfaceEval<'_>,
+    start: f64,
+    end: f64,
+) -> Result<bool, Failure> {
     let parametric_step: f64 = (end - start) * 0.1;
-    let start_point: Point3 = curve.value(start)?;
+    let start_point: Point3 = eval.point_at(curve2d.value(start)?)?;
     let mut current: f64 = start;
     while current < end {
-        let current_point: Point3 = curve.value(current)?;
+        let current_point: Point3 = eval.point_at(curve2d.value(current)?)?;
         if start_point.square_distance(&current_point) > precision::confusion() {
             return Ok(false);
         }

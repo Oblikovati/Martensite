@@ -22,6 +22,7 @@ use martensite_tkgeomalgo::int_res2d::{Domain, Position};
 use martensite_tkgeombase::bnd_lib::Add2dCurve;
 use martensite_tkmath::bnd::BoundingBox2;
 use martensite_tkmath::gp::Point3;
+use std::sync::OnceLock;
 
 /// `tolint`: the tolerance of the 2d intersections.
 pub(super) const TOLINT: f64 = 1.0e-10;
@@ -42,8 +43,8 @@ pub(super) enum Scan {
 pub(super) struct SelfIntersect<'a> {
     pub(super) face: &'a Face,
     pcurves: Option<&'a mut FacePCurves>,
-    /// `HS`: the unrestricted face surface.
-    pub(super) hs: BRepAdaptorSurface,
+    /// `HS`: the unrestricted face surface, initialized only when an edge lacks a 3D curve.
+    pub(super) hs: OnceLock<BRepAdaptorSurface>,
     pub(super) inter: GInter,
     pub(super) c1: Geom2dAdaptorCurve,
     pub(super) c2: Geom2dAdaptorCurve,
@@ -60,7 +61,8 @@ pub(super) fn point_on_edge(
     edge: &Edge,
     parameter: f64,
     pcurve: &Geom2dAdaptorCurve,
-    hs: &BRepAdaptorSurface,
+    face: &Face,
+    hs: &OnceLock<BRepAdaptorSurface>,
 ) -> Result<Point3, Failure> {
     let found = BRepTool::curve_with_location(edge)?;
     if let Some(curve) = found.curve.get() {
@@ -69,20 +71,22 @@ pub(super) fn point_on_edge(
         return Ok(point);
     }
     let uv = pcurve.value(parameter)?;
-    hs.value(uv.x(), uv.y())
+    if hs.get().is_none() {
+        let _ = hs.set(BRepAdaptorSurface::with_face(face, false)?);
+    }
+    match hs.get() {
+        Some(surface) => surface.value(uv.x(), uv.y()),
+        None => BRepAdaptorSurface::with_face(face, false)?.value(uv.x(), uv.y()),
+    }
 }
 
 impl<'a> SelfIntersect<'a> {
-    fn new(
-        face: &'a Face,
-        edges: Vec<Edge>,
-        pcurves: Option<&'a mut FacePCurves>,
-    ) -> Result<Self, Failure> {
+    fn new(face: &'a Face, edges: Vec<Edge>, pcurves: Option<&'a mut FacePCurves>) -> Self {
         let count = edges.len();
-        Ok(Self {
+        Self {
             face,
             pcurves,
-            hs: BRepAdaptorSurface::with_face(face, false)?,
+            hs: OnceLock::new(),
             inter: GInter::new(),
             c1: Geom2dAdaptorCurve::default(),
             c2: Geom2dAdaptorCurve::default(),
@@ -91,7 +95,7 @@ impl<'a> SelfIntersect<'a> {
             tab_cur: vec![Handle::default(); count],
             boxes: vec![BoundingBox2::default(); count],
             edges,
-        })
+        }
     }
 
     /// Loads `curve` in `adaptor` over `[first, last]` clamped to a non-periodic
@@ -213,7 +217,7 @@ impl<'a> SelfIntersect<'a> {
             }
             // Checked with the 3d tolerances: an intersection within the tolerance of
             // a vertex is correct.
-            let p3d = point_on_edge(&e1, ip.param_on_first(), &self.c1, &self.hs)?;
+            let p3d = point_on_edge(&e1, ip.param_on_first(), &self.c1, self.face, &self.hs)?;
             let mut local_ok = false;
             for vertex in sub_shapes(&e1, ShapeEnum::Vertex)? {
                 let v = martensite_tkbrep::topods::Vertex::unchecked(vertex);
@@ -262,7 +266,7 @@ impl BRepCheckWire {
             record(&list, update, BRepCheckStatus::EmptyWire);
             return Ok(BRepCheckStatus::EmptyWire);
         }
-        let mut scan = SelfIntersect::new(face, edges, pcurves)?;
+        let mut scan = SelfIntersect::new(face, edges, pcurves);
         let status = match scan.run()? {
             Scan::Clean => BRepCheckStatus::NoError,
             Scan::FoundOne(first) => {

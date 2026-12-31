@@ -1,8 +1,11 @@
 //! The inner integral of the adaptive `Compute`: along U at the V of one boundary
 //! point, from the U lower bound to the boundary's U, bisecting the U intervals.
 use super::face::BRepGPropFace;
-use super::gauss::{BRepGPropGauss, GaussProps, GaussType, Inertia, add_volume_part};
+use super::gauss::{
+    BRepGPropGauss, GaussArithmetic, GaussProps, GaussType, Inertia, add_volume_part,
+};
 use super::gauss_adaptive::{AdaptiveInput, AdaptiveRun, SUBS_POWER, max_element, max_subs, sm};
+use super::vinert_gk_memo::INV_SQRT_3;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
@@ -230,9 +233,11 @@ impl AdaptiveRun<'_, '_> {
         pass: usize,
     ) -> Result<usize, Failure> {
         let (u1, u2) = (self.input.bounds.0, self.state.u2);
+        if self.can_use_planar_u_exact(surface, u1, u2) {
+            return self.planar_u_exact(surface, u1, u2);
+        }
         let end = self.u.fill(u1, u2, &self.input.u_knots, None);
         let max = max_subs(end, SUBS_POWER).min(sm());
-        self.u.reset();
         self.state.error_u = 0.0;
         let (mut k_end, mut j) = (1, 0);
         loop {
@@ -270,7 +275,7 @@ impl AdaptiveRun<'_, '_> {
             if j == end {
                 k_end = 2;
                 if !self.strict_refinement {
-                    self.state.error_u = self.u.error[max_element(&self.u.error)];
+                    self.state.error_u = self.u.error[max_element(&self.u.error[..j])];
                 }
             }
             if self.strict_refinement {
@@ -357,6 +362,7 @@ impl AdaptiveRun<'_, '_> {
             ui.izz = g.mult(local[0].izz, ur);
         }
         if !self.strict_refinement && pass > 0 {
+            self.u.error[index] = 0.0;
             return;
         }
         let d_mass = (local[1].mass - local[0].mass).abs();
@@ -376,6 +382,40 @@ impl AdaptiveRun<'_, '_> {
         } else {
             g.mult(d_mass, ur)
         };
+    }
+
+    #[inline]
+    fn can_use_planar_u_exact(&self, surface: &BRepGPropFace, u1: f64, u2: f64) -> bool {
+        self.strict_refinement
+            && self.gauss.arithmetic == GaussArithmetic::Finite
+            && surface.is_cached_plane()
+            && u1.is_finite()
+            && u2.is_finite()
+            && self.state.v.is_finite()
+    }
+
+    /// Exact 2-point Gauss-Legendre inner U integral on a planar face (degree <= 3 in U).
+    fn planar_u_exact(
+        &mut self,
+        surface: &BRepGPropFace,
+        u1: f64,
+        u2: f64,
+    ) -> Result<usize, Failure> {
+        let (um, ur) = (0.5 * (u2 + u1), 0.5 * (u2 - u1));
+        let mut sum = Inertia::default();
+        if ur != 0.0 {
+            let du = ur * INV_SQRT_3;
+            self.add_u_point(0, surface.normal(um - du, self.state.v)?, 1.0, &mut sum);
+            self.add_u_point(0, surface.normal(um + du, self.state.v)?, 1.0, &mut sum);
+            self.gauss.mult_inertia(ur, &mut sum);
+        }
+        self.u.inertia[0] = sum;
+        self.u.error[0] = 0.0;
+        self.state.error_u = 0.0;
+        let scale = sum.mass.abs().max(self.input.u_mass_scale);
+        let budget = 0.1 * self.input.epsilon * scale / (self.input.boundary_count as f64);
+        self.state.eps_u = budget.max(self.input.u_roundoff_floor);
+        Ok(1)
     }
 }
 

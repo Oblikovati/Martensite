@@ -5,6 +5,7 @@
 /// ```
 /// assert_eq!(martensite_cmath::sin(std::f64::consts::FRAC_PI_2), 1.0);
 /// ```
+#[inline]
 pub fn sin(x: f64) -> f64 {
     observed!(sin(x) => metallic::sin(x))
 }
@@ -14,6 +15,7 @@ pub fn sin(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::cos(0.0), 1.0);
 /// ```
+#[inline]
 pub fn cos(x: f64) -> f64 {
     observed!(cos(x) => metallic::cos(x))
 }
@@ -23,6 +25,7 @@ pub fn cos(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::sincos(0.0), (0.0, 1.0));
 /// ```
+#[inline]
 pub fn sincos(x: f64) -> (f64, f64) {
     observed!(sincos(x) => metallic::sincos(x))
 }
@@ -32,6 +35,7 @@ pub fn sincos(x: f64) -> (f64, f64) {
 /// ```
 /// assert_eq!(martensite_cmath::tan(0.0), 0.0);
 /// ```
+#[inline]
 pub fn tan(x: f64) -> f64 {
     observed!(tan(x) => metallic::tan(x))
 }
@@ -41,6 +45,7 @@ pub fn tan(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::asin(1.0), std::f64::consts::FRAC_PI_2);
 /// ```
+#[inline]
 pub fn asin(x: f64) -> f64 {
     observed!(asin(x) => metallic::asin(x))
 }
@@ -50,6 +55,7 @@ pub fn asin(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::acos(-1.0), std::f64::consts::PI);
 /// ```
+#[inline]
 pub fn acos(x: f64) -> f64 {
     observed!(acos(x) => metallic::acos(x))
 }
@@ -59,6 +65,7 @@ pub fn acos(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::atan(1.0), std::f64::consts::FRAC_PI_4);
 /// ```
+#[inline]
 pub fn atan(x: f64) -> f64 {
     observed!(atan(x) => metallic::atan(x))
 }
@@ -69,6 +76,7 @@ pub fn atan(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::atan2(1.0, 0.0), std::f64::consts::FRAC_PI_2);
 /// ```
+#[inline]
 pub fn atan2(y: f64, x: f64) -> f64 {
     observed!(atan2(y, x) => metallic::atan2(y, x))
 }

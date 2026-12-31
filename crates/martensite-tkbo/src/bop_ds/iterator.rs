@@ -184,15 +184,33 @@ impl BOPDSIterator {
         structure: &DataStructure,
         selected: fn(&ShapeInfo) -> bool,
     ) -> Result<Vec<Pair>, Failure> {
+        let range_boxes = self.cross_range_boxes(structure, selected)?;
         let mut boxes = crate::bop_tools::BoxSet::default();
         boxes.set_size(structure.nb_source_shapes() as usize);
-        for index in 0..structure.nb_source_shapes() {
-            let info = structure.shape_info(index)?;
-            if selected(info) {
-                boxes.add(
-                    index,
-                    martensite_tkmath::bnd::box3_to_bvh(info.box_bounds())?,
-                );
+        if let Some(envelopes) = range_boxes.as_deref() {
+            for r in 0..structure.nb_ranges() {
+                let range = structure.range(r)?;
+                for index in range.first()..=range.last() {
+                    let info = structure.shape_info(index)?;
+                    if selected(info)
+                        && overlaps_other_ranges(info.box_bounds(), r as usize, envelopes)
+                    {
+                        boxes.add(
+                            index,
+                            martensite_tkmath::bnd::box3_to_bvh(info.box_bounds())?,
+                        );
+                    }
+                }
+            }
+        } else {
+            for index in 0..structure.nb_source_shapes() {
+                let info = structure.shape_info(index)?;
+                if selected(info) {
+                    boxes.add(
+                        index,
+                        martensite_tkmath::bnd::box3_to_bvh(info.box_bounds())?,
+                    );
+                }
             }
         }
         boxes.build()?;
@@ -206,6 +224,40 @@ impl BOPDSIterator {
             .iter()
             .map(|pair| Pair::new(pair.id1, pair.id2))
             .collect())
+    }
+
+    fn cross_range_boxes(
+        &self,
+        structure: &DataStructure,
+        selected: fn(&ShapeInfo) -> bool,
+    ) -> Result<Option<Vec<martensite_tkmath::bnd::BoundingBox3>>, Failure> {
+        if !matches!(self.preparation_kind, PreparationKind::AcrossArguments)
+            || structure.nb_ranges() < 2
+        {
+            return Ok(None);
+        }
+        let mut envelopes = Vec::with_capacity(structure.nb_ranges().max(0) as usize);
+        for r in 0..structure.nb_ranges() {
+            let range = structure.range(r)?;
+            let mut union_box = martensite_tkmath::bnd::BoundingBox3::default();
+            for index in range.first()..=range.last() {
+                let info = structure.shape_info(index)?;
+                if !selected(info) {
+                    continue;
+                }
+                let b = info.box_bounds();
+                if b.is_void() || is_open_box3(b) {
+                    union_box.set_whole();
+                    break;
+                }
+                union_box.add_box(b);
+            }
+            if !union_box.is_void() && !union_box.is_whole() {
+                union_box.enlarge(union_box.gap() + 1.0e-7);
+            }
+            envelopes.push(union_box);
+        }
+        Ok(Some(envelopes))
     }
 
     fn add_range_pairs(
@@ -316,6 +368,35 @@ fn interference_index(first: ShapeEnum, second: ShapeEnum) -> Option<usize> {
 /// The rank of a shape type (`BOPDSTools::TypeToInteger`).
 fn shape_rank(shape_type: ShapeEnum) -> i32 {
     super::tools::type_to_integer(shape_type)
+}
+
+fn is_open_box3(b: &martensite_tkmath::bnd::BoundingBox3) -> bool {
+    b.is_whole()
+        || b.is_open_xmin()
+        || b.is_open_xmax()
+        || b.is_open_ymin()
+        || b.is_open_ymax()
+        || b.is_open_zmin()
+        || b.is_open_zmax()
+}
+
+fn overlaps_other_ranges(
+    bounds: &martensite_tkmath::bnd::BoundingBox3,
+    own_range: usize,
+    envelopes: &[martensite_tkmath::bnd::BoundingBox3],
+) -> bool {
+    if bounds.is_void() || is_open_box3(bounds) {
+        return true;
+    }
+    for (r, env) in envelopes.iter().enumerate() {
+        if r == own_range || env.is_void() {
+            continue;
+        }
+        if env.is_whole() || !bounds.is_out_box(env) {
+            return true;
+        }
+    }
+    false
 }
 
 fn candidate_group<'a>(

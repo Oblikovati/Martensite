@@ -116,18 +116,36 @@ fn is_closed2d_for_periodic_face(
     {
         return Ok(true);
     }
-    let seams = seam_edges(face)?;
+    let cached_seams;
+    let owned_seams;
+    let seams: &[Edge] = match pcurves.as_deref_mut() {
+        Some(cache) => {
+            cached_seams = cache.seam_edges(face, seam_edges)?;
+            &cached_seams
+        }
+        None => {
+            owned_seams = seam_edges(face)?;
+            &owned_seams
+        }
+    };
     if seams.is_empty() {
         return Ok(true);
     }
-    let surface = BRepAdaptorSurface::with_face(face, false)?;
+    let owned_surface;
+    let surface: &BRepAdaptorSurface = match pcurves.as_deref_mut() {
+        Some(cache) => cache.unrestricted_surface(face)?,
+        None => {
+            owned_surface = BRepAdaptorSurface::with_face(face, false)?;
+            &owned_surface
+        }
+    };
     let tol: f64 = BRepTool::vertex_tolerance(vertex)?;
     let (ures, vres) = (surface.u_resolution(tol)?, surface.v_resolution(tol)?);
     let vicinity: f64 = (ures * ures + vres * vres).sqrt();
     let dist: f64 = p1.distance(*p2);
     for original in seams {
         let mut seam = original.clone();
-        for v in sub_shapes(&original, ShapeEnum::Vertex)? {
+        for v in sub_shapes(original, ShapeEnum::Vertex)? {
             if !is_oriented(&v) || !v.is_same(vertex) {
                 continue;
             }
@@ -158,7 +176,18 @@ struct Walk {
 }
 
 impl Walk {
-    fn of(wire: &martensite_tkbrep::topods::Wire, face: &Face) -> Result<Self, Failure> {
+    fn of(
+        wire: &martensite_tkbrep::topods::Wire,
+        face: &Face,
+        single_edge: Option<&Edge>,
+        has_valid_surface: bool,
+    ) -> Result<Self, Failure> {
+        if let Some(edge) = single_edge
+            && has_valid_surface
+            && let Some(fast) = Self::single_edge_fast(edge)?
+        {
+            return Ok(fast);
+        }
         let mut explorer = WireExplorer::with_wire_on_face(wire, face)?;
         let first_edge = explorer.current().clone();
         let first_vertex = explorer.current_vertex().clone();
@@ -177,6 +206,27 @@ impl Walk {
             count,
             end_vertex,
         })
+    }
+
+    /// Direct 1-edge walk bypassing `WireExplorer` map/surface setup when both endpoints
+    /// exist and satisfy `wire_tolerance >= confusion()`.
+    fn single_edge_fast(edge: &Edge) -> Result<Option<Self>, Failure> {
+        let (first_vertex, end_vertex) = topexp::vertices(edge, true);
+        if first_vertex.is_null() || end_vertex.is_null() {
+            return Ok(None);
+        }
+        let vtol = BRepTool::vertex_tolerance(&first_vertex)?
+            .max(BRepTool::vertex_tolerance(&end_vertex)?);
+        if vtol < precision::confusion() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            first_edge: edge.clone(),
+            first_vertex,
+            last_edge: edge.clone(),
+            count: 1,
+            end_vertex,
+        }))
     }
 
     /// Whether the walk starts and ends on infinite edge ends (the wire is then closed).
@@ -198,6 +248,13 @@ impl Walk {
 
     /// The 2d start of the first edge and end of the last edge on `face`.
     fn uv_ends(&self, face: &Face) -> Result<(Point2, Point2), Failure> {
+        if self.count == 1 {
+            let (a, b) = BRepTool::uv_points_on_face(&self.first_edge, face)?;
+            if self.first_edge.orientation() == Orientation::Reversed {
+                return Ok((b, a));
+            }
+            return Ok((a, b));
+        }
         let (temp, mut last) = BRepTool::uv_points_on_face(&self.last_edge, face)?;
         if self.last_edge.orientation() == Orientation::Reversed {
             last = temp;
@@ -312,18 +369,22 @@ impl BRepCheckWire {
     fn compute_closed2d(
         &self,
         face: &Face,
-        pcurves: Option<&mut FacePCurves>,
+        mut pcurves: Option<&mut FacePCurves>,
     ) -> Result<BRepCheckStatus, Failure> {
-        let surface = BRepAdaptorSurface::with_face(face, false)?;
         let wire = self.wire();
-        let oriented: usize = sub_shapes(&wire, ShapeEnum::Edge)?
-            .iter()
-            .filter(|e| is_oriented(e))
-            .count();
+        let mut oriented: usize = 0;
+        let mut only_edge: Option<Edge> = None;
+        for edge in sub_shapes(&wire, ShapeEnum::Edge)? {
+            if is_oriented(&edge) {
+                oriented += 1;
+                only_edge = (oriented == 1).then(|| Edge::unchecked(edge));
+            }
+        }
         if oriented == 0 {
             return Ok(BRepCheckStatus::NoError);
         }
-        let walk = Walk::of(&wire, face)?;
+        let has_valid_surface = pcurves.is_some();
+        let walk = Walk::of(&wire, face, only_edge.as_ref(), has_valid_surface)?;
         if walk.count != oriented {
             return Ok(BRepCheckStatus::NotClosed);
         }
@@ -334,7 +395,12 @@ impl BRepCheckWire {
             return Ok(BRepCheckStatus::NotClosed);
         }
         let (first, last) = walk.uv_ends(face)?;
-        if !is_closed2d_for_periodic_face(face, (&first, &last), &walk.first_vertex, pcurves)? {
+        if !is_closed2d_for_periodic_face(
+            face,
+            (&first, &last),
+            &walk.first_vertex,
+            pcurves.as_deref_mut(),
+        )? {
             return Ok(BRepCheckStatus::NotClosed);
         }
         let tol3d: f64 = std_max(
@@ -343,8 +409,16 @@ impl BRepCheckWire {
         );
         let reference = BRepTool::pnt(&walk.first_vertex)?;
         let end = BRepTool::pnt(&walk.end_vertex)?;
+        let owned_surface;
+        let surface: &BRepAdaptorSurface = match pcurves {
+            Some(cache) => cache.unrestricted_surface(face)?,
+            None => {
+                owned_surface = BRepAdaptorSurface::with_face(face, false)?;
+                &owned_surface
+            }
+        };
         let mut status = BRepCheckStatus::NoError;
-        if !is_distance_in_2d_tolerance(&surface, &first, &last, tol3d)? {
+        if !is_distance_in_2d_tolerance(surface, &first, &last, tol3d)? {
             status = BRepCheckStatus::NotClosed;
         }
         if !is_distance_in_3d_tolerance(&reference, &end, tol3d) {

@@ -97,8 +97,8 @@ impl SelfIntersect<'_> {
         (p1, p2): (f64, f64),
     ) -> Result<PointPair, Failure> {
         Ok(PointPair {
-            first: point_on_edge(e1, p1, &self.c1, &self.hs)?,
-            second: point_on_edge(e2, p2, &self.c2, &self.hs)?,
+            first: point_on_edge(e1, p1, &self.c1, self.face, &self.hs)?,
+            second: point_on_edge(e2, p2, &self.c2, self.face, &self.hs)?,
         })
     }
 
@@ -199,7 +199,7 @@ impl SelfIntersect<'_> {
         let pcurve = if second { &self.c2 } else { &self.c1 };
         for k in 2..9 {
             let u: f64 = start + f64::from(k) * du;
-            let point = point_on_edge(edge, u, pcurve, &self.hs)?;
+            let point = point_on_edge(edge, u, pcurve, self.face, &self.hs)?;
             if chord.distance(point) > tole * 2.0 {
                 return Ok(false);
             }

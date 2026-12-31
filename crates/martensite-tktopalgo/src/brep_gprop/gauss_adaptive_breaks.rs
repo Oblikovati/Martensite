@@ -18,12 +18,22 @@ const BISECTIONS: usize = 60;
 ///
 /// `let knots = boundary_knots(&tool, &native)?;`
 pub(super) fn boundary_knots(surface: &BRepGPropFace, native: &[f64]) -> Result<Vec<f64>, Failure> {
+    let mut u_breaks = continuity_breaks(surface, true)?;
+    let mut v_breaks = continuity_breaks(surface, false)?;
+    if let Some([umin, umax, vmin, vmax]) = surface.curve_uv_envelope(native) {
+        u_breaks.retain(|&level| level >= umin && level <= umax);
+        v_breaks.retain(|&level| level >= vmin && level <= vmax);
+    }
+    if u_breaks.is_empty() && v_breaks.is_empty() {
+        return Ok(native.to_vec());
+    }
     let samples = sampled_points(surface, native)?;
     let mut crossings = Vec::new();
-    for in_u in [true, false] {
-        for level in continuity_breaks(surface, in_u)? {
-            crossings.extend(level_crossings(surface, &samples, in_u, level)?);
-        }
+    for level in u_breaks {
+        crossings.extend(level_crossings(surface, &samples, true, level)?);
+    }
+    for level in v_breaks {
+        crossings.extend(level_crossings(surface, &samples, false, level)?);
     }
     Ok(merged_knots(native, &crossings))
 }

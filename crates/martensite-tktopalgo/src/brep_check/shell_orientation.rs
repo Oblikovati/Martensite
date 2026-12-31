@@ -17,20 +17,54 @@ use martensite_tkg3d::top_abs::{self, Orientation, ShapeEnum};
 /// `MapOfShapeOrientation`: the orientation of each face in the shell.
 type FaceOrientations = DataMap<Shape, Orientation, ShapeMapHasher>;
 
-/// An explorer of the edges of `face` moved to the first edge same as `edge`; at the
-/// end its current shape is the face itself, as natively.
-fn edge_explorer_at(face: &Shape, edge: &Shape) -> Result<Explorer, Failure> {
-    let mut explorer = Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)?;
-    advance_to_same(&mut explorer, edge)?;
-    Ok(explorer)
+/// First and optional second occurrence orientation of each edge inside a FORWARD face.
+type EdgeOccurrences = DataMap<Shape, (Orientation, Option<Orientation>), ShapeMapHasher>;
+
+/// Lazily indexed per-face edge occurrences so shared-edge checks stay linear in face size.
+#[derive(Default)]
+struct FaceEdgeLookup {
+    by_face: DataMap<Shape, EdgeOccurrences, ShapeMapHasher>,
 }
 
-/// Moves `explorer` to the next shape same as `edge` (or to its end).
-fn advance_to_same(explorer: &mut Explorer, edge: &Shape) -> Result<(), Failure> {
-    while explorer.more() && !explorer.current().is_same(edge) {
-        explorer.next()?;
+impl FaceEdgeLookup {
+    fn ensure_face(&mut self, face: &Shape) -> Result<&EdgeOccurrences, Failure> {
+        if !self.by_face.is_bound(face) {
+            let forward = face.oriented(Orientation::Forward);
+            let mut map = EdgeOccurrences::with_hasher(ShapeMapHasher, 8);
+            for edge in Explorer::new(&forward, ShapeEnum::Edge, ShapeEnum::Shape)? {
+                let ori = edge.orientation();
+                match map.change_seek(&edge) {
+                    Some((_, second)) if second.is_none() => *second = Some(ori),
+                    Some(_) => {}
+                    None => {
+                        map.bind(edge, (ori, None));
+                    }
+                }
+            }
+            self.by_face.bind(face.clone(), map);
+        }
+        self.by_face.find(face)
     }
-    Ok(())
+
+    fn first_orientation(
+        &mut self,
+        oriented_face: &Shape,
+        edge: &Shape,
+    ) -> Result<Orientation, Failure> {
+        let face_ori = oriented_face.orientation();
+        let entry = self.ensure_face(oriented_face)?.seek(edge).copied();
+        Ok(entry.map_or(face_ori, |(first, _)| top_abs::compose(face_ori, first)))
+    }
+
+    fn second_orientation(
+        &mut self,
+        oriented_face: &Shape,
+        edge: &Shape,
+    ) -> Result<Option<Orientation>, Failure> {
+        let face_ori = oriented_face.orientation();
+        let entry = self.ensure_face(oriented_face)?.seek(edge).copied();
+        Ok(entry.and_then(|(_, second)| second.map(|ori| top_abs::compose(face_ori, ori))))
+    }
 }
 
 /// `face` with the orientation recorded for it; `SubshapeNotInShape` when it has none.
@@ -101,7 +135,8 @@ impl BRepCheckShell {
         }
         let fields = self.fields.read();
         let map_ef = &fields.map_ef;
-        let scan = match scan_edges(map_ef, &orientations, update, status)? {
+        let mut lookup = FaceEdgeLookup::default();
+        let scan = match scan_edges(map_ef, &orientations, &mut lookup, update, status)? {
             Ok(scan) => scan,
             Err(leave) => return Ok(leave),
         };
@@ -114,7 +149,7 @@ impl BRepCheckShell {
         if scan.reference.is_null() || map_ef.extent() == 0 {
             return Ok(scan.status);
         }
-        check_orientable(map_ef, &mut orientations, scan.reference)
+        check_orientable(map_ef, &mut orientations, &mut lookup, scan.reference)
     }
 }
 
@@ -122,6 +157,7 @@ impl BRepCheckShell {
 fn scan_edges(
     map_ef: &IndexedDataMapOfShapeListOfShape,
     orientations: &FaceOrientations,
+    lookup: &mut FaceEdgeLookup,
     update: bool,
     mut status: BRepCheckStatus,
 ) -> Result<Result<EdgeScan, BRepCheckStatus>, Failure> {
@@ -137,12 +173,12 @@ fn scan_edges(
                 .first()
                 .ok_or_else(|| no_such_object("BRepCheck_Shell::Orientation: edge without face"))?;
             reference = first.clone();
-            match pair_is_bad(&edge, faces, orientations, &mut reference)? {
+            match pair_is_bad(&edge, faces, orientations, lookup, &mut reference)? {
                 Ok(bad) => bad,
                 Err(leave) => return Ok(Err(leave)),
             }
         } else {
-            match multi_is_bad(&edge, faces, orientations)? {
+            match multi_is_bad(&edge, faces, orientations, lookup)? {
                 Ok(bad) => bad,
                 Err(leave) => return Ok(Err(leave)),
             }
@@ -165,6 +201,7 @@ fn pair_is_bad(
     edge: &Shape,
     faces: &List<Shape>,
     orientations: &FaceOrientations,
+    lookup: &mut FaceEdgeLookup,
     reference: &mut Shape,
 ) -> Result<Result<bool, BRepCheckStatus>, Failure> {
     if !orientations.is_bound(reference) {
@@ -181,20 +218,17 @@ fn pair_is_bad(
     if second.is_same(reference) {
         return Ok(Ok(false));
     }
-    let orient = edge_explorer_at(reference, edge)?.current().orientation();
+    let orient = lookup.first_orientation(reference, edge)?;
     let current = match oriented_face(orientations, second) {
         Ok(face) => face,
         Err(leave) => return Ok(Err(leave)),
     };
-    let mut explorer = edge_explorer_at(&current, edge)?;
-    if explorer.current().orientation() != orient {
+    if lookup.first_orientation(&current, edge)? != orient {
         return Ok(Ok(false));
     }
     // The loop goes on over the edges as many times as the edge is in the wire.
-    explorer.next()?;
-    advance_to_same(&mut explorer, edge)?;
-    let found = explorer.more();
-    Ok(Ok(!found || explorer.current().orientation() == orient))
+    let second_ori = lookup.second_orientation(&current, edge)?;
+    Ok(Ok(second_ori.is_none_or(|found_ori| found_ori == orient)))
 }
 
 /// An edge of more than two faces: bad when its FORWARD and REVERSED uses differ in
@@ -203,6 +237,7 @@ fn multi_is_bad(
     edge: &Shape,
     faces: &List<Shape>,
     orientations: &FaceOrientations,
+    lookup: &mut FaceEdgeLookup,
 ) -> Result<Result<bool, BRepCheckStatus>, Failure> {
     let (mut forward, mut reversed) = (0, 0);
     let mut seen = MapOfShape::default();
@@ -211,13 +246,15 @@ fn multi_is_bad(
             Ok(oriented) => oriented,
             Err(leave) => return Ok(Err(leave)),
         };
-        let mut explorer = edge_explorer_at(&current, edge)?;
-        if seen.contains(&current) {
+        let use_ori = if seen.contains(&current) {
             // The edge is "closed" on the face, met twice.
-            explorer.next()?;
-            advance_to_same(&mut explorer, edge)?;
-        }
-        if explorer.current().orientation() == Orientation::Forward {
+            lookup
+                .second_orientation(&current, edge)?
+                .unwrap_or_else(|| current.orientation())
+        } else {
+            lookup.first_orientation(&current, edge)?
+        };
+        if use_ori == Orientation::Forward {
             forward += 1;
         } else {
             reversed += 1;
@@ -233,6 +270,7 @@ fn multi_is_bad(
 fn check_orientable(
     map_ef: &IndexedDataMapOfShapeListOfShape,
     orientations: &mut FaceOrientations,
+    lookup: &mut FaceEdgeLookup,
     start: Shape,
 ) -> Result<BRepCheckStatus, Failure> {
     let mut visited = MapOfShape::default();
@@ -259,7 +297,7 @@ fn check_orientable(
                 return Ok(BRepCheckStatus::SubshapeNotInShape);
             };
             let current = neighbour.oriented(orientation);
-            if edge_explorer_at(&current, &edge)?.current().orientation() == edge.orientation() {
+            if lookup.first_orientation(&current, &edge)? == edge.orientation() {
                 if visited.contains(&current) {
                     // A face already examined would have to be returned: the shell
                     // cannot be oriented (quit, otherwise it may take too long).

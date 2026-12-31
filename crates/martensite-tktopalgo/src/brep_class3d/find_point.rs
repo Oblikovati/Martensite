@@ -200,16 +200,16 @@ fn shrink_to_inner_point(
     mut param_init: f64,
     sample: &mut FacePointSample,
 ) -> Result<bool, Failure> {
+    let classifier = BRepTopAdaptorFClass2d::new(face, precision::confusion())?;
+    let surface = BRepAdaptorSurface::with_face(face, false)?;
     loop {
         param_init *= 0.41234;
         sample.u = start.origin.x() + param_init * start.normal.x();
         sample.v = start.origin.y() + param_init * start.normal.y();
-        // Additional check
-        let classifier = BRepTopAdaptorFClass2d::new(face, precision::confusion())?;
         if classifier.perform(Point2::new(sample.u, sample.v), true)? != State::In {
             return Ok(false);
         }
-        let d1 = BRepAdaptorSurface::with_face(face, false)?.d1(sample.u, sample.v)?;
+        let d1 = surface.d1(sample.u, sample.v)?;
         (sample.point, sample.d1u, sample.d1v) = (d1.point, d1.d1u, d1.d1v);
         if sample.d1u.cross_magnitude(sample.d1v) > gp::resolution() {
             return Ok(true);

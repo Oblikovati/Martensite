@@ -7,6 +7,7 @@ use crate::{
 };
 use martensite_tkbrep::{
     brep_tools::add_uv_bounds,
+    topexp,
     topods::{Face, Shape},
     toptools::ShapeMapHasher,
 };
@@ -15,6 +16,7 @@ use martensite_tkernel::{
     ncollection::{IndexedDataMap, IndexedMap},
     standard::Failure,
 };
+use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkmath::{
     bnd::{BoundingBox2, box2_to_bvh},
     bvh::{BvhSetTraverse, BvhVec2d},
@@ -49,9 +51,15 @@ impl<'a> HoleClassifier<'a> {
         selector.set_box(box2_to_bvh(&bounds)?);
         selector.set_bvh_set(Some(&mut self.tree));
         selector.select()?;
+        if selector.indices().is_empty() {
+            return Ok(());
+        }
+        let mut face_edges: IndexedMap<Shape, ShapeMapHasher> =
+            IndexedMap::with_hasher(ShapeMapHasher, 4);
+        topexp::map_shapes_of_type(face, ShapeEnum::Edge, &mut face_edges)?;
         for index in selector.indices().iter() {
             let hole = self.holes.find_key(*index as usize)?;
-            relate_hole(&mut self.hole_faces, hole, face, self.context)?;
+            relate_hole(&mut self.hole_faces, hole, face, &face_edges, self.context)?;
         }
         Ok(())
     }
@@ -73,9 +81,10 @@ fn relate_hole(
     map: &mut HoleFaces,
     hole: &Shape,
     face: &Face,
+    face_edges: &IndexedMap<Shape, ShapeMapHasher>,
     context: &Context,
 ) -> Result<(), Failure> {
-    if !super::super::is_inside(hole, face, context)? {
+    if !super::super::is_inside_with_edges(hole, face, face_edges, context)? {
         return Ok(());
     }
     if let Some(was) = map.change_seek(hole) {

@@ -38,6 +38,9 @@ impl<T> ShapeCache<T> {
         entries.bind(shape.clone(), built.clone());
         Ok(built)
     }
+    pub(super) fn remove(&self, shape: &Shape) {
+        self.entries.write().unbind(shape);
+    }
     pub(super) fn clear(&self) {
         self.entries.write().clear(true);
     }

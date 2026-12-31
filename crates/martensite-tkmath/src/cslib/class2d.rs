@@ -214,6 +214,9 @@ impl Class2d {
         }
         let x: f64 = transform_to_normalized(point.x(), self.u_min, self.u_max);
         let y: f64 = transform_to_normalized(point.y(), self.v_min, self.v_max);
+        if self.polygon.is_outside_bounds(x, y, self.tol_u, self.tol_v) {
+            return Class2dResult::Outside;
+        }
         let tol: [f64; 2] = [self.tol_u, self.tol_v];
         if let Some(cached) = self.grid.lookup(&self.polygon, tol, x, y) {
             return cached;
@@ -240,6 +243,9 @@ impl Class2d {
         }
         let x: f64 = transform_to_normalized(point.x(), self.u_min, self.u_max);
         let y: f64 = transform_to_normalized(point.y(), self.v_min, self.v_max);
+        if self.polygon.is_outside_bounds(x, y, tol_u, tol_v) {
+            return Class2dResult::Outside;
+        }
         // Unlike si_dans, an ON result still goes through the corner test.
         let result: Class2dResult = self.polygon.classify_on(x, y, tol_u, tol_v);
         self.confirmed_by_corners(result, x, y, [tol_u, tol_v])
@@ -308,16 +314,63 @@ fn normalized_polygon<'p>(
     let mut polygon: NormalizedPolygon = NormalizedPolygon {
         xs: Vec::with_capacity(points.len() + 1),
         ys: Vec::with_capacity(points.len() + 1),
+        bounds: None,
     };
+    let mut rect = [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    let mut all_finite = true;
     for point in points {
-        polygon
-            .xs
-            .push(transform_to_normalized(point.x(), setup.u_min, setup.u_max));
-        polygon
-            .ys
-            .push(transform_to_normalized(point.y(), setup.v_min, setup.v_max));
+        let nx = transform_to_normalized(point.x(), setup.u_min, setup.u_max);
+        let ny = transform_to_normalized(point.y(), setup.v_min, setup.v_max);
+        all_finite &= nx.is_finite() && ny.is_finite();
+        rect = [
+            rect[0].min(nx),
+            rect[1].max(nx),
+            rect[2].min(ny),
+            rect[3].max(ny),
+        ];
+        polygon.xs.push(nx);
+        polygon.ys.push(ny);
     }
     polygon.xs.push(polygon.xs[0]);
     polygon.ys.push(polygon.ys[0]);
+    if all_finite {
+        polygon.bounds = Some(rect);
+    }
     polygon
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_polygon_inside_wide_domain_classifies_interior_boundary_and_exterior() {
+        let mut pts = Array1::with_bounds(1, 4).unwrap();
+        pts.set_value(1, Point2::new(2.0, 3.0)).unwrap();
+        pts.set_value(2, Point2::new(4.0, 3.0)).unwrap();
+        pts.set_value(3, Point2::new(4.0, 5.0)).unwrap();
+        pts.set_value(4, Point2::new(2.0, 5.0)).unwrap();
+        let cls = Class2d::from_array(&pts, 1e-3, 1e-3, -100.0, -100.0, 100.0, 100.0);
+        assert_eq!(cls.si_dans(Point2::new(3.0, 4.0)), Class2dResult::Inside);
+        assert_eq!(cls.si_dans(Point2::new(2.0, 3.0)), Class2dResult::Uncertain);
+        assert_eq!(
+            cls.si_dans(Point2::new(1.9995, 4.0)),
+            Class2dResult::Uncertain
+        );
+        assert_eq!(cls.si_dans(Point2::new(1.98, 4.0)), Class2dResult::Outside);
+        assert_eq!(cls.si_dans(Point2::new(-50.0, 4.0)), Class2dResult::Outside);
+        assert_eq!(
+            cls.si_dans_on_mode(Point2::new(1.95, 4.0), 0.1),
+            Class2dResult::Uncertain
+        );
+        assert_eq!(
+            cls.si_dans_on_mode(Point2::new(1.5, 4.0), 0.1),
+            Class2dResult::Outside
+        );
+    }
 }

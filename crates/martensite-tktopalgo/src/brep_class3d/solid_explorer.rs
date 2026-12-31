@@ -1,29 +1,89 @@
-//! `BRepClass3d_SolidExplorer`: the shells, faces, face intersectors and the UB-tree
-//! of edges and vertices of a shape, for the solid classifier.
+//! `BRepClass3d_SolidExplorer`: the shells, faces, lazy face intersectors and lazy
+//! UB-tree of edges and vertices of a shape, for the solid classifier.
+#[path = "solid_explorer_bounds.rs"]
+mod bounds;
+
 use super::bnd_box_tree::BRepClass3dBndBoxTreeSelectorPoint;
-use crate::brep_bnd_lib::BRepBndLib;
 use crate::int_curves_face::IntCurvesFaceIntersector;
-use martensite_tkbrep::brep::BRepTool;
+use bounds::{BoundaryTree, ElementaryBound, build_boundary_tree};
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
-use martensite_tkbrep::topexp::{self, Explorer};
+use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Face, Shape, Shell};
 use martensite_tkbrep::toptools::{IndexedMapOfShape, ShapeMapHasher};
-use martensite_tkernel::ncollection::{DataMap, UBTree, UBTreeFiller};
+use martensite_tkernel::ncollection::{DataMap, UBTree};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
-use martensite_tkg3d::top_abs::{Orientation, ShapeEnum, State};
+use martensite_tkg3d::top_abs::{ShapeEnum, State};
 use martensite_tkmath::bnd::BoundingBox3;
 use martensite_tkmath::gp::{Line3, Point2, Point3};
+use std::sync::OnceLock;
 
 /// `BRepClass3d_MapOfInter` (`NCollection_DataMap<TopoDS_Shape, void*,
 /// TopTools_ShapeMapHasher>` natively): the intersector of each face, owned.
 pub type BRepClass3dMapOfInter = DataMap<Shape, IntCurvesFaceIntersector, ShapeMapHasher>;
 
-/// `BRepClass3d_SolidExplorer`: the shape, an
-/// `IntCurvesFace_Intersector` per face, the map of the edges and vertices of its
-/// faces with their boxes in a UB-tree, the shell and face explorers, and the state of
-/// the segment search (`myFirstFace`, `myParamOnEdge`).
+struct FaceIntersectorSlot {
+    face: Face,
+    restricted: bool,
+    bound: ElementaryBound,
+    intersector: OnceLock<IntCurvesFaceIntersector>,
+}
+
+impl FaceIntersectorSlot {
+    fn new(face: Face) -> Self {
+        let bound = ElementaryBound::of(&face);
+        Self {
+            face,
+            restricted: true,
+            bound,
+            intersector: OnceLock::new(),
+        }
+    }
+
+    fn get_or_build(&self) -> Result<&IntCurvesFaceIntersector, Failure> {
+        if let Some(existing) = self.intersector.get() {
+            return Ok(existing);
+        }
+        let built = IntCurvesFaceIntersector::new(
+            &self.face,
+            precision::confusion(),
+            self.restricted,
+            false,
+        )?;
+        Ok(self.intersector.get_or_init(|| built))
+    }
+
+    fn get_mut_or_build(&mut self) -> Result<&mut IntCurvesFaceIntersector, Failure> {
+        if self.intersector.get().is_none() {
+            let built = IntCurvesFaceIntersector::new(
+                &self.face,
+                precision::confusion(),
+                self.restricted,
+                false,
+            )?;
+            let _ = self.intersector.set(built);
+        }
+        self.intersector.get_mut().ok_or_else(|| {
+            Failure::with_message(
+                "Standard_NullObject",
+                "BRepClass3d_SolidExplorer: face intersector was not initialized",
+            )
+        })
+    }
+
+    fn set_unrestricted(&mut self) -> Result<(), Failure> {
+        let built =
+            IntCurvesFaceIntersector::new(&self.face, precision::confusion(), false, false)?;
+        self.restricted = false;
+        self.intersector = OnceLock::from(built);
+        Ok(())
+    }
+}
+
+/// `BRepClass3d_SolidExplorer`: the shape, a lazy `IntCurvesFace_Intersector` per face,
+/// the lazy UB-tree of edges and vertices, the shell and face explorers, and the state
+/// of the segment search (`myFirstFace`, `myParamOnEdge`).
 ///
 /// ```
 /// use martensite_tkbrep::topods::Shape;
@@ -41,9 +101,8 @@ pub struct BRepClass3dSolidExplorer {
     pub(super) my_param_on_edge: f64,
     my_shell_explorer: Explorer,
     my_face_explorer: Explorer,
-    pub(super) my_map_of_inter: BRepClass3dMapOfInter,
-    my_tree: UBTree<i32, BoundingBox3>,
-    my_map_ev: IndexedMapOfShape,
+    my_faces: DataMap<Shape, FaceIntersectorSlot, ShapeMapHasher>,
+    my_boundary: OnceLock<BoundaryTree>,
 }
 
 impl Default for BRepClass3dSolidExplorer {
@@ -56,9 +115,8 @@ impl Default for BRepClass3dSolidExplorer {
             my_param_on_edge: 0.0,
             my_shell_explorer: Explorer::default(),
             my_face_explorer: Explorer::default(),
-            my_map_of_inter: BRepClass3dMapOfInter::default(),
-            my_tree: UBTree::default(),
-            my_map_ev: IndexedMapOfShape::default(),
+            my_faces: DataMap::with_hasher(ShapeMapHasher, 8),
+            my_boundary: OnceLock::new(),
         }
     }
 }
@@ -77,62 +135,40 @@ impl BRepClass3dSolidExplorer {
         Ok(explorer)
     }
 
-    /// `InitShape(S)`: an intersector per face (tolerance Precision::Confusion(),
-    /// restricted, no boundary tolerances), rejecting only a shape without faces; the
-    /// edges (not degenerated) and vertices of the faces that are neither INTERNAL nor
-    /// EXTERNAL, skipping such edges too, go into the map and, with their
-    /// BRepBndLib::Add boxes, into the UB-tree; `explorer.init_shape(&solid)?`.
+    /// `InitShape(S)`: indexes the faces of `shape` for lazy intersector construction
+    /// and resets the lazy edge/vertex UB-tree; `explorer.init_shape(&solid)?`.
     pub fn init_shape(&mut self, shape: &Shape) -> Result<(), Failure> {
-        self.my_map_ev.clear(true);
-        self.my_tree.clear();
+        self.my_boundary = OnceLock::new();
         self.my_shape = shape.clone();
         self.my_first_face = 0;
         self.my_param_on_edge = 0.512345;
-        self.my_map_of_inter.clear(true);
-        self.my_reject = true; //-- case of infinite solid (without any face)
+        self.my_faces.clear(true);
+        self.my_reject = true;
         for face in Explorer::new(shape, ShapeEnum::Face, ShapeEnum::Shape)? {
             let face = topods::face(&face)?;
-            let intersector =
-                IntCurvesFaceIntersector::new(&face, precision::confusion(), true, false)?;
-            self.my_map_of_inter.bind(face.into_shape(), intersector);
-            self.my_reject = false; //-- at least one face in the solid
-        }
-        self.map_boundary_shapes()?;
-        self.fill_tree()
-    }
-
-    /// The edges and vertices of the faces, except the INTERNAL and EXTERNAL faces and
-    /// edges and the degenerated edges (the tree filler avoids them).
-    fn map_boundary_shapes(&mut self) -> Result<(), Failure> {
-        let boundary = |o: Orientation| o != Orientation::Internal && o != Orientation::External;
-        for face in Explorer::new(&self.my_shape, ShapeEnum::Face, ShapeEnum::Shape)? {
-            if !boundary(face.orientation()) {
-                continue;
-            }
-            for edge in Explorer::new(&face, ShapeEnum::Edge, ShapeEnum::Shape)? {
-                if boundary(edge.orientation()) && !BRepTool::degenerated(&topods::edge(&edge)?)? {
-                    topexp::map_shapes(&edge, &mut self.my_map_ev, true, true);
-                }
-            }
+            let key = face.clone().into_shape();
+            self.my_faces.bind(key, FaceIntersectorSlot::new(face));
+            self.my_reject = false;
         }
         Ok(())
     }
 
-    /// Fills the UB-tree with the index and BRepBndLib::Add box of each mapped shape.
-    fn fill_tree(&mut self) -> Result<(), Failure> {
-        let mut filler = UBTreeFiller::new(&mut self.my_tree, None, true);
-        for i in 1..=self.my_map_ev.extent() {
-            let mut bounds = BoundingBox3::default();
-            BRepBndLib::add(self.my_map_ev.find_key(i)?, &mut bounds, true)?;
-            filler.add(i as i32, bounds);
+    fn try_boundary(&self) -> Result<&BoundaryTree, Failure> {
+        if let Some(built) = self.my_boundary.get() {
+            return Ok(built);
         }
-        filler.fill();
-        Ok(())
+        let built = build_boundary_tree(&self.my_shape)?;
+        Ok(self.my_boundary.get_or_init(|| built))
+    }
+
+    fn boundary_or_empty(&self) -> &BoundaryTree {
+        self.my_boundary
+            .get_or_init(|| build_boundary_tree(&self.my_shape).unwrap_or_default())
     }
 
     /// `Destroy()`: deletes the face intersectors; `explorer.destroy()`.
     pub fn destroy(&mut self) {
-        self.my_map_of_inter.clear(true);
+        self.my_faces.clear(true);
     }
 
     /// `Reject(P)`: true for a shape without faces (the point is not used);
@@ -157,8 +193,7 @@ impl BRepClass3dSolidExplorer {
         self.my_shell_explorer.next()
     }
 
-    /// `CurrentShell()`: Standard_TypeMismatch past the last shell (the explorer then
-    /// shows the explored shape); `explorer.current_shell()?`.
+    /// `CurrentShell()`; `explorer.current_shell()?`.
     pub fn current_shell(&self) -> Result<Shell, Failure> {
         topods::shell(self.my_shell_explorer.current())
     }
@@ -169,7 +204,7 @@ impl BRepClass3dSolidExplorer {
     }
 
     /// `InitFace()`: starts the exploration of the faces of the current shell;
-    /// Standard_TypeMismatch past the last shell; `explorer.init_face()?`.
+    /// `explorer.init_face()?`.
     pub fn init_face(&mut self) -> Result<(), Failure> {
         let shell = topods::shell(self.my_shell_explorer.current())?;
         self.my_face_explorer
@@ -186,8 +221,7 @@ impl BRepClass3dSolidExplorer {
         self.my_face_explorer.next()
     }
 
-    /// `CurrentFace()`: Standard_TypeMismatch past the last face (the explorer then
-    /// shows the shell); `explorer.current_face()?`.
+    /// `CurrentFace()`; `explorer.current_face()?`.
     pub fn current_face(&self) -> Result<Face, Failure> {
         topods::face(self.my_face_explorer.current())
     }
@@ -197,14 +231,20 @@ impl BRepClass3dSolidExplorer {
         false
     }
 
+    /// Certified infinite-surface pre-rejection before building `IntCurvesFaceIntersector`.
+    pub(super) fn line_definitely_misses(&self, face: &Face, line: &Line3, max_w: f64) -> bool {
+        self.my_faces
+            .seek(face)
+            .is_some_and(|slot| slot.bound.line_definitely_misses(line, max_w))
+    }
+
     /// `GetFaceSegmentIndex()`: the rank of the face of the last segment;
     /// `explorer.get_face_segment_index()`.
     pub fn get_face_segment_index(&self) -> i32 {
         self.my_first_face
     }
 
-    /// `DumpSegment(P, L, Par, S)`: does nothing (its body is debug-only natively);
-    /// `explorer.dump_segment(&p, &line, 1.0, State::In)`.
+    /// `DumpSegment(P, L, Par, S)`: does nothing; `explorer.dump_segment(&p, &line, 1.0, State::In)`.
     pub fn dump_segment(&self, _point: &Point3, _line: &Line3, _par: f64, _state: State) {}
 
     /// `GetShape()`; `explorer.get_shape()`.
@@ -212,42 +252,54 @@ impl BRepClass3dSolidExplorer {
         &self.my_shape
     }
 
-    /// `Intersector(F)`: the intersector of the face (IsSame), to perform with (a
-    /// non-const reference from a const member natively); Standard_NoSuchObject for a
-    /// face of another shape; `explorer.change_intersector(&face)?`.
+    /// `Intersector(F)` mutable; `explorer.change_intersector(&face)?`.
     pub fn change_intersector(
         &mut self,
         face: &Face,
     ) -> Result<&mut IntCurvesFaceIntersector, Failure> {
-        self.my_map_of_inter.change_find(face)
+        self.my_faces.change_find(face)?.get_mut_or_build()
     }
 
-    /// `Intersector(F)` read only (to pass to `ClassifyUVPoint`, say);
-    /// Standard_NoSuchObject for a face of another shape; `explorer.intersector(&face)?`.
+    /// `Intersector(F)` read only; `explorer.intersector(&face)?`.
     pub fn intersector(&self, face: &Face) -> Result<&IntCurvesFaceIntersector, Failure> {
-        self.my_map_of_inter.find(face)
+        self.my_faces.find(face)?.get_or_build()
+    }
+
+    pub(super) fn seek_intersector(
+        &self,
+        face: &Face,
+    ) -> Result<Option<&IntCurvesFaceIntersector>, Failure> {
+        match self.my_faces.seek(face) {
+            Some(slot) => slot.get_or_build().map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub(super) fn set_unrestricted_intersector(&mut self, face: &Face) -> Result<(), Failure> {
+        if let Some(slot) = self.my_faces.change_seek(face) {
+            slot.set_unrestricted()?;
+        }
+        Ok(())
     }
 
     /// `GetTree()`: the UB-tree of the edge and vertex boxes; `explorer.get_tree()`.
     pub fn get_tree(&self) -> &UBTree<i32, BoundingBox3> {
-        &self.my_tree
+        &self.boundary_or_empty().tree
     }
 
     /// `GetMapEV()`: the edges and vertices indexed by the tree; `explorer.get_map_ev()`.
     pub fn get_map_ev(&self) -> &IndexedMapOfShape {
-        &self.my_map_ev
+        &self.boundary_or_empty().map_ev
     }
 
-    /// Protected `ClassifyUVPoint(theIntersector, theSurf, theP2d)`: ON when the
-    /// surface point lies in the tolerance zone of an edge or vertex of the tree, else
-    /// the intersector's classification; `explorer.classify_uv_point(&inter, &surf, p)?`.
+    /// Protected `ClassifyUVPoint(theIntersector, theSurf, theP2d)`;
+    /// `explorer.classify_uv_point(&inter, &surf, p)?`.
     pub fn classify_uv_point(
         &self,
         intersector: &IntCurvesFaceIntersector,
         surface: &BRepAdaptorSurface,
         point: Point2,
     ) -> Result<State, Failure> {
-        // first find if the point is near an edge/vertex
         let p3d = surface.value(point.x(), point.y())?;
         if self.selects_point(p3d)? {
             return Ok(State::On);
@@ -257,17 +309,17 @@ impl BRepClass3dSolidExplorer {
 
     /// Whether the point lies in the tolerance zone of an edge or vertex of the tree.
     pub(super) fn selects_point(&self, point: Point3) -> Result<bool, Failure> {
-        let mut selector = BRepClass3dBndBoxTreeSelectorPoint::new(&self.my_map_ev);
+        let boundary = self.try_boundary()?;
+        let mut selector = BRepClass3dBndBoxTreeSelectorPoint::new(&boundary.map_ev);
         selector.set_current_point(point);
-        let selected: i32 = self.my_tree.select(&mut selector);
+        let selected: i32 = boundary.tree.select(&mut selector);
         if let Some(failure) = selector.take_failure() {
             return Err(failure);
         }
         Ok(selected > 0)
     }
 
-    /// `Segment(P, L, Par)`: the first segment, from the first face; see
-    /// [`BRepClass3dSolidExplorer::other_segment`]; `explorer.segment(&p, &mut line, &mut par)?`.
+    /// `Segment(P, L, Par)`; `explorer.segment(&p, &mut line, &mut par)?`.
     pub fn segment(
         &mut self,
         point: &Point3,

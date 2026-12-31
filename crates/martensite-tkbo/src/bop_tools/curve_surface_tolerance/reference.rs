@@ -69,14 +69,24 @@ fn adapt_reference(
     representation: &Handle<dyn BRepCurveRepresentation>,
     range: (f64, f64),
 ) -> Result<Handle<dyn Adaptor3dCurve>, Failure> {
-    let transform = representation.location().transformation();
+    let loc = representation.location();
     if representation.is_curve3d() {
-        let curve: Handle<dyn GeomCurve> = representation.curve3d()?.transformed(transform)?.cast();
+        let c3d = representation.curve3d()?;
+        let curve: Handle<dyn GeomCurve> = if loc.is_identity() {
+            c3d
+        } else {
+            c3d.transformed(loc.transformation())?.cast()
+        };
         return Ok(
             Handle::new(GeomAdaptorCurve::with_range(&curve, range.0, range.1)?).into_upcast(),
         );
     }
-    let surface: Handle<dyn GeomSurface> = representation.surface()?.transformed(transform)?.cast();
+    let surf = representation.surface()?;
+    let surface: Handle<dyn GeomSurface> = if loc.is_identity() {
+        surf
+    } else {
+        surf.transformed(loc.transformation())?.cast()
+    };
     Ok(curve_on_surface(&representation.pcurve()?, &surface, range)?.into_upcast())
 }
 pub(super) fn curve_on_surface(

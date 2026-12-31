@@ -131,16 +131,18 @@ impl BRepClass3dSClassifier {
                 while explorer.more_face() {
                     if !explorer.reject_face(line) {
                         let face = explorer.current_face()?;
-                        let intersector = explorer.change_intersector(&face)?;
-                        intersector.perform_line(line, -f64::MAX, parmin)?;
-                        if intersector.is_done() && intersector.nb_pnt() > 0 {
-                            let imin = nearest_point(
-                                |i| intersector.w_parameter(i),
-                                intersector.nb_pnt(),
-                            )?;
-                            parmin = intersector.w_parameter(imin)?;
-                            state = intersector.state(imin)?;
-                            transition = intersector.transition(imin)?;
+                        if !explorer.line_definitely_misses(&face, line, parmin) {
+                            let intersector = explorer.change_intersector(&face)?;
+                            intersector.perform_line(line, -f64::MAX, parmin)?;
+                            if intersector.is_done() && intersector.nb_pnt() > 0 {
+                                let imin = nearest_point(
+                                    |i| intersector.w_parameter(i),
+                                    intersector.nb_pnt(),
+                                )?;
+                                parmin = intersector.w_parameter(imin)?;
+                                state = intersector.state(imin)?;
+                                transition = intersector.transition(imin)?;
+                            }
                         }
                     }
                     explorer.next_face()?;

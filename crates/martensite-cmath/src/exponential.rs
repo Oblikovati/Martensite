@@ -5,6 +5,7 @@
 /// ```
 /// assert_eq!(martensite_cmath::exp(0.0), 1.0);
 /// ```
+#[inline]
 pub fn exp(x: f64) -> f64 {
     observed!(exp(x) => metallic::exp(x))
 }
@@ -32,6 +33,7 @@ pub fn expm1(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::log(1.0), 0.0);
 /// ```
+#[inline]
 pub fn log(x: f64) -> f64 {
     observed!(log(x) => metallic::log(x))
 }
@@ -69,6 +71,7 @@ pub fn log10(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::pow(9.0, 0.5), 3.0);
 /// ```
+#[inline]
 pub fn pow(x: f64, y: f64) -> f64 {
     observed!(pow(x, y) => metallic::pow(x, y))
 }
@@ -108,6 +111,7 @@ pub fn cbrt(x: f64) -> f64 {
 /// ```
 /// assert_eq!(martensite_cmath::hypot(3.0, 4.0), 5.0);
 /// ```
+#[inline]
 pub fn hypot(x: f64, y: f64) -> f64 {
     observed!(hypot(x, y) => metallic::hypot(x, y))
 }

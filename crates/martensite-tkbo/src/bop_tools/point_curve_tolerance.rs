@@ -28,18 +28,27 @@ pub fn correct_point_on_curve(
     maximum: f64,
     _run_parallel: bool,
 ) -> Result<(), Failure> {
+    let mut seen = martensite_tkbrep::toptools::MapOfShape::default();
     for shape in Explorer::new(shape, ShapeEnum::Edge, ShapeEnum::Shape)? {
-        check_edge(&Edge::unchecked(shape), avoided, maximum)?;
+        if seen.add(shape.clone()) {
+            check_edge(&Edge::unchecked(shape), avoided, maximum)?;
+        }
     }
     Ok(())
 }
 fn check_edge(edge: &Edge, avoided: &IndexedMapOfShape, maximum: f64) -> Result<(), Failure> {
+    if !avoided.is_empty() && ShapeIterator::new(edge, true, true).all(|v| avoided.contains(&v)) {
+        return Ok(());
+    }
     let mut edge = edge.clone();
     edge.set_orientation(Orientation::Forward);
     let tedge = edge_tshape(&edge, "CorrectPointOnCurve")?;
     let edge_tol = tedge.tolerance();
     tedge.with_curves(|curves| -> Result<(), Failure> {
         for shape in ShapeIterator::new(&edge, true, true) {
+            if !avoided.is_empty() && avoided.contains(&shape) {
+                continue;
+            }
             let vertex = Vertex::unchecked(shape);
             let correction = VertexCorrection::new(&vertex, edge_tol, maximum, avoided)?;
             for curve in curves {

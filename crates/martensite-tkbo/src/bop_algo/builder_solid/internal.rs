@@ -62,7 +62,15 @@ impl BuilderSolid {
         observed: &ProgressCancellation,
     ) -> Result<(), Failure> {
         let parts = self.classify_internal_faces(faces, &scope.next(1.), observed)?;
-        let done = add_internal_faces(&parts, &scope.next(1.), &self.area.options, observed)?;
+        let handle = self.area.context.clone();
+        let context = required_context(&handle)?;
+        let done = add_internal_faces(
+            &parts,
+            context,
+            &scope.next(1.),
+            &self.area.options,
+            observed,
+        )?;
         if self.area.options.has_errors() {
             return Ok(());
         }
@@ -139,6 +147,7 @@ impl BuilderSolid {
 /// Adds the internal shells of the faces classified inside each solid; the faces placed.
 fn add_internal_faces(
     parts: &InParts,
+    context: &Context,
     range: &ProgressRange<'_>,
     options: &Options,
     observed: &ProgressCancellation,
@@ -152,7 +161,7 @@ fn add_internal_faces(
         let _step = scope.next(1.);
         let solid = parts.find_key(index)?;
         let faces = parts.find_from_index(index)?;
-        insert_internal_solid(solid, faces, &mut done)?;
+        insert_internal_solid(solid, faces, context, &mut done)?;
     }
     Ok(done)
 }
@@ -160,6 +169,7 @@ fn add_internal_faces(
 fn insert_internal_solid(
     solid: &Shape,
     faces: &List<Shape>,
+    context: &Context,
     done: &mut Map<Shape, ShapeMapHasher>,
 ) -> Result<(), Failure> {
     if faces.is_empty() {
@@ -174,6 +184,7 @@ fn insert_internal_solid(
     for shell in make_internal_shells(&inside)?.iter() {
         BRepBuilder::default().add(&mut shape, shell)?;
     }
+    context.invalidate_solid_classifier(&Solid::unchecked(solid.clone()));
     Ok(())
 }
 

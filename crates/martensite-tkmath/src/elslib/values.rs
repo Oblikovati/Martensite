@@ -3,6 +3,7 @@ use super::frame::{Frame, flush, torus_tolerance};
 use crate::gp::{Axis3, Point3};
 
 /// Plane point `u·X + v·Y + origin`; `plane_value(1.0,2.0,frame)`.
+#[inline]
 pub fn plane_value(u: f64, v: f64, position: Axis3) -> Point3 {
     let frame = Frame::of(position);
     frame.point(frame.pair(u, v))
@@ -53,6 +54,7 @@ pub fn torus_value(u: f64, v: f64, position: Axis3, major: f64, minor: f64) -> P
 }
 
 /// elslib::plane_d0, identical to [`plane_value`]; `plane_d0(1.0,2.0,frame)`.
+#[inline]
 pub fn plane_d0(u: f64, v: f64, position: Axis3) -> Point3 {
     plane_value(u, v, position)
 }
