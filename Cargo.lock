@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-cmath"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metallic",
 ]
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-test-support"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbo"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "martensite-cmath",
  "martensite-geometry-raster",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkbrep"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkdeobj"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "martensite-cmath",
  "martensite-process-policy",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkernel"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "allocator-api2 0.4.0",
  "bytemuck",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkg2d"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkg3d"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flate2",
  "martensite-cmath",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkgeomalgo"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkgeombase"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkmath"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkernel",
@@ -1269,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tkmesh"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "allocator-api2 0.4.0",
  "martensite-cmath",
@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tksketch"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbo",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "martensite-tktopalgo"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "martensite-cmath",
  "martensite-tkbrep",
