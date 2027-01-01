@@ -1,12 +1,20 @@
 //! Native indexed-vertex ordering used before Delaunay insertion.
 use super::BRepMeshDelaun;
+use crate::brep_mesh::vertex_tool::inspector::read_vertex_from_array;
 use martensite_tkernel::standard::Failure;
 use std::cmp::Ordering;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct ProjectedIndex {
     index: i32,
     projection: f64,
+}
+
+impl ProjectedIndex {
+    #[inline]
+    fn new(index: i32, projection: f64) -> Self {
+        Self { index, projection }
+    }
 }
 
 impl BRepMeshDelaun {
@@ -14,22 +22,13 @@ impl BRepMeshDelaun {
     #[doc(hidden)]
     pub fn sort_vertex_indices(&self, indices: &mut [i32]) -> Result<(), Failure> {
         if indices.len() <= 16 {
-            let mut stack = [ProjectedIndex {
-                index: 0,
-                projection: 0.0,
-            }; 16];
+            let mut stack = [ProjectedIndex::default(); 16];
             let slice = &mut stack[..indices.len()];
             self.fill_projected_indices(indices, slice)?;
             sort_projected_in_place(indices, slice);
             return Ok(());
         }
-        let mut projected = vec![
-            ProjectedIndex {
-                index: 0,
-                projection: 0.0,
-            };
-            indices.len()
-        ];
+        let mut projected = vec![ProjectedIndex::default(); indices.len()];
         self.fill_projected_indices(indices, &mut projected)?;
         sort_projected_in_place(indices, &mut projected);
         Ok(())
@@ -41,14 +40,13 @@ impl BRepMeshDelaun {
         out: &mut [ProjectedIndex],
     ) -> Result<(), Failure> {
         let mesh = self.mesh_ref()?;
-        for (&index, dst) in indices.iter().zip(out.iter_mut()) {
-            let coord = *mesh.get_node(index)?.coord();
-            *dst = ProjectedIndex {
-                index,
-                projection: coord.x() + coord.y(),
-            };
-        }
-        Ok(())
+        mesh.with_nodes_read(|vertices| {
+            for (&index, dst) in indices.iter().zip(out.iter_mut()) {
+                let coord = *read_vertex_from_array(vertices, index)?.coord();
+                *dst = ProjectedIndex::new(index, coord.x() + coord.y());
+            }
+            Ok(())
+        })
     }
 }
 
@@ -86,8 +84,11 @@ fn sort_native_heap(entries: &mut [ProjectedIndex]) {
 }
 
 fn adjust_heap(entries: &mut [ProjectedIndex], hole: usize, length: usize, value: ProjectedIndex) {
-    let top = hole;
-    let mut hole = hole;
+    let leaf_hole = sift_down_hole(entries, hole, length);
+    sift_up_hole(entries, hole, leaf_hole, value);
+}
+
+fn sift_down_hole(entries: &mut [ProjectedIndex], mut hole: usize, length: usize) -> usize {
     let mut child = 2 * (hole + 1);
     while child < length {
         if entries[child].projection < entries[child - 1].projection {
@@ -101,6 +102,15 @@ fn adjust_heap(entries: &mut [ProjectedIndex], hole: usize, length: usize, value
         entries[hole] = entries[child - 1];
         hole = child - 1;
     }
+    hole
+}
+
+fn sift_up_hole(
+    entries: &mut [ProjectedIndex],
+    top: usize,
+    mut hole: usize,
+    value: ProjectedIndex,
+) {
     while hole > top {
         let parent = (hole - 1) / 2;
         if entries[parent].projection.partial_cmp(&value.projection) != Some(Ordering::Less) {

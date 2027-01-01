@@ -207,6 +207,16 @@ impl ShapeView<'_> {
         self.tshape.get().map_or(0, |tshape| tshape.nb_children())
     }
 
+    /// Borrows the direct sub-shapes under a single read lock, or `&[]` for a null shape;
+    /// `shape.with_children(|children| children.len())`.
+    #[inline]
+    pub fn with_children<R>(&self, read: impl FnOnce(&[Shape]) -> R) -> R {
+        match self.tshape.get() {
+            Some(tshape) => tshape.tshape_base().with_children(read),
+            None => read(&[]),
+        }
+    }
+
     /// `EmptyCopy()`: replaces the TShape by its empty copy; Standard_NullObject for a
     /// null shape; `shape.empty_copy()?`.
     pub fn empty_copy(&mut self) -> Result<(), Failure> {

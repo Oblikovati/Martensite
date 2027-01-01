@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Outward fixed-grid dyadic intervals; polynomial arithmetic never normalizes ratios.
+#[path = "bounded_dyadic_ops.rs"]
+mod ops;
 use super::bounded_failure::{BoundedArithmeticFailure as Failure, Checked};
+use super::dyadic_int::DyadicInt;
 use crate::predicates::roots::{
     DyadicBound,
     certificate_arithmetic::{ExactRatio, rounding::outward_binary64},
 };
 use num_bigint::{BigInt, Sign};
+#[cfg(test)]
+use ops::rounded_shift_big;
+use ops::{divide_ceil_big, divide_floor_big, multiply_big, multiply_inline, scaled_div_positive};
 
 const MAX_INTEGER_BITS: u64 = 16_384;
 const BINARY64_DENOMINATOR_SHIFT: usize = 1074;
 // The degree-five projected cone trace combines a degree-40 trigonometric
 // enclosure, a degree-five meridian and degree-nine rational weights (#419).
-pub(super) const MAX_BERNSTEIN_PRODUCT_DEGREE: usize = 54;
+pub(in crate::predicates::roots) const MAX_BERNSTEIN_PRODUCT_DEGREE: usize = 54;
 const BINOMIAL_SIDE: usize = MAX_BERNSTEIN_PRODUCT_DEGREE + 1;
 static BINOMIALS: [[u64; BINOMIAL_SIDE]; BINOMIAL_SIDE] = binomial_table();
 
@@ -31,12 +37,20 @@ impl Default for ArithmeticPolicy {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::predicates::roots) struct Interval {
-    pub lower: BigInt,
-    pub upper: BigInt,
+    pub lower: DyadicInt,
+    pub upper: DyadicInt,
 }
 impl Interval {
-    pub fn magnitude(&self) -> BigInt {
-        absolute(&self.lower).max(absolute(&self.upper))
+    pub fn magnitude(&self) -> DyadicInt {
+        self.lower.abs().max(self.upper.abs())
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.lower.is_zero() && self.upper.is_zero()
+    }
+
+    pub fn is_inline_pair(&self) -> bool {
+        self.lower.is_inline() && self.upper.is_inline()
     }
 }
 
@@ -56,14 +70,12 @@ impl From<Failure> for PositiveSqrtFailure {
 
 pub(in crate::predicates::roots) struct Arithmetic<'a> {
     options: ArithmeticPolicy,
-    unit: BigInt,
     operations: u32,
     cancelled: &'a mut (dyn FnMut() -> bool + Send),
 }
 impl<'a> Arithmetic<'a> {
     pub fn new(options: ArithmeticPolicy, cancelled: &'a mut (dyn FnMut() -> bool + Send)) -> Self {
         Self {
-            unit: BigInt::from(1) << usize::from(options.fractional_bits),
             options,
             operations: 0,
             cancelled,
@@ -80,8 +92,8 @@ impl<'a> Arithmetic<'a> {
     }
     pub fn quantum(&self) -> Interval {
         Interval {
-            lower: 1.into(),
-            upper: 1.into(),
+            lower: DyadicInt::ONE,
+            upper: DyadicInt::ONE,
         }
     }
     pub fn binomial(&self, n: usize, k: usize) -> u64 {
@@ -89,8 +101,8 @@ impl<'a> Arithmetic<'a> {
     }
     pub fn zero(&self) -> Interval {
         Interval {
-            lower: 0.into(),
-            upper: 0.into(),
+            lower: DyadicInt::ZERO,
+            upper: DyadicInt::ZERO,
         }
     }
     pub fn scalar(&mut self, value: f64) -> Checked<Interval> {
@@ -99,8 +111,8 @@ impl<'a> Arithmetic<'a> {
     }
     pub fn rational(&mut self, exact: &ExactRatio) -> Checked<Interval> {
         self.charge()?;
-        let scaled = exact.numerator() * &self.unit;
-        self.rounded(&scaled, &scaled, exact.denominator())
+        let scaled = exact.numerator() << usize::from(self.options.fractional_bits);
+        self.rounded_big(&scaled, &scaled, exact.denominator())
     }
     pub fn add(&mut self, a: &Interval, b: &Interval) -> Checked<Interval> {
         self.charge()?;
@@ -112,36 +124,25 @@ impl<'a> Arithmetic<'a> {
     }
     pub fn multiply(&mut self, a: &Interval, b: &Interval) -> Checked<Interval> {
         self.charge()?;
-        if let Some([(l0, l1), (u0, u1)]) = multiply_extrema(a, b) {
-            return rounded_shift(
-                &(l0 * l1),
-                &(u0 * u1),
-                usize::from(self.options.fractional_bits),
-            );
+        let shift = usize::from(self.options.fractional_bits);
+        if a.is_inline_pair() && b.is_inline_pair() {
+            return multiply_inline(a, b, shift);
         }
-        let products = [
-            &a.lower * &b.lower,
-            &a.lower * &b.upper,
-            &a.upper * &b.lower,
-            &a.upper * &b.upper,
-        ];
-        let [a, b, c, d] = &products;
-        let lower = a.min(b).min(c).min(d);
-        let upper = a.max(b).max(c).max(d);
-        rounded_shift(lower, upper, usize::from(self.options.fractional_bits))
+        multiply_big(a, b, shift)
     }
     pub fn positive_sqrt(&mut self, value: &Interval) -> Result<Interval, PositiveSqrtFailure> {
         self.charge()?;
         self.positive_sqrt_domain(value)?;
-        let lower = &value.lower * &self.unit;
-        let upper = &value.upper * &self.unit;
+        let shift = usize::from(self.options.fractional_bits);
+        let lower = value.lower.to_bigint() << shift;
+        let upper = value.upper.to_bigint() << shift;
         check_bits(lower.bits().max(upper.bits()))?;
         let lower_root = lower.sqrt();
         let mut upper_root = upper.sqrt();
         if &upper_root * &upper_root < upper {
             upper_root += 1;
         }
-        Ok(checked(lower_root, upper_root)?)
+        Ok(checked(lower_root.into(), upper_root.into())?)
     }
     fn positive_sqrt_domain(&self, value: &Interval) -> Result<(), PositiveSqrtFailure> {
         if value.lower > value.upper {
@@ -160,9 +161,15 @@ impl<'a> Arithmetic<'a> {
         denominator: u64,
     ) -> Checked<Interval> {
         self.charge()?;
-        self.rounded(
-            &(&a.lower * numerator),
-            &(&a.upper * numerator),
+        if let (Some(lower), Some(upper)) = (
+            a.lower.mul_div_u64_rounded(numerator, denominator, false),
+            a.upper.mul_div_u64_rounded(numerator, denominator, true),
+        ) {
+            return Ok(Interval { lower, upper });
+        }
+        self.rounded_big(
+            &(a.lower.to_bigint() * numerator),
+            &(a.upper.to_bigint() * numerator),
             &BigInt::from(denominator),
         )
     }
@@ -172,48 +179,44 @@ impl<'a> Arithmetic<'a> {
         if a.lower <= a.upper && b.lower <= b.upper {
             return self.divide_ordered(a, b);
         }
-        let pairs = [
-            (&a.lower, &b.lower),
-            (&a.lower, &b.upper),
-            (&a.upper, &b.lower),
-            (&a.upper, &b.upper),
-        ];
-        let bounds = pairs.map(|(a, b)| self.rounded(&(a * &self.unit), &(a * &self.unit), b));
-        let [a, b, c, d] = bounds;
-        let bounds = [a?, b?, c?, d?];
+        self.divide_four_corners(a, b)
+    }
+    fn divide_four_corners(&self, a: &Interval, b: &Interval) -> Checked<Interval> {
+        let shift = usize::from(self.options.fractional_bits);
+        let [al, au] = [a.lower.to_bigint() << shift, a.upper.to_bigint() << shift];
+        let [bl, bu] = [b.lower.to_bigint(), b.upper.to_bigint()];
+        let pairs = [(&al, &bl), (&al, &bu), (&au, &bl), (&au, &bu)];
+        let [c0, c1, c2, c3] = pairs.map(|(num, den)| self.rounded_big(num, num, den));
+        let bounds = [c0?, c1?, c2?, c3?];
         let lower = bounds
             .iter()
-            .fold(bounds[0].lower.clone(), |a, b| a.min(b.lower.clone()));
+            .fold(bounds[0].lower.clone(), |acc, v| acc.min(v.lower.clone()));
         let upper = bounds
             .iter()
-            .fold(bounds[0].upper.clone(), |a, b| a.max(b.upper.clone()));
+            .fold(bounds[0].upper.clone(), |acc, v| acc.max(v.upper.clone()));
         checked(lower, upper)
     }
     fn divide_ordered(&self, a: &Interval, b: &Interval) -> Checked<Interval> {
         let shift = usize::from(self.options.fractional_bits);
-        let lower = &a.lower << shift;
-        check_bits(lower.bits())?;
-        let upper = &a.upper << shift;
-        check_bits(upper.bits())?;
-        // A positive integer grid denominator cannot increase either rounded
-        // magnitude past its integral scaled numerator. The legacy lower
-        // numerator size check therefore precedes the upper numerator check.
-        let lo_denominator = if a.lower.sign() == Sign::Minus {
+        check_bits(shifted_bits(&a.lower, shift))?;
+        check_bits(shifted_bits(&a.upper, shift))?;
+        // Keep the legacy lower numerator size check before the upper numerator check.
+        let lo_den = if a.lower.sign() == Sign::Minus {
             &b.lower
         } else {
             &b.upper
         };
-        let hi_denominator = if a.upper.sign() == Sign::Minus {
+        let hi_den = if a.upper.sign() == Sign::Minus {
             &b.upper
         } else {
             &b.lower
         };
         checked(
-            divide_floor(&lower, lo_denominator),
-            divide_ceil(&upper, hi_denominator),
+            scaled_div_positive(&a.lower, shift, lo_den, false),
+            scaled_div_positive(&a.upper, shift, hi_den, true),
         )
     }
-    pub fn integer_scale(&mut self, a: &Interval, factor: &BigInt) -> Checked<Interval> {
+    pub fn integer_scale(&mut self, a: &Interval, factor: &DyadicInt) -> Checked<Interval> {
         self.charge()?;
         let (lower, upper) = if factor.sign() == Sign::Minus {
             (&a.upper, &a.lower)
@@ -224,21 +227,27 @@ impl<'a> Arithmetic<'a> {
     }
     pub fn integer_quotient(
         &mut self,
-        numerator: &BigInt,
-        denominator: &BigInt,
-    ) -> Checked<BigInt> {
+        numerator: &DyadicInt,
+        denominator: &DyadicInt,
+    ) -> Checked<DyadicInt> {
         self.charge()?;
         self.positive_denominator(denominator)?;
-        Ok(numerator / denominator)
+        Ok(DyadicInt::from_bigint(
+            numerator.to_bigint() / denominator.to_bigint(),
+        ))
     }
-    pub fn upper_quotient(&mut self, numerator: &BigInt, denominator: &BigInt) -> Checked<f64> {
+    pub fn upper_quotient(
+        &mut self,
+        numerator: &DyadicInt,
+        denominator: &DyadicInt,
+    ) -> Checked<f64> {
         self.charge()?;
         self.positive_denominator(denominator)?;
-        let scaled = numerator * &self.unit;
-        check_bits(scaled.bits())?;
-        self.upper_f64(divide_ceil(&scaled, denominator))
+        let shift = usize::from(self.options.fractional_bits);
+        check_bits(shifted_bits(numerator, shift))?;
+        self.upper_f64(scaled_div_positive(numerator, shift, denominator, true))
     }
-    fn positive_denominator(&self, lower: &BigInt) -> Checked<()> {
+    fn positive_denominator(&self, lower: &DyadicInt) -> Checked<()> {
         if lower.sign() != Sign::Plus {
             return Err(Failure::DenominatorUnresolved {
                 lower: DyadicBound::new(lower.clone(), -i32::from(self.options.fractional_bits)),
@@ -246,18 +255,34 @@ impl<'a> Arithmetic<'a> {
         }
         Ok(())
     }
-    pub fn upper_f64(&self, integer: BigInt) -> Checked<f64> {
-        let bound = DyadicBound::new(integer, -i32::from(self.options.fractional_bits));
+    pub fn upper_f64(&self, integer: DyadicInt) -> Checked<f64> {
+        let exponent = -i32::from(self.options.fractional_bits);
+        if let Some(bounds) = integer.outward_f64(exponent) {
+            return Ok(bounds[1]);
+        }
+        let bound = DyadicBound::new(integer, exponent);
         outward_binary64(&ExactRatio::from_dyadic(&bound))
             .map(|bounds| bounds[1])
             .ok_or(Failure::UnrepresentableBound { bound })
     }
-    fn rounded(&self, lower: &BigInt, upper: &BigInt, denominator: &BigInt) -> Checked<Interval> {
+    fn rounded_big(
+        &self,
+        lower: &BigInt,
+        upper: &BigInt,
+        denominator: &BigInt,
+    ) -> Checked<Interval> {
         check_bits(lower.bits().max(upper.bits()))?;
         checked(
-            divide_floor(lower, denominator),
-            divide_ceil(upper, denominator),
+            divide_floor_big(lower, denominator).into(),
+            divide_ceil_big(upper, denominator).into(),
         )
+    }
+    pub(in crate::predicates::roots) fn check_unit_product_bits(
+        &self,
+        value: &Interval,
+    ) -> Checked<()> {
+        let shift = usize::from(self.options.fractional_bits);
+        check_bits(shifted_bits(&value.lower, shift).max(shifted_bits(&value.upper, shift)))
     }
     /// Charge one finite certificate step in the same remaining work ledger.
     pub fn certificate_step(&mut self) -> Checked<()> {
@@ -287,43 +312,45 @@ fn scalar_bounds(value: f64, fractional_bits: usize) -> Checked<Interval> {
         .map_err(|_| Failure::NonFiniteScalar { value })?;
     let magnitude = parts.significand;
     if magnitude == 0 {
-        return checked(0.into(), 0.into());
+        return Ok(Interval {
+            lower: DyadicInt::ZERO,
+            upper: DyadicInt::ZERO,
+        });
     }
     let numerator_shift = usize::from(parts.shift) + fractional_bits;
     // Keep the original fixed-grid numerator limit even though we never build that numerator.
     check_bits(u64::from(magnitude.ilog2() + 1) + numerator_shift as u64)?;
-    let value = if parts.negative {
+    let signed = if parts.negative {
         -(magnitude as i64)
     } else {
         magnitude as i64
     };
+    scalar_shifted(signed, magnitude, numerator_shift)
+}
+
+fn scalar_shifted(signed: i64, magnitude: u64, numerator_shift: usize) -> Checked<Interval> {
     if numerator_shift >= BINARY64_DENOMINATOR_SHIFT {
-        let exact = BigInt::from(value) << (numerator_shift - BINARY64_DENOMINATOR_SHIFT);
+        let exact = DyadicInt::from(signed).shl_bits(numerator_shift - BINARY64_DENOMINATOR_SHIFT);
         return checked(exact.clone(), exact);
     }
     let shift = BINARY64_DENOMINATOR_SHIFT - numerator_shift;
-    let lower = value >> shift.min(63);
+    let lower = signed >> shift.min(63);
     let upper = lower + i64::from(shift > magnitude.trailing_zeros() as usize);
     checked(lower.into(), upper.into())
 }
 
-fn rounded_shift(lower: &BigInt, upper: &BigInt, shift: usize) -> Checked<Interval> {
-    check_bits(lower.bits().max(upper.bits()))?;
-    // BigInt's signed right shift rounds toward negative infinity.
-    let mut ceiling = upper >> shift;
-    if upper
-        .trailing_zeros()
-        .is_some_and(|zeros| zeros < shift as u64)
-    {
-        ceiling += 1;
+fn shifted_bits(value: &DyadicInt, shift: usize) -> u64 {
+    if value.is_zero() {
+        return 0;
     }
-    checked(lower >> shift, ceiling)
+    value.bits().saturating_add(shift as u64)
 }
 
-fn checked(lower: BigInt, upper: BigInt) -> Checked<Interval> {
+fn checked(lower: DyadicInt, upper: DyadicInt) -> Checked<Interval> {
     check_bits(lower.bits().max(upper.bits()))?;
     Ok(Interval { lower, upper })
 }
+
 fn check_bits(actual: u64) -> Checked<()> {
     if actual > MAX_INTEGER_BITS {
         return Err(Failure::ArithmeticBits {
@@ -333,63 +360,30 @@ fn check_bits(actual: u64) -> Checked<()> {
     }
     Ok(())
 }
-fn absolute(value: &BigInt) -> BigInt {
-    if value.sign() == Sign::Minus {
-        -value
-    } else {
-        value.clone()
-    }
-}
-fn divide_floor(numerator: &BigInt, denominator: &BigInt) -> BigInt {
-    let quotient = numerator / denominator;
-    if numerator.sign() == Sign::Minus && numerator % denominator != BigInt::from(0) {
-        return quotient - 1;
-    }
-    quotient
-}
-fn divide_ceil(numerator: &BigInt, denominator: &BigInt) -> BigInt {
-    -divide_floor(&(-numerator), denominator)
-}
-fn multiply_extrema<'a>(a: &'a Interval, b: &'a Interval) -> Option<[(&'a BigInt, &'a BigInt); 2]> {
-    if a.lower > a.upper || b.lower > b.upper {
-        return None;
-    }
-    sign_definite_product_extrema(a, b).or_else(|| sign_definite_product_extrema(b, a))
-}
 
-fn sign_definite_product_extrema<'a>(
-    a: &'a Interval,
-    b: &'a Interval,
-) -> Option<[(&'a BigInt, &'a BigInt); 2]> {
-    // The order of the right endpoints follows the sign of the left interval.
-    let [lo, hi] = if a.lower.sign() != Sign::Minus {
-        [&b.lower, &b.upper]
-    } else if a.upper.sign() != Sign::Plus {
-        [&b.upper, &b.lower]
-    } else {
-        return None;
-    };
-    let left = [&a.lower, &a.upper];
-    let lower = left[usize::from(lo.sign() == Sign::Minus)];
-    let upper = left[usize::from(hi.sign() != Sign::Minus)];
-    Some([(lower, lo), (upper, hi)])
-}
 const fn binomial_table() -> [[u64; BINOMIAL_SIDE]; BINOMIAL_SIDE] {
     // Choose(54,27) < 2^51, and each product numerator is bounded by a single
     // coefficient of the summed degree by Vandermonde's identity.
     let mut table = [[0; BINOMIAL_SIDE]; BINOMIAL_SIDE];
-    let mut n = 0;
+    table[0][0] = 1;
+    let mut n = 1;
     while n < BINOMIAL_SIDE {
-        table[n][0] = 1;
-        table[n][n] = 1;
-        let mut k = 1;
-        while k < n {
-            table[n][k] = table[n - 1][k - 1] + table[n - 1][k];
-            k += 1;
-        }
+        table[n] = binomial_row(&table[n - 1], n);
         n += 1;
     }
     table
+}
+
+const fn binomial_row(prev: &[u64; BINOMIAL_SIDE], n: usize) -> [u64; BINOMIAL_SIDE] {
+    let mut row = [0; BINOMIAL_SIDE];
+    row[0] = 1;
+    row[n] = 1;
+    let mut k = 1;
+    while k < n {
+        row[k] = prev[k - 1] + prev[k];
+        k += 1;
+    }
+    row
 }
 
 #[cfg(test)]

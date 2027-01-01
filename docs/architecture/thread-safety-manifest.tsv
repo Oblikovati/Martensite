@@ -1843,6 +1843,7 @@ martensite-tkg3d	CurveOffsetData	shareable	immutable value or Send + Sync handle
 martensite-tkg3d	CylinderInputLease	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	DerivativeOrders	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	DirectCurveEval3d	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkg3d	DirectSurfaceEval	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	Domain2d	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	ExtrusionData	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	ExtrusionInputLease	shareable	immutable value or Send + Sync handle/builder contract
@@ -3327,6 +3328,7 @@ martensite-tkmath	CylindricalRadialSweepFailure	shareable	immutable value or Sen
 martensite-tkmath	CylindricalRadialSweepQuery	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	CylindricalSliceQuery	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	CylindricalSliceRefusal	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkmath	CylindricalSpanWorkspace	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	CylindricalStorageError	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	CylindricalStorageFailure	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	CylindricalStorageLimits	shareable	immutable value or Send + Sync handle/builder contract
@@ -3559,6 +3561,7 @@ martensite-tkmath	Parabola3	shareable	immutable value or Send + Sync handle/buil
 martensite-tkmath	ParameterisationType	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	ParametricPosition	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	Patch	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkmath	PatchCache	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	PlacedPlane	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	PlanarAttachmentChart	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkmath	PlanarAttachmentEdge	shareable	immutable value or Send + Sync handle/builder contract

@@ -53,19 +53,7 @@ impl BRepMeshDataStructureOfDelaun {
     }
     /// Reuse a deleted slot or return the signed orientation of an existing edge; `mesh.add_link(&edge)?`.
     pub fn add_link(&self, edge: &BRepMeshEdge) -> Result<i32, Failure> {
-        let mut state = self.connectivity.write();
-        let key = MeshLinkKey::new(*edge);
-        let found = state.links.find_index(&key);
-        if found != 0 {
-            let existing = state.links.find_key(found)?;
-            let same =
-                existing.first_node == edge.first_node() && existing.last_node == edge.last_node();
-            return Ok(if same { found as i32 } else { -(found as i32) });
-        }
-        let index = state.insert_link(key)?;
-        state.attach_link(index, edge)?;
-        state.link_domain.add(index);
-        Ok(index)
+        self.connectivity.write().add_or_find_link(edge)
     }
     /// Change stored link movability in place without rehashing its endpoint key.
     /// Movability is not part of the hash; the element pair and node
@@ -112,7 +100,7 @@ impl BRepMeshDataStructureOfDelaun {
     }
 }
 impl DelaunConnectivity {
-    fn insert_link(&mut self, key: MeshLinkKey) -> Result<i32, Failure> {
+    pub(super) fn insert_link(&mut self, key: MeshLinkKey) -> Result<i32, Failure> {
         let Some(&index) = self.deleted_links.first() else {
             return Ok(self.links.add(key, PairOfIndex::default()) as i32);
         };
@@ -121,7 +109,7 @@ impl DelaunConnectivity {
         self.deleted_links.remove_first()?;
         Ok(index)
     }
-    fn attach_link(&mut self, index: i32, edge: &BRepMeshEdge) -> Result<(), Failure> {
+    pub(super) fn attach_link(&mut self, index: i32, edge: &BRepMeshEdge) -> Result<(), Failure> {
         self.node_links
             .change_find(&edge.first_node())?
             .append(index);

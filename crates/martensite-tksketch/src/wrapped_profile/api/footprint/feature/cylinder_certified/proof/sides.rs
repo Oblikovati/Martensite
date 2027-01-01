@@ -3,10 +3,7 @@ use super::{contact, trims::Trace, *};
 use crate::surface_sketch::CylinderSupport;
 use martensite_tkbrep::{brep::BRepTool, topods};
 use martensite_tkg3d::geom::GeomBezierSurface;
-use martensite_tkmath::predicates::roots::metric_bounds::{
-    CertifiedCylindricalRadialSweep, CylindricalRadialSense, CylindricalSliceQuery, MetricBezier,
-    certify_cylindrical_slice_with_joins,
-};
+use martensite_tkmath::predicates::roots::metric_bounds::{CylindricalRadialSense, MetricBezier};
 
 mod boundary;
 mod separation;
@@ -316,45 +313,53 @@ fn prove_slices(
     (source, span): (HistorySource, &material::Span),
     allowance: [f64; 2],
     cancelled: &mut CancelPoll<'_>,
-) -> Checked<[CertifiedCylindricalRadialSweep; 2]> {
-    let &[direction, incoming, outgoing] = span.directions.as_slice() else {
+) -> Checked<contact::SweepAuthority> {
+    let &[dir, inc, out] = span.directions.as_slice() else {
         return Err(missing(
             attempt,
             VALIDATION,
             "one side and both oriented adjacent join directions",
         ));
     };
-    let slice = CylindricalSliceQuery {
+    let pre_cancelled = cancelled();
+    if !pre_cancelled
+        && let Some(rate_lower) =
+            fast_slice_rate(radius, rails, sense, [dir, inc, out], span, allowance)
+    {
+        return Ok(contact::SweepAuthority::FastRange {
+            slice_sense: sense,
+            chart_radius: radius,
+            allowance,
+            rate_lower,
+        });
+    }
+    let mut replay = pre_cancelled;
+    let mut poll = || std::mem::take(&mut replay) || cancelled();
+    contact::prove_dyadic_sweeps(
+        attempt,
+        (radius, sense, allowance),
+        rails,
+        (source, &span.storage.certificate, &span.directions),
+        &mut poll,
+    )
+    .map(contact::SweepAuthority::Dyadic)
+}
+
+fn fast_slice_rate(
+    chart_radius: f64,
+    rails: [MetricBezier<'_, 3>; 2],
+    sense: CylindricalRadialSense,
+    directions: [[f64; 2]; 3],
+    span: &material::Span,
+    allowance: [f64; 2],
+) -> Option<f64> {
+    contact::slice_range::certify_span_sweeps(contact::slice_range::SliceCoverInput {
         rails,
         sense,
-        chart_radius: radius,
-        direction,
-        depth: [-1e-5, 1. + 1e-5],
-        options: Default::default(),
-    };
-    let [slope, _, _] = certify_cancellable(
-        attempt,
-        VALIDATION,
-        "actual fixed-radius side and joined trim projections",
-        [source],
-        cancelled,
-        |poll| certify_cylindrical_slice_with_joins(slice, [incoming, outgoing], poll),
-    )?;
-    certify_cancellable(
-        attempt,
-        VALIDATION,
-        "complete common radial interval including terminal collars",
-        [source],
-        cancelled,
-        |poll| {
-            slope.require_common_radial_interval(slice, &span.storage.certificate, allowance, poll)
-        },
-    )?;
-    slope.unit_radial_sweeps(slice).ok_or_else(|| {
-        missing(
-            attempt,
-            VALIDATION,
-            "the same whole-depth signed radial bound in both directions",
-        )
+        chart_radius,
+        directions,
+        depth: contact::SLICE_DEPTH,
+        storage: &span.storage.certificate,
+        allowance,
     })
 }

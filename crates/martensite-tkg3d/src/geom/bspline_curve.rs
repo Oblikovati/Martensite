@@ -12,11 +12,11 @@ use super::curve::GeomCurve;
 use super::errors;
 use super::geometry::GeomGeometry;
 use super::spline_kind::BSplineState;
+use super::tracked_state::TrackedState;
 use crate::geom_eval::{RepCurveDesc, rep_utils};
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::precision;
-use martensite_tkernel::standard::SharedState;
 use martensite_tkernel::standard::{Failure, real};
 use martensite_tkg2d::geom2d::arrays::{at, one_based, put};
 use martensite_tkg2d::geom2d::bspline_curve_core::GivenWeights;
@@ -26,7 +26,7 @@ use martensite_tkmath::gp::{Point3, Vector3, resolution};
 
 /// A B-spline curve; `Handle::new(GeomBSplineCurve::new(&poles, &knots, &mults, 3, false)?)`.
 pub struct GeomBSplineCurve {
-    state: SharedState<BSplineState>,
+    state: TrackedState<BSplineState>,
 }
 impl_transient!(
     GeomBSplineCurve,
@@ -58,8 +58,14 @@ impl GeomBSplineCurve {
     martensite_tkg2d::bspline_curve_edits!(Point3, Vector3);
     fn from_state(state: BSplineState) -> Self {
         Self {
-            state: SharedState::new(state),
+            state: TrackedState::new(state),
         }
+    }
+    /// Monotonic revision counter incremented on every mutating edit (#741);
+    /// `let rev = curve.modification_revision();`.
+    #[inline]
+    pub fn modification_revision(&self) -> u64 {
+        self.state.revision()
     }
     /// Non-rational curve (`GeomBSplineCurve(Poles, Knots, Multiplicities, Degree, Periodic)`);
     /// StandardConstructionError for inconsistent data;

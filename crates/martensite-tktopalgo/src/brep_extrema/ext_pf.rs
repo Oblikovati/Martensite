@@ -1,6 +1,6 @@
 //! `BRepExtrema_ExtPF`: the extrema between a vertex and a face.
 use super::extrema_capture::sequence_value;
-use crate::brep_class::BRepClassFaceClassifier;
+use crate::brep_class::{BRepClassFaceClassifier, BRepClassFaceExplorer};
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::brep_tools;
@@ -8,10 +8,23 @@ use martensite_tkbrep::topods::{Face, Vertex};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom::{GeomBSplineSurface, GeomRectangularTrimmedSurface};
 use martensite_tkg3d::top_abs::State;
 use martensite_tkgeombase::extrema::{ExtAlgo, ExtFlag, ExtPS, POnSurf};
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{Point2, Point3};
+
+#[path = "ext_pf_uv_box.rs"]
+mod ext_pf_uv_box;
+
+const FACE_CLASSIFIER_GAP_TOL: f64 = 0.1;
+
+struct CachedExplorer {
+    face: Face,
+    bspline_revision: Option<u64>,
+    uv_box: Option<[f64; 4]>,
+    explorer: BRepClassFaceExplorer,
+}
 
 /// `BRepExtrema_ExtPF`: `Extrema_ExtPS` on the
 /// surface of a face over its UV bounds; the extrema whose point the face classifier
@@ -31,7 +44,13 @@ pub struct BRepExtremaExtPF {
     my_ext_ps: ExtPS<'static>,
     my_sq_dist: Vec<f64>,
     my_points: Vec<POnSurf>,
+    my_is_strictly_in: Vec<bool>,
     my_surf: Handle<BRepAdaptorSurface>,
+    my_explorer: Option<CachedExplorer>,
+    init_face: Option<Face>,
+    init_bspline_revision: Option<u64>,
+    my_flag: ExtFlag,
+    my_algo: ExtAlgo,
 }
 
 impl Default for BRepExtremaExtPF {
@@ -47,7 +66,13 @@ impl BRepExtremaExtPF {
             my_ext_ps: ExtPS::new(),
             my_sq_dist: Vec::new(),
             my_points: Vec::new(),
+            my_is_strictly_in: Vec::new(),
             my_surf: Handle::new(BRepAdaptorSurface::default()),
+            my_explorer: None,
+            init_face: None,
+            init_bspline_revision: None,
+            my_flag: ExtFlag::MinMax,
+            my_algo: ExtAlgo::Grad,
         }
     }
 
@@ -72,20 +97,15 @@ impl BRepExtremaExtPF {
     /// resolutions of min(face tolerance, Confusion), at least PConfusion;
     /// `ext.initialize(&face, ExtFlag::MinMax, ExtAlgo::Grad)?`.
     pub fn initialize(&mut self, face: &Face, flag: ExtFlag, algo: ExtAlgo) -> Result<(), Failure> {
-        // The native member adaptor is re-initialized in place, as the shared one here.
+        (self.my_flag, self.my_algo) = (flag, algo);
+        self.my_explorer = None;
+        self.init_face = Some(face.clone());
+        self.init_bspline_revision = face_bspline_revision(face)?;
         self.my_surf.initialize(face, false)?;
         if self.my_surf.get_type()? == SurfaceType::OtherSurface {
             return Ok(());
         }
-        let tol: f64 = BRepTool::face_tolerance(face)?.min(precision::confusion());
-        let tol_u: f64 = self
-            .my_surf
-            .u_resolution(tol)?
-            .max(precision::p_confusion());
-        let tol_v: f64 = self
-            .my_surf
-            .v_resolution(tol)?
-            .max(precision::p_confusion());
+        let (tol_u, tol_v) = self.face_uv_resolutions(face)?;
         let (u1, u2, v1, v2) = brep_tools::uv_bounds(face)?;
         self.my_ext_ps.set_flag(flag);
         self.my_ext_ps.set_algo(algo);
@@ -97,6 +117,14 @@ impl BRepExtremaExtPF {
         )
     }
 
+    fn face_uv_resolutions(&self, face: &Face) -> Result<(f64, f64), Failure> {
+        let tol: f64 = BRepTool::face_tolerance(face)?.min(precision::confusion());
+        let p_conf: f64 = precision::p_confusion();
+        let tol_u: f64 = self.my_surf.u_resolution(tol)?.max(p_conf);
+        let tol_v: f64 = self.my_surf.v_resolution(tol)?.max(p_conf);
+        Ok((tol_u, tol_v))
+    }
+
     /// `Perform(TheVertex, TheFace)`: the extrema from the vertex point, kept when the
     /// face classifier (with the face tolerance) finds their point IN or ON `face`
     /// (the face only classifies: the surface is the initialized one);
@@ -104,26 +132,91 @@ impl BRepExtremaExtPF {
     pub fn perform(&mut self, vertex: &Vertex, face: &Face) -> Result<(), Failure> {
         self.my_sq_dist.clear();
         self.my_points.clear();
+        self.my_is_strictly_in.clear();
         let point: Point3 = BRepTool::pnt(vertex)?;
         if self.my_surf.get_type()? == SurfaceType::OtherSurface {
             return Ok(());
         }
         self.my_ext_ps.perform(point)?;
-        if !self.my_ext_ps.is_done() {
+        if !self.my_ext_ps.is_done() || self.my_ext_ps.nb_ext()? <= 0 {
             return Ok(());
         }
-        let mut classifier = BRepClassFaceClassifier::new();
+        self.classify_extrema(face)
+    }
+
+    fn classify_extrema(&mut self, face: &Face) -> Result<(), Failure> {
+        self.ensure_face_explorer(face)?;
         let tol: f64 = BRepTool::face_tolerance(face)?;
+        let mut classifier = BRepClassFaceClassifier::new();
         for i in 1..=self.my_ext_ps.nb_ext()? {
             let extremum: POnSurf = self.my_ext_ps.point(i)?;
-            let (u, v) = extremum.parameter();
-            classifier.perform(face, &Point2::new(u, v), tol, false, 0.1)?;
-            if matches!(classifier.state(), State::On | State::In) {
+            let state = self.classify_uv_point(&mut classifier, extremum.parameter(), tol)?;
+            if matches!(state, State::On | State::In) {
                 self.my_sq_dist.push(self.my_ext_ps.square_distance(i)?);
-                self.my_points.push(self.my_ext_ps.point(i)?);
+                self.my_points.push(extremum);
+                self.my_is_strictly_in.push(state == State::In);
             }
         }
         Ok(())
+    }
+
+    #[inline]
+    fn classify_uv_point(
+        &mut self,
+        classifier: &mut BRepClassFaceClassifier,
+        (u, v): (f64, f64),
+        tol: f64,
+    ) -> Result<State, Failure> {
+        let Some(cached) = &mut self.my_explorer else {
+            return Ok(classifier.state());
+        };
+        if let Some(fast) = ext_pf_uv_box::preclassify_uv_box(cached.uv_box, (u, v), tol) {
+            return Ok(fast);
+        }
+        classifier.perform_with_explorer(&mut cached.explorer, &Point2::new(u, v), tol)?;
+        Ok(classifier.state())
+    }
+
+    fn ensure_face_explorer(&mut self, face: &Face) -> Result<(), Failure> {
+        let rev = face_bspline_revision(face)?;
+        let reuse = self
+            .my_explorer
+            .as_ref()
+            .is_some_and(|c| c.face.is_equal(face) && c.bspline_revision == rev);
+        if reuse {
+            return Ok(());
+        }
+        let mut explorer =
+            BRepClassFaceExplorer::for_classification(face, false, FACE_CLASSIFIER_GAP_TOL)?;
+        let uv_box = ext_pf_uv_box::detect_uv_box(face, &mut explorer, FACE_CLASSIFIER_GAP_TOL);
+        self.my_explorer = Some(CachedExplorer {
+            face: face.clone(),
+            bspline_revision: rev,
+            uv_box,
+            explorer,
+        });
+        Ok(())
+    }
+
+    pub(super) fn is_strictly_in(&self, n: i32) -> Result<bool, Failure> {
+        sequence_value(
+            "BRepExtrema_ExtPF::myIsStrictlyIn",
+            &self.my_is_strictly_in,
+            n,
+        )
+    }
+
+    pub(super) fn matches_initialized(
+        &self,
+        face: &Face,
+        flag: ExtFlag,
+        algo: ExtAlgo,
+        revision: Option<u64>,
+    ) -> bool {
+        self.my_flag == flag
+            && self.my_algo == algo
+            && self.init_bspline_revision == revision
+            && self.init_face.as_ref().is_some_and(|f| f.is_equal(face))
     }
 
     /// `IsDone()`: the state of the `Extrema_ExtPS` member; `ext.is_done()`.
@@ -156,12 +249,36 @@ impl BRepExtremaExtPF {
     /// `SetFlag(F)`: the flag of the member for the next `Perform`;
     /// `ext.set_flag(ExtFlag::Min)`.
     pub fn set_flag(&mut self, flag: ExtFlag) {
+        self.my_flag = flag;
         self.my_ext_ps.set_flag(flag);
     }
 
     /// `SetAlgo(A)`: the algorithm of the member for the next `Perform`;
     /// `ext.set_algo(ExtAlgo::Tree)`.
     pub fn set_algo(&mut self, algo: ExtAlgo) {
+        self.my_algo = algo;
         self.my_ext_ps.set_algo(algo);
+    }
+}
+
+pub(super) fn face_bspline_revision(face: &Face) -> Result<Option<u64>, Failure> {
+    let (mut surface, _) = BRepTool::surface_with_location(face)?;
+    while let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        surface = trimmed.basis_surface();
+    }
+    Ok(surface
+        .downcast_ref::<GeomBSplineSurface>()
+        .map(GeomBSplineSurface::modification_revision))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BRepExtremaExtPF;
+
+    fn check_send_sync<T: Send + Sync>() {}
+
+    #[test]
+    fn assert_send_sync() {
+        check_send_sync::<BRepExtremaExtPF>();
     }
 }

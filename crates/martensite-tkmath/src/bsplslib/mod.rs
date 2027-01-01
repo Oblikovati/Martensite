@@ -22,7 +22,7 @@ mod rational;
 mod resolution;
 
 pub use build_cache::{CacheSource, build_cache, build_cache_matrix, poles_coefficients};
-pub use cache::Cache;
+pub use cache::{Cache, PatchCache};
 pub use cache_eval::{
     SurfaceCacheSpan, cache_d0, cache_d1, cache_d2, coefs_d0, coefs_d1, coefs_d2,
 };

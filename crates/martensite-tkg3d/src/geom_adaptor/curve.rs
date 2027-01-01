@@ -102,6 +102,19 @@ impl GeomAdaptorCurve {
     pub fn direct_evaluator(&self, trsf: Option<Transform3>) -> Option<DirectCurveEval3d> {
         DirectCurveEval3d::from_state(&self.state.read(), trsf)
     }
+    pub(super) fn direct_matches(
+        &self,
+        direct: &DirectCurveEval3d,
+        trsf: Option<Transform3>,
+    ) -> bool {
+        direct.matches_state(&self.state.read(), trsf)
+    }
+    pub(super) fn bspline_revision(&self) -> Option<u64> {
+        match &self.state.read().data {
+            state::CurveData::BSpline(bspline) => Some(bspline.curve.modification_revision()),
+            _ => None,
+        }
+    }
     fn bounds(&self) -> (f64, f64) {
         let state = self.state.read();
         (state.first, state.last)

@@ -31,8 +31,8 @@ fn midpoint_projects_to_adjacent_binary64_values_on_both_sides_of_zero() {
 #[test]
 fn subnormal_projection_stays_outward_without_clamping_to_zero() {
     let tiny = f64::from_bits(1);
-    assert_projection(&DyadicBound::new(3.into(), -1076), [0., tiny]);
-    assert_projection(&DyadicBound::new((-3).into(), -1076), [-tiny, -0.]);
+    assert_projection(&DyadicBound::new(3, -1076), [0., tiny]);
+    assert_projection(&DyadicBound::new(-3, -1076), [-tiny, -0.]);
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn finite_projection_refuses_values_beyond_either_binary64_extreme() {
         assert!(bound.binary64_bounds().is_none());
     }
     let maximum = DyadicBound::from_f64(f64::MAX).unwrap();
-    let just_beyond = maximum.midpoint(&DyadicBound::new(1.into(), 1024));
+    let just_beyond = maximum.midpoint(&DyadicBound::new(1, 1024));
     assert!(just_beyond.binary64_bounds().is_none());
 }
 

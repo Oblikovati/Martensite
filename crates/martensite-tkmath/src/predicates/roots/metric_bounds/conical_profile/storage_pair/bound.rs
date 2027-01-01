@@ -9,7 +9,7 @@ pub(super) fn difference_bound(
     if ideal.len() != stored.len() {
         return Ok(None);
     }
-    let mut maximum: num_bigint::BigInt = 0.into();
+    let mut maximum = DyadicInt::ZERO;
     for (a, b) in ideal.iter().zip(stored) {
         maximum = maximum.max(arithmetic.subtract(a, b)?.magnitude());
     }

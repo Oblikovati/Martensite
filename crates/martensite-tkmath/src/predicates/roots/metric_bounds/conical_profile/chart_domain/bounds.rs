@@ -75,7 +75,7 @@ pub(super) fn evidence(
 }
 pub(super) fn captured_sector(
     query: &ConicalChartDomainQuery<'_>,
-    margin: Option<num_bigint::BigInt>,
+    margin: Option<DyadicInt>,
     arithmetic: &Arithmetic<'_>,
 ) -> sector::SectorEvidence {
     let source = sector::source_bits(query.spans);

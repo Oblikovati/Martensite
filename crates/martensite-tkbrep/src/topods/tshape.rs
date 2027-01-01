@@ -94,6 +94,14 @@ impl TShapeBase {
         self.nb_children.load(Ordering::Acquire)
     }
 
+    /// Borrows the direct sub-shapes under a single read lock without cloning handles;
+    /// `base.with_children(|children| children.len())`.
+    #[inline]
+    pub fn with_children<R>(&self, read: impl FnOnce(&[Shape]) -> R) -> R {
+        let fields = self.fields.read();
+        read(&fields.shapes)
+    }
+
     /// `myShapes.Append(aChild); Modified(true)` of `TopoDS_Builder::Add`.
     pub(crate) fn append_child(&self, child: Shape) {
         let mut fields = self.fields.write();

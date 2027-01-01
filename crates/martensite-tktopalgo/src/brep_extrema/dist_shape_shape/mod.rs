@@ -6,9 +6,14 @@
 mod dump;
 mod map_map;
 mod perform;
+mod prepared;
 mod solid;
 mod tasks;
 mod vert_vert;
+
+pub(in crate::brep_extrema) use prepared::{
+    PairPrepared, PreparedEdgePool, PreparedSlot, PreparedSubShapes,
+};
 
 use super::extrema_capture::sequence_value;
 use super::{BRepExtremaSolutionElem, BRepExtremaSupportType, uncompatible_shape};
@@ -24,7 +29,7 @@ use martensite_tkgeombase::extrema::{ExtAlgo, ExtFlag};
 use martensite_tkmath::bnd::BoundingBox3;
 use martensite_tkmath::gp::Point3;
 
-/// The vertex, edge and face maps of one shape and their boxes (`myMapV1`, `myBV1`, ...).
+/// The vertex, edge and face maps of one shape, their boxes and prepared pools (`myMapV1`, `myBV1`, ...).
 #[derive(Clone, Default)]
 struct ShapeMaps {
     vertices: IndexedMapOfShape,
@@ -33,22 +38,38 @@ struct ShapeMaps {
     vertex_boxes: Vec<BoundingBox3>,
     edge_boxes: Vec<BoundingBox3>,
     face_boxes: Vec<BoundingBox3>,
+    prepared: PreparedSubShapes,
 }
 
 impl ShapeMaps {
-    /// `Decomposition(S, MapV, MapE, MapF)`: the maps are cleared and refilled with the
-    /// vertices, edges and faces of `shape` (the boxes are kept until rebuilt).
+    /// `Decomposition(S, MapV, MapE, MapF)`: the maps are cleared (retaining hash buckets)
+    /// and refilled with the vertices, edges and faces of `shape`, resetting prepared pools.
     fn decompose(&mut self, shape: &Shape) -> Result<(), Failure> {
-        self.vertices.clear(true);
-        self.edges.clear(true);
-        self.faces.clear(true);
+        self.vertices.clear(false);
+        self.edges.clear(false);
+        self.faces.clear(false);
         if shape.is_null() {
+            self.prepared.reset(0, 0);
             return Ok(());
         }
         topexp::map_shapes_of_type(shape, ShapeEnum::Vertex, &mut self.vertices)?;
         topexp::map_shapes_of_type(shape, ShapeEnum::Edge, &mut self.edges)?;
-        topexp::map_shapes_of_type(shape, ShapeEnum::Face, &mut self.faces)
+        topexp::map_shapes_of_type(shape, ShapeEnum::Face, &mut self.faces)?;
+        self.prepared
+            .reset(self.edges.extent(), self.faces.extent());
+        Ok(())
     }
+}
+
+/// Accumulated output of one `Perform` run, separated from `ShapeMaps` so map steps
+/// borrow `&ShapeMaps` immutably without cloning maps or boxes (#741).
+#[derive(Clone, Default)]
+pub(super) struct DistOutput {
+    pub(super) dist_ref: f64,
+    pub(super) is_done: bool,
+    pub(super) inner_sol: bool,
+    pub(super) shape1: Vec<BRepExtremaSolutionElem>,
+    pub(super) shape2: Vec<BRepExtremaSolutionElem>,
 }
 
 /// `BRepExtrema_DistShapeShape`: the minimum
@@ -70,11 +91,7 @@ impl ShapeMaps {
 /// ```
 #[derive(Clone)]
 pub struct BRepExtremaDistShapeShape {
-    my_dist_ref: f64,
-    my_is_done: bool,
-    my_solutions_shape1: Vec<BRepExtremaSolutionElem>,
-    my_solutions_shape2: Vec<BRepExtremaSolutionElem>,
-    my_inner_sol: bool,
+    out: DistOutput,
     my_eps: f64,
     my_shape1: Shape,
     my_shape2: Shape,
@@ -105,11 +122,7 @@ impl BRepExtremaDistShapeShape {
 
     fn with_options(deflection: f64, (flag, algo): BRepExtremaObsoleteOptions) -> Self {
         Self {
-            my_dist_ref: 0.0,
-            my_is_done: false,
-            my_solutions_shape1: Vec::new(),
-            my_solutions_shape2: Vec::new(),
-            my_inner_sol: false,
+            out: DistOutput::default(),
             my_eps: deflection,
             my_shape1: Shape::default(),
             my_shape2: Shape::default(),
@@ -181,38 +194,38 @@ impl BRepExtremaDistShapeShape {
 
     /// `IsDone()`: true when the minimum distance is found; `dist.is_done()`.
     pub fn is_done(&self) -> bool {
-        self.my_is_done
+        self.out.is_done
     }
 
     /// `NbSolution()`: the number of solutions at the minimum distance;
     /// `dist.nb_solution()`.
     pub fn nb_solution(&self) -> i32 {
-        self.my_solutions_shape1.len() as i32
+        self.out.shape1.len() as i32
     }
 
     /// `Value()`: the minimum distance; StdFail_NotDone when it is not found;
     /// `dist.value()?`.
     pub fn value(&self) -> Result<f64, Failure> {
-        if !self.my_is_done {
+        if !self.out.is_done {
             return Err(not_done(
                 "BRepExtrema_DistShapeShape::Value: There's no solution ",
             ));
         }
-        Ok(self.my_dist_ref)
+        Ok(self.out.dist_ref)
     }
 
     /// `InnerSolution()`: true when one shape is a solid with (part of) the other shape
     /// inside it; `dist.inner_solution()`.
     pub fn inner_solution(&self) -> bool {
-        self.my_inner_sol
+        self.out.inner_sol
     }
 
     /// The solution `n` on the first or the second shape (Standard_OutOfRange outside
     /// `[1, NbSolution]`, the check of the native sequence).
     fn solution(&self, first: bool, n: i32) -> Result<BRepExtremaSolutionElem, Failure> {
         match first {
-            true => sequence_value("mySolutionsShape1", &self.my_solutions_shape1, n),
-            false => sequence_value("mySolutionsShape2", &self.my_solutions_shape2, n),
+            true => sequence_value("mySolutionsShape1", &self.out.shape1, n),
+            false => sequence_value("mySolutionsShape2", &self.out.shape2, n),
         }
     }
 
@@ -242,7 +255,7 @@ impl BRepExtremaDistShapeShape {
 
     /// The support of a solution: its vertex, edge or face.
     fn support(&self, first: bool, n: i32, member: &str) -> Result<Shape, Failure> {
-        if !self.my_is_done {
+        if !self.out.is_done {
             return Err(not_done(&format!(
                 "BRepExtrema_DistShapeShape::{member}: There's no solution "
             )));
@@ -276,7 +289,7 @@ impl BRepExtremaDistShapeShape {
         expected: BRepExtremaSupportType,
         member: &str,
     ) -> Result<BRepExtremaSolutionElem, Failure> {
-        if !self.my_is_done {
+        if !self.out.is_done {
             return Err(not_done(&format!(
                 "BRepExtrema_DistShapeShape::{member}: There's no solution"
             )));
@@ -344,5 +357,17 @@ impl BRepExtremaDistShapeShape {
     /// `IsMultiThread()`: false by default; `dist.is_multi_thread()`.
     pub fn is_multi_thread(&self) -> bool {
         self.my_is_multi_thread
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BRepExtremaDistShapeShape;
+
+    fn check_traits<T: Clone + Send + Sync>() {}
+
+    #[test]
+    fn assert_send_sync() {
+        check_traits::<BRepExtremaDistShapeShape>();
     }
 }

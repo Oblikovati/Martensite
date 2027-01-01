@@ -13,6 +13,7 @@ use crate::intf::{Polygon3dTool, PolyhedronTool};
 use martensite_tkernel::ncollection::Array1;
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::bnd::{BoundSortBox, BoundingBox3};
+use martensite_tkmath::geom_abs::Shape;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 
@@ -124,7 +125,21 @@ impl<T: InterTypes> InterGen<T> {
     /// `Perform(Curve, Surface)`: intersects the curve with each C2 patch of the
     /// surface; `inter.perform(&curve, &surface)?`.
     pub fn perform(&mut self, curve: &CurveOf<T>, surface: &SurfaceOf<T>) -> Result<(), Failure> {
+        type S<T> = <T as InterTypes>::SurfaceTool;
         self.start();
+        if S::<T>::nb_u_intervals(surface, Shape::C2)? <= 1
+            && S::<T>::nb_v_intervals(surface, Shape::C2)? <= 1
+        {
+            let (u0, u1) = (
+                S::<T>::first_u_parameter(surface)?,
+                S::<T>::last_u_parameter(surface)?,
+            );
+            let (v0, v1) = (
+                S::<T>::first_v_parameter(surface)?,
+                S::<T>::last_v_parameter(surface)?,
+            );
+            return self.perform_bounds(curve, surface, u0, v0, u1, v1);
+        }
         for bounds in decompose_surface_intervals::<T::SurfaceTool>(surface)? {
             self.perform_bounds(curve, surface, bounds.u0, bounds.v0, bounds.u1, bounds.v1)?;
         }

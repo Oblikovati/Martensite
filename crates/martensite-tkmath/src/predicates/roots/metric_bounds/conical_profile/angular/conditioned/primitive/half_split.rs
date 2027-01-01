@@ -23,7 +23,7 @@ pub(super) fn metrics(
         upper_bound(magnitude),
     ))
 }
-fn upper_bound(upper: num_bigint::BigInt) -> Interval {
+fn upper_bound(upper: DyadicInt) -> Interval {
     Interval {
         lower: 0.into(),
         upper,

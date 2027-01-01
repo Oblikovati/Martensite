@@ -7,9 +7,11 @@ use super::{
 };
 use crate::predicates::roots::{
     DyadicBound,
-    certificate_arithmetic::{bounded_dyadic::Interval, rounding::nearest_binary64},
+    certificate_arithmetic::{
+        bounded_dyadic::Interval, dyadic_int::DyadicInt, rounding::nearest_binary64,
+    },
 };
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 
 pub(super) fn bounds(interval: &Interval, arithmetic: &Arithmetic<'_>) -> Checked<[f64; 2]> {
     Ok([
@@ -28,7 +30,7 @@ pub(super) fn nominal(interval: &Interval, arithmetic: &Arithmetic<'_>) -> Check
     })
 }
 
-pub(super) fn positive_lower(value: &Interval) -> BigInt {
+pub(super) fn positive_lower(value: &Interval) -> DyadicInt {
     if value.lower.sign() == Sign::Plus {
         value.lower.clone()
     } else if value.upper.sign() == Sign::Minus {
@@ -82,7 +84,7 @@ pub(super) fn derivative(
     Ok(arithmetic.fraction(&series[order], FACTORIAL[order], 1)?)
 }
 
-pub(super) fn speed_lower(grid: BigInt, arithmetic: &Arithmetic<'_>) -> Checked<f64> {
+pub(super) fn speed_lower(grid: DyadicInt, arithmetic: &Arithmetic<'_>) -> Checked<f64> {
     let value = -arithmetic.upper_f64(-grid)?;
     if value <= 0. {
         return Err(Error::RegularityUnproven);

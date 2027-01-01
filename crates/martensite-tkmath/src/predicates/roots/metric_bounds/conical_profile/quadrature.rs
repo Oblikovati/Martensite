@@ -165,10 +165,7 @@ pub use super::volume_boundary::certify_conical_authored_flux;
 
 use crate::predicates::roots::certificate_arithmetic::bernstein_bounds::magnitude;
 
-fn admit_local_radius(
-    q_lower: &num_bigint::BigInt,
-    fractional_bits: u16,
-) -> Result<(), SourceBoundFailure> {
+fn admit_local_radius(q_lower: &DyadicInt, fractional_bits: u16) -> Result<(), SourceBoundFailure> {
     if *q_lower <= 0.into() {
         return Err(SourceBoundFailure::UnresolvedDistance(
             crate::predicates::roots::DyadicBound::new(

@@ -41,7 +41,11 @@ fn children(
     Ok(HierarchyKind::Branch([left, right]))
 }
 
-fn center(context: &Context<'_, '_>, source: usize, axis: usize) -> num_bigint::BigInt {
+fn center(
+    context: &Context<'_, '_>,
+    source: usize,
+    axis: usize,
+) -> crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt {
     let bounds = &context.curves[source].nodes[0].bounds;
     &bounds.lower[axis] + &bounds.upper[axis]
 }

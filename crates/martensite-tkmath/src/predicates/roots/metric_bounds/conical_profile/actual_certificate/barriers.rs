@@ -130,8 +130,8 @@ fn dv_bound(
 }
 
 struct FamilyExtrema {
-    lower: num_bigint::BigInt,
-    upper: num_bigint::BigInt,
+    lower: DyadicInt,
+    upper: DyadicInt,
     eta: [Interval; 2],
     shifts: [Interval; 2],
 }

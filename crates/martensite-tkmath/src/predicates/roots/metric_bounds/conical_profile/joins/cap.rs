@@ -111,9 +111,9 @@ pub fn certify_conical_cap_joins(
 struct Capture<'a, 'q> {
     query: &'q ConicalCapJoinsQuery<'a>,
     support: [u64; 5],
-    motion: num_bigint::BigInt,
-    slant_motion: num_bigint::BigInt,
-    squared_world_motion: num_bigint::BigInt,
+    motion: DyadicInt,
+    slant_motion: DyadicInt,
+    squared_world_motion: DyadicInt,
     metric: MotionMetric<'a>,
     trace_position_upper: f64,
     carriers: [[u64; 3]; 2],
@@ -171,7 +171,7 @@ impl Capture<'_, '_> {
     }
 }
 
-fn max_into(maximum: &mut num_bigint::BigInt, value: num_bigint::BigInt) {
+fn max_into(maximum: &mut DyadicInt, value: DyadicInt) {
     if value > *maximum {
         *maximum = value;
     }

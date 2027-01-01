@@ -1,10 +1,10 @@
 //! The face queries of `BRep_Tool`.
 use super::BRepTool;
 use crate::brep::access::face_tshape;
-use crate::topods::FaceView;
+use crate::topods::{FaceView, ShapeView};
 use martensite_tkernel::precision;
-use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg3d::geom::GeomSurface;
+use martensite_tkernel::standard::{Failure, Handle, RuntimeTyped};
+use martensite_tkg3d::geom::{GeomPlane, GeomSurface};
 use martensite_tkmath::poly::Triangulation;
 use martensite_tkmath::poly::mesh_purpose::MeshPurpose;
 use martensite_tkmath::toploc::Location;
@@ -100,5 +100,27 @@ impl BRepTool {
         Ok(face_tshape(face, "BRep_Tool::IsGeometric")?
             .surface()
             .is_some())
+    }
+
+    /// Inspects a face's surface kind, floored tolerance and (when `use_triangulation`
+    /// or surfaceless) active triangulation under a single `BRep_TFace` read lock
+    /// without cloning `GeomSurface` or `Triangulation` handles;
+    /// `BRepTool::with_face_bounds(&face, false, |s, p, t, _| (s, p, t))?`.
+    #[inline]
+    pub fn with_face_bounds<R>(
+        face: &ShapeView<'_>,
+        use_triangulation: bool,
+        inspect: impl FnOnce(bool, bool, f64, Option<&Triangulation>) -> R,
+    ) -> Result<R, Failure> {
+        let fields = face_tshape(face, "BRep_Tool::Surface")?.fields.read();
+        let has_surface = fields.surface.is_some();
+        let is_plane = has_surface && fields.surface.is_kind(GeomPlane::static_type());
+        let tolerance = floored_tolerance(fields.tolerance);
+        let mesh = if use_triangulation || !has_surface {
+            fields.active.get()
+        } else {
+            None
+        };
+        Ok(inspect(has_surface, is_plane, tolerance, mesh))
     }
 }

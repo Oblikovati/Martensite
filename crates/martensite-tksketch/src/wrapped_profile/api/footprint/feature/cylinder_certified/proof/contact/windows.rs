@@ -3,8 +3,121 @@
 use super::corner::{self, Arm};
 use super::interval::{Range, prefix};
 use super::*;
-use martensite_tkmath::predicates::roots::metric_bounds::certify_cylindrical_trim;
+use martensite_tkmath::predicates::roots::metric_bounds::{
+    CylindricalSpanWorkspace, certify_cylindrical_trim,
+};
 use std::f64::consts::TAU;
+
+type AnchorKey = (u64, u64, [u64; 3], [u64; 2]);
+
+pub(super) struct AnchorGaps {
+    entries: BTreeMap<AnchorKey, f64>,
+}
+
+impl AnchorGaps {
+    pub(super) fn prewarm(
+        tubes: &BTreeMap<WrappedHistoryKey, Tube<'_>>,
+        joins: &BTreeMap<[WrappedHistoryKey; 2], [f64; 2]>,
+        cancelled: &mut CancelPoll<'_>,
+    ) -> Self {
+        let mut entries = BTreeMap::new();
+        let mut workspace = CylindricalSpanWorkspace::default();
+        for cap in 0..2 {
+            for &pair in joins.keys() {
+                if cancelled() {
+                    return Self { entries };
+                }
+                prewarm_join_corner(&mut entries, &mut workspace, tubes, pair, cap);
+            }
+        }
+        Self { entries }
+    }
+
+    fn resolve(
+        &self,
+        attempt: Attempt,
+        query: CylindricalTrimQuery<'_>,
+        (anchor, uv): ([f64; 3], [f64; 2]),
+        sources: [HistorySource; 2],
+        cancelled: &mut CancelPoll<'_>,
+    ) -> Checked<f64> {
+        let pre_cancelled = cancelled();
+        if !pre_cancelled
+            && query.options == Default::default()
+            && let Some(&gap) = self.entries.get(&anchor_key(query, anchor, uv))
+        {
+            return Ok(gap);
+        }
+        let mut replay = pre_cancelled;
+        anchor_gap(attempt, query, anchor, uv, sources, &mut || {
+            std::mem::take(&mut replay) || cancelled()
+        })
+    }
+}
+
+fn prewarm_join_corner(
+    entries: &mut BTreeMap<AnchorKey, f64>,
+    workspace: &mut CylindricalSpanWorkspace,
+    tubes: &BTreeMap<WrappedHistoryKey, Tube<'_>>,
+    pair: [WrappedHistoryKey; 2],
+    cap: usize,
+) {
+    let Some((base, anchor, uv)) = extract_default_corner(tubes, pair, cap) else {
+        return;
+    };
+    let key = anchor_key(base, anchor, uv);
+    if entries.contains_key(&key) {
+        return;
+    }
+    if let Some(bound) = certify_corner_residual(workspace, base, anchor, uv) {
+        entries.insert(key, bound);
+    }
+}
+
+fn extract_default_corner<'a>(
+    tubes: &'a BTreeMap<WrappedHistoryKey, Tube<'a>>,
+    pair: [WrappedHistoryKey; 2],
+    cap: usize,
+) -> Option<(CylindricalTrimQuery<'a>, [f64; 3], [f64; 2])> {
+    let [a, b] = [tubes.get(&pair[0])?, tubes.get(&pair[1])?];
+    let queries = [a.caps[cap].query, b.caps[cap].query];
+    if queries[0].options != Default::default() {
+        return None;
+    }
+    let (anchor, uv) = shared_corner(queries)?;
+    Some((queries[0], anchor, uv))
+}
+
+fn certify_corner_residual(
+    workspace: &mut CylindricalSpanWorkspace,
+    base: CylindricalTrimQuery<'_>,
+    anchor: [f64; 3],
+    uv: [f64; 2],
+) -> Option<f64> {
+    let poles = [anchor; 2];
+    let pcurve = [uv; 2];
+    let corner_query = CylindricalTrimQuery {
+        curve: MetricBezier {
+            poles: &poles,
+            weights: None,
+        },
+        pcurve: &pcurve,
+        ..base
+    };
+    workspace
+        .certify_trim(corner_query, || false)
+        .ok()
+        .map(|p| p.spatial_residual_bound())
+}
+
+fn anchor_key(query: CylindricalTrimQuery<'_>, anchor: [f64; 3], uv: [f64; 2]) -> AnchorKey {
+    (
+        query.radius.to_bits(),
+        query.spatial_limit.to_bits(),
+        anchor.map(f64::to_bits),
+        uv.map(f64::to_bits),
+    )
+}
 
 pub(super) struct Boundary {
     radius: f64,
@@ -62,13 +175,30 @@ impl Boundary {
     pub(super) fn certify(
         &self,
         execution: Execution,
-        support_radius: f64,
-        cap: usize,
+        (support_radius, cap): (f64, usize),
         tubes: &BTreeMap<WrappedHistoryKey, Tube<'_>>,
         joins: &BTreeMap<[WrappedHistoryKey; 2], [f64; 2]>,
+        gaps: &AnchorGaps,
         cancelled: &mut CancelPoll<'_>,
     ) -> Checked<()> {
         let attempt = execution.attempt;
+        let pad = self.admit_periodic_window(attempt)?;
+        let adjacent: Vec<_> = joins.iter().collect();
+        work::ordered(
+            execution,
+            VALIDATION,
+            &adjacent,
+            cancelled,
+            |&(&pair, &[angle, z]), poll| {
+                let joined = lookup_join_tubes(attempt, tubes, pair)?;
+                let dir = [angle * support_radius / self.radius, z];
+                self.certify_join(attempt, joined, cap, (dir, pad), gaps, poll)
+            },
+        )?;
+        Ok(())
+    }
+
+    fn admit_periodic_window(&self, attempt: Attempt) -> Checked<f64> {
         let pad = self.projected_reach().ok_or_else(|| {
             missing(
                 attempt,
@@ -84,32 +214,7 @@ impl Boundary {
             add(phase_width, pad) < period,
             "no other periodic image can reach the decoded contact windows",
         )?;
-        let adjacent: Vec<_> = joins.iter().collect();
-        work::ordered(
-            execution,
-            VALIDATION,
-            &adjacent,
-            cancelled,
-            |&(&pair, &[angle, z]), poll| {
-                let [Some(a), Some(b)] = pair.map(|key| tubes.get(&key)) else {
-                    return Err(missing(
-                        attempt,
-                        VALIDATION,
-                        "both retained tubes of each directed join",
-                    ));
-                };
-                let direction = [angle * support_radius / self.radius, z];
-                self.certify_join(
-                    attempt,
-                    [(pair[0], a), (pair[1], b)],
-                    cap,
-                    direction,
-                    pad,
-                    poll,
-                )
-            },
-        )?;
-        Ok(())
+        Ok(pad)
     }
 
     fn projected_reach(&self) -> Option<f64> {
@@ -139,8 +244,8 @@ impl Boundary {
         attempt: Attempt,
         joined: [(WrappedHistoryKey, &Tube<'_>); 2],
         cap: usize,
-        direction: [f64; 2],
-        pad: f64,
+        (direction, pad): ([f64; 2], f64),
+        gaps: &AnchorGaps,
         cancelled: &mut CancelPoll<'_>,
     ) -> Checked<()> {
         let queries = joined.map(|(_, tube)| tube.caps[cap].query);
@@ -161,7 +266,7 @@ impl Boundary {
             )
         })?;
         let sources = joined.map(|(key, _)| history_entity(key));
-        let gap = anchor_gap(attempt, queries[0], anchor, uv, sources, cancelled)?;
+        let gap = gaps.resolve(attempt, queries[0], (anchor, uv), sources, cancelled)?;
         let far = joined.map(|(_, tube)| tube.caps[1 - cap].query.curve);
         self.verify_arms(attempt, queries, far, windows, anchor, gap)
     }
@@ -197,6 +302,21 @@ impl Boundary {
         }
         Ok(())
     }
+}
+
+fn lookup_join_tubes<'a>(
+    attempt: Attempt,
+    tubes: &'a BTreeMap<WrappedHistoryKey, Tube<'a>>,
+    pair: [WrappedHistoryKey; 2],
+) -> Checked<[(WrappedHistoryKey, &'a Tube<'a>); 2]> {
+    let [Some(a), Some(b)] = pair.map(|key| tubes.get(&key)) else {
+        return Err(missing(
+            attempt,
+            VALIDATION,
+            "both retained tubes of each directed join",
+        ));
+    };
+    Ok([(pair[0], a), (pair[1], b)])
 }
 
 fn shared_corner([a, b]: [CylindricalTrimQuery<'_>; 2]) -> Option<([f64; 3], [f64; 2])> {

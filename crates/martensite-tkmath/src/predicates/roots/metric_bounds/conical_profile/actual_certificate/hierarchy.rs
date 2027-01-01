@@ -7,8 +7,8 @@ mod tree;
 mod visit;
 #[derive(Clone)]
 pub(super) struct Hull {
-    lower: [num_bigint::BigInt; 3],
-    upper: [num_bigint::BigInt; 3],
+    lower: [DyadicInt; 3],
+    upper: [DyadicInt; 3],
 }
 struct Node {
     bounds: Hull,

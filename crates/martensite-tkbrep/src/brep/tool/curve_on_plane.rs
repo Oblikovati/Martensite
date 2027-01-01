@@ -17,7 +17,7 @@ use martensite_tkg3d::geom::{
 use martensite_tkg3d::geom_adaptor::{GeomAdaptorCurve, GeomAdaptorSurface};
 use martensite_tkgeombase::proj_lib::ProjectedCurve;
 use martensite_tkgeombase::{geom_proj_lib, proj_lib};
-use martensite_tkmath::gp::{Direction3, Line3, Point3, Vector3};
+use martensite_tkmath::gp::{Direction3, Line2, Line3, Point3, Vector3};
 use martensite_tkmath::toploc::Location;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,7 +25,7 @@ static CURVE_ON_PLANE_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 /// The plane of `surface`: the surface itself or the basis of a rectangular trimmed
 /// surface; null otherwise (the planar test of `CurveOnPlane` and `UVPoints`).
-pub(super) fn plane_of(surface: &Handle<dyn GeomSurface>) -> Handle<GeomPlane> {
+pub(crate) fn plane_of(surface: &Handle<dyn GeomSurface>) -> Handle<GeomPlane> {
     let trimmed = surface.downcast::<GeomRectangularTrimmedSurface>();
     match trimmed.get() {
         Some(trimmed) => trimmed.basis_surface().downcast::<GeomPlane>(),
@@ -176,7 +176,19 @@ fn try_project_parallel_line_on_plane(
     let Some(geom_line_ref) = geom_line.get() else {
         return Ok(None);
     };
-    let line = geom_line_ref.lin();
+    let Some(lin2d) = project_parallel_lin_on_plane(geom_line_ref.lin(), plane_ref)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        Handle::new(Geom2dLine::from_lin2d(lin2d)).into_upcast(),
+    ))
+}
+
+/// Projects a 3D `Line3` parallel to `plane_ref` directly to a 2D `Line2` without heap handles.
+pub(crate) fn project_parallel_lin_on_plane(
+    line: Line3,
+    plane_ref: &GeomPlane,
+) -> Result<Option<Line2>, Failure> {
     let pos = plane_ref.position();
     let normal = pos.direction();
     let z = Vector3::from(normal);
@@ -191,8 +203,5 @@ fn try_project_parallel_line_on_plane(
     let alpha = po.dot(z) / normal.dot(normal);
     let origin = Point3::from(line.location().xyz() + normal.xyz() * alpha);
     let projected = Line3::new(origin, Direction3::from_vector(xc)?);
-    let lin2d = proj_lib::project_line_on_plane(&plane_ref.pln(), &projected)?;
-    Ok(Some(
-        Handle::new(Geom2dLine::from_lin2d(lin2d)).into_upcast(),
-    ))
+    proj_lib::project_line_on_plane(&plane_ref.pln(), &projected).map(Some)
 }

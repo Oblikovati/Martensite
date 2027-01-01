@@ -229,7 +229,7 @@ fn project(cause: ConicalChartDomainFailure) -> ConicalReferenceFailure {
 }
 
 fn project_bound(bound: ConicalChartDomainBound) -> ConicalReferenceFailure {
-    let zero = DyadicBound::new(0.into(), 0);
+    let zero = DyadicBound::new(0, 0);
     match bound.expected {
         ConicalChartDomainRequirement::PositiveLower => reference_bound(
             "negated projected halfplane lower bound across the homotopy",
@@ -252,7 +252,7 @@ fn inside_bound(
     limits: [DyadicBound; 2],
 ) -> ConicalReferenceFailure {
     if actual[0] <= limits[0] {
-        let zero = DyadicBound::new(0.into(), 0);
+        let zero = DyadicBound::new(0, 0);
         return reference_bound(
             "negated lower endpoint for strict chart membership",
             zero.difference(&actual[0]),
@@ -275,14 +275,14 @@ fn reference_bound(
 fn projected_upper(value: &DyadicBound) -> f64 {
     match value.binary64_bounds() {
         Some([_, upper]) => upper,
-        None if value < &DyadicBound::new(0.into(), 0) => -f64::MAX,
+        None if value < &DyadicBound::new(0, 0) => -f64::MAX,
         None => f64::INFINITY,
     }
 }
 fn projected_lower(value: &DyadicBound) -> f64 {
     match value.binary64_bounds() {
         Some([lower, _]) => lower,
-        None if value < &DyadicBound::new(0.into(), 0) => f64::NEG_INFINITY,
+        None if value < &DyadicBound::new(0, 0) => f64::NEG_INFINITY,
         None => f64::MAX,
     }
 }

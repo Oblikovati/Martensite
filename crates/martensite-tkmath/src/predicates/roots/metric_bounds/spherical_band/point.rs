@@ -279,7 +279,10 @@ fn absolute(value: &R) -> R {
 fn rounded(value: &R) -> Checked<f64> {
     nearest_binary64(value).ok_or(Error::Unrepresentable)
 }
-fn grid(value: num_bigint::BigInt, arithmetic: &Arithmetic<'_>) -> R {
+fn grid(
+    value: crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt,
+    arithmetic: &Arithmetic<'_>,
+) -> R {
     R::from_dyadic(&DyadicBound::new(
         value,
         -i32::from(arithmetic.fractional_bits()),

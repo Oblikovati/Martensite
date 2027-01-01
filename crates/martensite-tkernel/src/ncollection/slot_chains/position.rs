@@ -43,7 +43,15 @@ impl ChainPosition {
         self.seek(chains);
     }
     fn seek(&mut self, chains: &SlotChains) {
+        if chains.slot_count() == 0 {
+            self.slot = None;
+            return;
+        }
         let table = chains.table();
+        if chains.slot_count().saturating_mul(8) < table.len() {
+            self.seek_sparse(chains);
+            return;
+        }
         while let Some(&head) = table.get(self.bucket) {
             if head.is_some() {
                 self.slot = head;
@@ -52,5 +60,15 @@ impl ChainPosition {
             self.bucket += 1;
         }
         self.slot = None;
+    }
+    #[inline]
+    fn seek_sparse(&mut self, chains: &SlotChains) {
+        match chains.next_occupied_bucket(self.bucket) {
+            Some((bucket, head)) => {
+                self.bucket = bucket;
+                self.slot = Some(head);
+            }
+            None => self.slot = None,
+        }
     }
 }

@@ -46,6 +46,7 @@ fn check_reused_grid(surface: &dyn Adaptor3dSurface, u: i32, v: i32) {
         scalar.scalar_node_distances(point).unwrap();
         let projection = GridDistance {
             surface,
+            direct: None,
             point,
             diff_tol: scalar.tolu + scalar.tolv,
         };
@@ -174,6 +175,7 @@ fn perform_scalar(
     extrema.scalar_node_distances(point)?;
     let projection = GridDistance {
         surface,
+        direct: None,
         point,
         diff_tol: extrema.tolu + extrema.tolv,
     };

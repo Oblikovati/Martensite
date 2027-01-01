@@ -74,6 +74,38 @@ impl BRepMeshCircleInspector {
     pub fn get_shot_circles(&mut self) -> &mut List<i32> {
         &mut self.hits
     }
+    #[inline]
+    pub(super) fn active_circle(&self, index: i32) -> Option<BRepMeshCircle> {
+        let circle = *self.circles.value(index).ok()?;
+        (circle.radius() > 0.).then_some(circle)
+    }
+    #[inline]
+    pub(super) fn is_deleted(&self, index: i32) -> bool {
+        self.circles
+            .value(index)
+            .is_ok_and(|circle| circle.radius() < 0.)
+    }
+    #[inline]
+    pub(super) fn inspect_into(
+        &self,
+        point: Xy,
+        index: i32,
+        out: &mut Vec<i32>,
+    ) -> Result<CellAction, Failure> {
+        let circle = *self
+            .circles
+            .value(index)
+            .map_err(|e| e.into_failure("BRepMesh_CircleInspector::Circle"))?;
+        if circle.radius() < 0. {
+            return Ok(CellAction::Purge);
+        }
+        let dx = point.x() - circle.location().x();
+        let dy = point.y() - circle.location().y();
+        if (dx * dx + dy * dy) - (circle.radius() * circle.radius()) <= self.squared_tolerance {
+            out.push(index);
+        }
+        Ok(CellAction::Keep)
+    }
     /// Compare circle membership with squared tolerance; `inspector.inspect(1)?`.
     pub fn inspect(&mut self, index: i32) -> Result<CellAction, Failure> {
         let circle = *self.circle(index)?;

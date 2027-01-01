@@ -1,6 +1,6 @@
 //! The map-to-map steps of `BRepExtrema_DistShapeShape`: the box pairs within the
 //! reference distance, sorted by box distance, then the sub-shape distances.
-use super::BRepExtremaDistShapeShape;
+use super::DistOutput;
 use super::tasks::{
     CheckPair, MapPair, TaskSolution, index_bands, lock, nb_threads, run_tasks, task_ranges,
 };
@@ -109,20 +109,27 @@ impl DistanceTask<'_> {
     fn pair_distance(&self, pair: &CheckPair, solution: &mut TaskSolution) -> Result<(), Failure> {
         let (i1, i2) = (pair.index1 as usize, pair.index2 as usize);
         let boxes = (&self.step.boxes1[i1 - 1], &self.step.boxes2[i2 - 1]);
-        let shape1 = self.step.map1.find_key(i1)?;
-        let shape2 = self.step.map2.find_key(i2)?;
-        let options = (ExtFlag::MinMax, ExtAlgo::Grad);
-        let tool =
-            BRepExtremaDistanceSS::new(shape1, shape2, boxes, solution.dist, self.eps, options)?;
+        let (s1, s2) = (self.step.map1.find_key(i1)?, self.step.map2.find_key(i2)?);
+        let prepared = self.step.prepared_pair(i1, i2);
+        let tool = BRepExtremaDistanceSS::with_prepared(
+            s1,
+            s2,
+            boxes,
+            solution.dist,
+            self.eps,
+            (ExtFlag::MinMax, ExtAlgo::Grad),
+            prepared,
+        )?;
         if tool.is_done() {
-            let pair = || (tool.seq1_value().to_vec(), tool.seq2_value().to_vec());
-            solution.offer(tool.dist_value(), self.eps, pair);
+            solution.offer(tool.dist_value(), self.eps, || {
+                (tool.seq1_value().to_vec(), tool.seq2_value().to_vec())
+            });
         }
         Ok(())
     }
 }
 
-impl BRepExtremaDistShapeShape {
+impl DistOutput {
     /// `DistanceMapMap(Map1, Map2, LBox1, LBox2, theRange)`: nothing for an empty map;
     /// the box pairs within the reference (bands of the first map, one task a band),
     /// sorted by box distance and dealt to at most one task per thread; then the task
@@ -130,6 +137,7 @@ impl BRepExtremaDistShapeShape {
     pub(super) fn distance_map_map(
         &mut self,
         step: &MapPair<'_>,
+        (eps, is_multi_thread): (f64, bool),
         range: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
         let count1: i32 = step.map1.extent() as i32;
@@ -139,7 +147,7 @@ impl BRepExtremaDistShapeShape {
         let twin_scope = ProgressScope::unnamed(range, 1.0, false);
         let bands: Vec<(i32, i32)> = index_bands(count1, 10);
         drop(twin_scope.next(0.15));
-        let pairs: Option<Vec<CheckPair>> = self.box_pairs(step, &bands, &twin_scope)?;
+        let pairs = self.box_pairs(step, &bands, (eps, is_multi_thread), &twin_scope)?;
         let Some(mut pairs) = pairs else {
             return Ok(false);
         };
@@ -149,12 +157,11 @@ impl BRepExtremaDistShapeShape {
         pairs.sort_by(by_box_distance);
         let nb_tasks: usize = pairs.len().min(nb_threads() as usize);
         let dealt: Vec<Vec<CheckPair>> = deal(&pairs, nb_tasks);
-        let solutions: Option<Vec<TaskSolution>> =
-            self.pair_distances(step, &dealt, &twin_scope)?;
+        let solutions = self.pair_distances(step, &dealt, (eps, is_multi_thread), &twin_scope)?;
         let Some(solutions) = solutions else {
             return Ok(false);
         };
-        self.merge_task_solutions(solutions);
+        self.merge_task_solutions(solutions, eps);
         Ok(true)
     }
 
@@ -164,6 +171,7 @@ impl BRepExtremaDistShapeShape {
         &self,
         step: &MapPair<'_>,
         bands: &[(i32, i32)],
+        (eps, is_multi_thread): (f64, bool),
         twin_scope: &ProgressScope<'_>,
     ) -> Result<Option<Vec<CheckPair>>, Failure> {
         let functor_range = twin_scope.next(0.15);
@@ -175,8 +183,8 @@ impl BRepExtremaDistShapeShape {
         );
         let ranges = task_ranges(&scope, bands.len());
         let lists: Vec<Mutex<Vec<CheckPair>>> = bands.iter().map(|_| Mutex::default()).collect();
-        let limits = (self.my_dist_ref, self.my_eps);
-        run_tasks(bands.len() as i32, self.my_is_multi_thread, |index| {
+        let limits = (self.dist_ref, eps);
+        run_tasks(bands.len() as i32, is_multi_thread, |index| {
             let i = index as usize;
             *lock(&lists[i]) = pair_task(step, bands[i], limits, &lock(&ranges[i]));
             Ok(())
@@ -196,6 +204,7 @@ impl BRepExtremaDistShapeShape {
         &self,
         step: &MapPair<'_>,
         dealt: &[Vec<CheckPair>],
+        (eps, is_multi_thread): (f64, bool),
         twin_scope: &ProgressScope<'_>,
     ) -> Result<Option<Vec<TaskSolution>>, Failure> {
         let functor_range = twin_scope.next(0.85);
@@ -209,10 +218,10 @@ impl BRepExtremaDistShapeShape {
         let solutions: Vec<Mutex<TaskSolution>> = dealt.iter().map(|_| Mutex::default()).collect();
         let task = DistanceTask {
             step,
-            eps: self.my_eps,
-            start_dist: self.my_dist_ref,
+            eps,
+            start_dist: self.dist_ref,
         };
-        run_tasks(dealt.len() as i32, self.my_is_multi_thread, |index| {
+        run_tasks(dealt.len() as i32, is_multi_thread, |index| {
             let i = index as usize;
             task.run(&dealt[i], &lock(&ranges[i]), &mut lock(&solutions[i]))
         })?;
@@ -228,25 +237,30 @@ impl BRepExtremaDistShapeShape {
     }
 
     /// The merge of the task solutions of a map-to-map step, in task order.
-    fn merge_task_solutions(&mut self, solutions: Vec<TaskSolution>) {
+    fn merge_task_solutions(&mut self, solutions: Vec<TaskSolution>, eps: f64) {
         for solution in solutions {
-            self.merge_task_solution(solution, false);
+            self.merge_task_solution(solution, eps, false);
         }
     }
 
     /// The merge of one task result: a smaller distance (by more than the deflection)
     /// replaces the solutions; an equal one (within it) is appended and replaces the
     /// reference (`replace_equal`, the vertex-vertex step) or only lowers it.
-    pub(super) fn merge_task_solution(&mut self, solution: TaskSolution, replace_equal: bool) {
-        if solution.dist < self.my_dist_ref - self.my_eps {
-            self.my_solutions_shape1 = solution.shape1;
-            self.my_solutions_shape2 = solution.shape2;
-            self.my_dist_ref = solution.dist;
-        } else if (solution.dist - self.my_dist_ref).abs() < self.my_eps {
-            self.my_solutions_shape1.extend(solution.shape1);
-            self.my_solutions_shape2.extend(solution.shape2);
-            if replace_equal || self.my_dist_ref > solution.dist {
-                self.my_dist_ref = solution.dist;
+    pub(super) fn merge_task_solution(
+        &mut self,
+        solution: TaskSolution,
+        eps: f64,
+        replace_equal: bool,
+    ) {
+        if solution.dist < self.dist_ref - eps {
+            self.shape1 = solution.shape1;
+            self.shape2 = solution.shape2;
+            self.dist_ref = solution.dist;
+        } else if (solution.dist - self.dist_ref).abs() < eps {
+            self.shape1.extend(solution.shape1);
+            self.shape2.extend(solution.shape2);
+            if replace_equal || self.dist_ref > solution.dist {
+                self.dist_ref = solution.dist;
             }
         }
     }

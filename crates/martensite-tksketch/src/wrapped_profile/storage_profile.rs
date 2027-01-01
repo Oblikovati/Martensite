@@ -5,10 +5,13 @@ pub(super) fn prove_profile(
     span: CurveSpan,
     curve: &OwnedCurve,
     authored: &[[f64; 2]],
+    workspace: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<CertifiedCylindricalProfile, StorageFailure> {
     let query = profile_query(request, span, curve, authored)?;
-    certify_cylindrical_profile(query, cancelled).map_err(|cause| profile_failure(span, cause))
+    workspace
+        .certify_profile(query, cancelled)
+        .map_err(|cause| profile_failure(span, cause))
 }
 fn profile_query<'a>(
     request: &Request,

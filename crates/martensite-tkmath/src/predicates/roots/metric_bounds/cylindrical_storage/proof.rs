@@ -11,20 +11,46 @@ pub(super) fn bounds(
 ) -> Checked<[f64; 5]> {
     let radius_values = radii;
     let radii = [arithmetic.scalar(radii[0])?, arithmetic.scalar(radii[1])?];
-    let weights = curves.each_ref().map(|curve| {
-        let lower = lower(&curve[3]);
-        Interval {
-            lower: lower.clone(),
-            upper: lower,
-        }
-    });
-    let radial0 = radial(&curves[0], &radii[0], &weights[0], arithmetic)?;
-    let radial1 = radial(&curves[1], &radii[1], &weights[1], arithmetic)?;
-    let (ruling, height) = ruled(curves, &radii, &weights, arithmetic)?;
+    let weights = curves.each_ref().map(minimum_weight_point);
+    let (radial0, ww0, ww0_steps) =
+        radial_capturing_ww(&curves[0], &radii[0], &weights[0], arithmetic)?;
+    let shared_ww = (curves[0][3] == curves[1][3]).then_some((ww0.as_slice(), ww0_steps));
+    let radial1 = radial_reusing_ww(&curves[1], &radii[1], &weights[1], shared_ww, arithmetic)?;
+    finish_bounds(
+        curves,
+        radial0,
+        radial1,
+        radius_values,
+        &radii,
+        &weights,
+        arithmetic,
+    )
+}
+
+pub(in crate::predicates::roots::metric_bounds) fn minimum_weight_point(
+    curve: &Homogeneous,
+) -> Interval {
+    let lower = lower(&curve[3]);
+    Interval {
+        lower: lower.clone(),
+        upper: lower,
+    }
+}
+
+pub(in crate::predicates::roots::metric_bounds) fn finish_bounds(
+    curves: &[Homogeneous; 2],
+    radial0: f64,
+    radial1: f64,
+    radius_values: [f64; 2],
+    radii: &[Interval; 2],
+    weights: &[Interval; 2],
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<[f64; 5]> {
+    let (ruling, height) = ruled(curves, radii, weights, arithmetic)?;
     let normal = normal_sweep(
         [radial0, radial1, ruling, height],
         radius_values,
-        &radii,
+        radii,
         arithmetic,
     )?;
     Ok([radial0, radial1, ruling, height, normal])
@@ -65,19 +91,75 @@ fn reference_direction(radial_bound: f64, radius: f64) -> Checked<()> {
     Ok(())
 }
 
-fn radial(
+fn radial_capturing_ww(
     curve: &Homogeneous,
     radius: &Interval,
     weight_min: &Interval,
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<(f64, Vec<Interval>, u32)> {
+    let xx = product(&curve[0], &curve[0], arithmetic)?;
+    let yy = product(&curve[1], &curve[1], arithmetic)?;
+    let xy_squared = sum(&xx, &yy, arithmetic)?;
+    let radius_squared = arithmetic.multiply(radius, radius)?;
+    let start = arithmetic.operations();
+    let ww = product(&curve[3], &curve[3], arithmetic)?;
+    let ww_steps = arithmetic.operations() - start;
+    let bound = radial_tail(
+        &xy_squared,
+        &ww,
+        radius,
+        &radius_squared,
+        weight_min,
+        arithmetic,
+    )?;
+    Ok((bound, ww, ww_steps))
+}
+
+fn radial_reusing_ww(
+    curve: &Homogeneous,
+    radius: &Interval,
+    weight_min: &Interval,
+    shared_ww: Option<(&[Interval], u32)>,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<f64> {
     let xx = product(&curve[0], &curve[0], arithmetic)?;
     let yy = product(&curve[1], &curve[1], arithmetic)?;
     let xy_squared = sum(&xx, &yy, arithmetic)?;
     let radius_squared = arithmetic.multiply(radius, radius)?;
+    if let Some((ww, steps)) = shared_ww {
+        for _ in 0..steps {
+            arithmetic.certificate_step()?;
+        }
+        return radial_tail(
+            &xy_squared,
+            ww,
+            radius,
+            &radius_squared,
+            weight_min,
+            arithmetic,
+        );
+    }
     let ww = product(&curve[3], &curve[3], arithmetic)?;
-    let rww = scale(&ww, &radius_squared, arithmetic)?;
-    let residual = difference(&xy_squared, &rww, arithmetic)?;
+    radial_tail(
+        &xy_squared,
+        &ww,
+        radius,
+        &radius_squared,
+        weight_min,
+        arithmetic,
+    )
+}
+
+pub(in crate::predicates::roots::metric_bounds) fn radial_tail(
+    xy_squared: &[Interval],
+    ww: &[Interval],
+    radius: &Interval,
+    radius_squared: &Interval,
+    weight_min: &Interval,
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<f64> {
+    let rww = scale(ww, radius_squared, arithmetic)?;
+    let residual = difference(xy_squared, &rww, arithmetic)?;
     let weight_squared = arithmetic.multiply(weight_min, weight_min)?;
     let denominator = arithmetic.multiply(radius, &weight_squared)?;
     // |rho-r| = |X²+Y²-r²W²| / (W²*(rho+r)); rho+r >= r > 0.

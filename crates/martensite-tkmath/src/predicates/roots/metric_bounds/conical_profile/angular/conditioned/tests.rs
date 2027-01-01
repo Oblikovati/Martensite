@@ -104,7 +104,6 @@ fn run(stop: usize, limit: u32) -> (Result<AngularEvidence, AngularSpanFailure>,
     let mut arithmetic = Arithmetic::new(policy, &mut callback);
     let result = from_residual(&residual, arithmetic.zero(), &denominator, &mut arithmetic);
     let operations = arithmetic.operations();
-    drop(arithmetic);
     (result, operations, polls)
 }
 #[test]
@@ -154,6 +153,5 @@ fn legacy() -> (Interval, Interval, u32, usize) {
     let proof = angular_from_captured(&source, &fit, &q, arithmetic.zero(), &sine, &mut arithmetic)
         .unwrap();
     let operations = arithmetic.operations();
-    drop(arithmetic);
     (proof.bound, proof.derivative, operations, polls)
 }

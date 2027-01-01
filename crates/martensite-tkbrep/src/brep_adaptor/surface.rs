@@ -54,9 +54,28 @@ impl BRepAdaptorSurface {
     /// `BRepAdaptor_Surface(F, R)`: `restriction` limits the surface to the UV bounds of
     /// the face; `BRepAdaptorSurface::with_face(&face, true)?`.
     pub fn with_face(face: &FaceView<'_>, restriction: bool) -> Result<Self, Failure> {
-        let adaptor = Self::default();
-        adaptor.initialize(face, restriction)?;
-        Ok(adaptor)
+        if face.is_null() {
+            return Ok(Self::default());
+        }
+        let (surface, location) = BRepTool::surface_with_location(face)?;
+        let stored_face = SharedState::new(face.to_face());
+        if surface.is_null() {
+            return Ok(Self {
+                evaluator: GeomAdaptorTransformedSurface::default(),
+                face: stored_face,
+            });
+        }
+        let trsf = location.transformation();
+        let evaluator = if restriction {
+            let bounds = brep_tools::uv_bounds_on_surface(face, &surface, &location)?;
+            GeomAdaptorTransformedSurface::with_range(&surface, (bounds, (0.0, 0.0)), trsf)?
+        } else {
+            GeomAdaptorTransformedSurface::with_surface(&surface, trsf)?
+        };
+        Ok(Self {
+            evaluator,
+            face: stored_face,
+        })
     }
 
     /// The transformed evaluator. Example: `adaptor.transformed_surface()`.
@@ -80,7 +99,7 @@ impl BRepAdaptorSurface {
         if !restriction {
             return self.evaluator.load(&surface, trsf);
         }
-        let (umin, umax, vmin, vmax) = brep_tools::uv_bounds(face)?;
+        let (umin, umax, vmin, vmax) = brep_tools::uv_bounds_on_surface(face, &surface, &location)?;
         self.evaluator
             .load_range(&surface, ((umin, umax, vmin, vmax), (0.0, 0.0)), trsf)
     }

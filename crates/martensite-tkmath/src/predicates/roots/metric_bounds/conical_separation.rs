@@ -5,8 +5,9 @@
 //! separation from every trim of that carrier. This certificate has no authority
 //! over native face identity, trim coverage, intersection among tool faces, or sewing.
 use super::cylindrical_profile::{CylindricalProfileFailure, trigonometric};
-use crate::predicates::roots::certificate_arithmetic::bounded_dyadic::{
-    Arithmetic, ArithmeticPolicy,
+use crate::predicates::roots::certificate_arithmetic::{
+    bounded_dyadic::{Arithmetic, ArithmeticPolicy},
+    dyadic_int::DyadicInt,
 };
 use crate::predicates::roots::{DyadicBound, metric_bounds::BoundedArithmeticFailure};
 
@@ -180,7 +181,7 @@ impl Trig {
 fn outward(
     bounds: &super::super::certificate_arithmetic::bounded_dyadic::Interval,
 ) -> Result<Enclosure, SeparationCause> {
-    let bound = |endpoint: &num_bigint::BigInt, i| {
+    let bound = |endpoint: &DyadicInt, i| {
         let bound = DyadicBound::new(endpoint.clone(), -i32::from(GRID));
         bound
             .binary64_bounds()

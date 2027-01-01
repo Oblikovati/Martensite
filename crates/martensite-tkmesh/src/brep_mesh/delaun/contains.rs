@@ -1,12 +1,14 @@
 use super::{BRepMeshDelaun, BRepMeshVertex, DegreeOfFreedom};
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::gp::Xy;
+
 struct TriangleDistances {
     cross: [f64; 3],
     squared_lengths: [f64; 3],
     nearest: usize,
     squared_min: f64,
 }
+
 impl BRepMeshDelaun {
     /// Native signed half-plane containment and nearest constrained edge; `triangulator.contains(1,&vertex,1e-18,&mut edge)?`.
     pub fn contains(
@@ -17,33 +19,21 @@ impl BRepMeshDelaun {
         edge_on: &mut i32,
     ) -> Result<bool, Failure> {
         *edge_on = 0;
-        let triangle = self.get_triangle(index)?;
-        let edges = self.triangle_edges(&triangle)?;
-        let points = self.triangle_points(&triangle)?;
-        let Some(distances) = triangle_distances(&points, *vertex.coord()) else {
+        let (tri, points, movs) = self.mesh_ref()?.element_points_and_movabilities(index)?;
+        let Some(dist) = triangle_distances(&points, *vertex.coord()) else {
             return Ok(false);
         };
         Ok(contained_by_edges(
-            &distances,
-            tolerance,
-            &edges,
-            &triangle.edges,
-            edge_on,
+            &dist, tolerance, &movs, &tri.edges, edge_on,
         ))
     }
-    fn triangle_edges(
-        &self,
-        triangle: &super::BRepMeshTriangle,
-    ) -> Result<[super::BRepMeshEdge; 3], Failure> {
-        Ok([
-            self.get_edge(triangle.edges[0])?,
-            self.get_edge(triangle.edges[1])?,
-            self.get_edge(triangle.edges[2])?,
-        ])
-    }
 }
+
 fn triangle_distances(points: &[Xy; 3], vertex: Xy) -> Option<TriangleDistances> {
-    let precision = martensite_tkernel::precision::p_confusion();
+    let sq_tol = {
+        let p = martensite_tkernel::precision::p_confusion();
+        p * p
+    };
     let mut result = TriangleDistances {
         cross: [0.; 3],
         squared_lengths: [0.; 3],
@@ -51,18 +41,14 @@ fn triangle_distances(points: &[Xy; 3], vertex: Xy) -> Option<TriangleDistances>
         squared_min: f64::MAX,
     };
     for i in 0..3 {
-        if !measure_triangle_edge(
-            &mut result,
-            i,
-            points[(i + 1) % 3] - points[i],
-            vertex - points[i],
-            precision * precision,
-        ) {
+        let edge = points[(i + 1) % 3] - points[i];
+        if !measure_triangle_edge(&mut result, i, edge, vertex - points[i], sq_tol) {
             return None;
         }
     }
     Some(result)
 }
+
 fn classify_nearest(
     distances: &TriangleDistances,
     tolerance: f64,
@@ -87,7 +73,7 @@ fn classify_nearest(
 fn contained_by_edges(
     distances: &TriangleDistances,
     tolerance: f64,
-    edges: &[super::BRepMeshEdge; 3],
+    movabilities: &[DegreeOfFreedom; 3],
     indices: &[i32; 3],
     edge_on: &mut i32,
 ) -> bool {
@@ -95,7 +81,7 @@ fn contained_by_edges(
     if !classify_nearest(
         distances,
         tolerance,
-        edges[nearest].movability() != DegreeOfFreedom::Free,
+        movabilities[nearest] != DegreeOfFreedom::Free,
         indices[nearest],
         edge_on,
     ) {

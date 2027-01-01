@@ -103,8 +103,8 @@ fn endpoint(
     arithmetic: &mut Arithmetic<'_>,
 ) -> Result<Interval, BoundedArithmeticFailure> {
     let quantum = arithmetic.quantum();
-    let numerator = arithmetic.integer_scale(&quantum, value.numerator())?;
-    let denominator = arithmetic.integer_scale(&quantum, value.denominator())?;
+    let numerator = arithmetic.integer_scale(&quantum, &value.numerator().clone().into())?;
+    let denominator = arithmetic.integer_scale(&quantum, &value.denominator().clone().into())?;
     arithmetic.divide(&numerator, &denominator)
 }
 pub(super) fn term_engine(

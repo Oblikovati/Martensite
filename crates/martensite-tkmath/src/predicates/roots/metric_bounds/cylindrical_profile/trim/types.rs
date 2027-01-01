@@ -72,6 +72,21 @@ impl CertifiedCylindricalTrim {
                 == ranges.map(|pair| pair.map(f64::to_bits))
             && self.bits == source_bits(query)
     }
+
+    pub(in crate::predicates::roots::metric_bounds::cylindrical_profile) fn assemble_full(
+        query: CylindricalTrimQuery<'_>,
+        bounds: [f64; 3],
+        operations: u32,
+    ) -> Self {
+        Self {
+            bounds,
+            bits: source_bits(query),
+            ranges: [[0., 1.]; 2],
+            limit: query.spatial_limit,
+            options: query.options,
+            operations,
+        }
+    }
 }
 
 pub(super) fn source_bits(query: CylindricalTrimQuery<'_>) -> Vec<u64> {

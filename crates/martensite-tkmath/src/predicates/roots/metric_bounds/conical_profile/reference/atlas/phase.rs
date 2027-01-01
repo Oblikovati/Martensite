@@ -35,8 +35,8 @@ fn lift(
     Ok(arithmetic.subtract(phase, &shift)?)
 }
 fn gap(
-    end: &num_bigint::BigInt,
-    next: &num_bigint::BigInt,
+    end: &DyadicInt,
+    next: &DyadicInt,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Result<(), ConicalReferenceFailure> {
     arithmetic.certificate_step()?;

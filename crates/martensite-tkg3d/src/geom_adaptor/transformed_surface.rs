@@ -4,6 +4,8 @@
 //! Evaluations transform the results of the original adaptor; the kind queries
 //! read an adaptor on the transformed Geom surface, built on first use and kept
 //! until the surface or the transformation changes.
+use super::direct_surface_eval::DirectSurfaceEval;
+use super::direct_trsf::{d1_transformed, d2_transformed};
 use super::surface::GeomAdaptorSurface;
 use super::surface_state::LoadRange;
 use super::transformed_surface_source::GeomTransformedSurfaceSource;
@@ -294,27 +296,21 @@ impl GeomAdaptorTransformedSurface {
         };
         apply(value, trsf)
     }
+    /// Snapshots an owned, lock-free evaluator for this transformed surface adaptor;
+    /// `let direct = adaptor.direct_evaluator();`.
+    pub fn direct_evaluator(&self) -> Option<DirectSurfaceEval> {
+        let trsf = self.state.read().trsf;
+        self.surf.direct_evaluator(Some(trsf))
+    }
+    pub(super) fn direct_matches(&self, direct: &DirectSurfaceEval) -> bool {
+        let trsf = self.state.read().trsf;
+        self.surf.direct_matches(direct, Some(trsf))
+    }
+    pub(super) fn bspline_revision(&self) -> Option<u64> {
+        self.surf.bspline_revision()
+    }
 }
 
-fn d1_transformed(mut result: GeomSurfaceD1, trsf: Transform3) -> GeomSurfaceD1 {
-    result.point = result.point.transformed(trsf);
-    result.d1u = result.d1u.transformed(trsf);
-    result.d1v = result.d1v.transformed(trsf);
-    result
-}
-fn d2_transformed(mut result: GeomSurfaceD2, trsf: Transform3) -> GeomSurfaceD2 {
-    result.point = result.point.transformed(trsf);
-    for vector in [
-        &mut result.d1u,
-        &mut result.d1v,
-        &mut result.d2u,
-        &mut result.d2v,
-        &mut result.d2uv,
-    ] {
-        *vector = vector.transformed(trsf);
-    }
-    result
-}
 fn d3_transformed(mut result: GeomSurfaceD3, trsf: Transform3) -> GeomSurfaceD3 {
     result.point = result.point.transformed(trsf);
     let vectors = [

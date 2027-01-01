@@ -54,7 +54,11 @@ impl KnotSpans {
 impl<'a, T: ExtremaCurveTool> GGExtPC<'a, T> {
     // The knot spans covering `[myuinf, myusup]`, with the period shift of a
     // periodic curve.
-    fn knot_spans(&self, spline: &T::BSpline, curve: &T::Curve) -> Result<KnotSpans, Failure> {
+    pub(super) fn knot_spans(
+        &self,
+        spline: &T::BSpline,
+        curve: &T::Curve,
+    ) -> Result<KnotSpans, Failure> {
         let (first_idx, last_idx) = (spline.first_knot_index()?, spline.last_knot_index()?);
         let mut spans = KnotSpans {
             knots: spline.knot_values(),
@@ -170,7 +174,7 @@ impl<'a, T: ExtremaCurveTool> GGExtPC<'a, T> {
         Ok(())
     }
 
-    fn add_nearest_knot(&mut self, dist_min: f64, t_min: f64, p_min: T::Point) {
+    pub(super) fn add_nearest_knot(&mut self, dist_min: f64, t_min: f64, p_min: T::Point) {
         if precision::is_infinite(dist_min) {
             return;
         }

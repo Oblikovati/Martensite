@@ -12,6 +12,8 @@ mod planning_oracle_tests;
 mod planning_types;
 mod proof;
 mod source;
+mod span_cache;
+mod span_workspace;
 #[cfg(test)]
 mod tests;
 pub(in crate::predicates::roots::metric_bounds) mod trigonometric;
@@ -28,6 +30,7 @@ pub use error::{CylindricalProfileError, CylindricalProfileFailure};
 pub use lift::{CertifiedCylindricalLift, CylindricalLiftError, certify_cylindrical_lift};
 pub use planning::plan_cylindrical_fit;
 pub use planning_types::{CylindricalFitPlan, CylindricalFitQuery};
+pub use span_workspace::CylindricalSpanWorkspace;
 pub use trim::{
     CertifiedConicalTrim, CertifiedConicalTrimPair, CertifiedCylindricalTrim, ConicalTrimCarrier,
     ConicalTrimError, ConicalTrimPairError, ConicalTrimPairQuery, ConicalTrimQuery,

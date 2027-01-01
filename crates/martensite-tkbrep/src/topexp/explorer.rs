@@ -54,10 +54,7 @@ impl Explorer {
         to_find: ShapeEnum,
         to_avoid: ShapeEnum,
     ) -> Result<Self, Failure> {
-        let mut explorer = Self {
-            stack: Vec::with_capacity(6),
-            ..Self::default()
-        };
+        let mut explorer = Self::default();
         explorer.init(shape, to_find, to_avoid)?;
         Ok(explorer)
     }
@@ -167,6 +164,10 @@ impl Explorer {
     }
     fn push_iterator(&mut self, child: ShapeIterator) {
         if self.active_depth == self.stack.len() {
+            // Defer heap allocation until descent below the root shape (#742).
+            if self.stack.capacity() == 0 {
+                self.stack.reserve(6);
+            }
             self.stack.push(child);
         } else {
             self.stack[self.active_depth] = child;

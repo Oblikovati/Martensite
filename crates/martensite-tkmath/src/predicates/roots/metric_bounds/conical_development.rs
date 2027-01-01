@@ -5,7 +5,10 @@ use super::{
 };
 use crate::predicates::roots::{
     DyadicBound,
-    certificate_arithmetic::bounded_dyadic::{Arithmetic, ArithmeticPolicy, Interval},
+    certificate_arithmetic::{
+        bounded_dyadic::{Arithmetic, ArithmeticPolicy, Interval},
+        dyadic_int::DyadicInt,
+    },
 };
 mod trim_band;
 pub use trim_band::{ConicalFootprint, ConicalTrimBand};
@@ -162,7 +165,7 @@ fn trig(angle: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<[Interval;
     trigonometric::scalar(angle, arithmetic)
         .map_err(|cause| ConicalDevelopmentFailure::Trigonometric(Box::new(cause)))
 }
-fn dyadic(value: num_bigint::BigInt) -> DyadicBound {
+fn dyadic(value: DyadicInt) -> DyadicBound {
     DyadicBound::new(
         value,
         -i32::from(ArithmeticPolicy::default().fractional_bits),

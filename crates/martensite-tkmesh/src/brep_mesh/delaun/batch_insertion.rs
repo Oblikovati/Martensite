@@ -1,6 +1,6 @@
 //! Insert ordered vertices by replacing their connected circumcircle cavity.
-use super::triangle_build::LoopEdges;
-use super::{BRepMeshDelaun, DegreeOfFreedom};
+use super::BRepMeshDelaun;
+use crate::brep_mesh::vertex_tool::inspector::read_vertex_from_array;
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::{bnd::BoundingBox2, gp::Point2};
@@ -14,6 +14,7 @@ impl BRepMeshDelaun {
         indices: &mut [i32],
         range: &ProgressRange<'_>,
     ) -> Result<(), Failure> {
+        self.ensure_circle_grid_for_insertion(indices)?;
         self.sort_vertex_indices(indices)?;
         self.create_triangles_on_new_vertices(indices, range)
     }
@@ -66,12 +67,12 @@ impl BRepMeshDelaun {
         let upper = indices.len() as f64 - 1.0;
         let scope =
             ProgressScope::with_literal(range, "Create triangles on new vertices", upper, false);
-        for index in indices {
+        for &index in indices {
             if !scope.more() {
                 return Ok(());
             }
-            let vertex = self.get_vertex(*index)?;
-            self.insert_vertex_in_circle_cavity(*index, &vertex, squared_tolerance)?;
+            let vertex = self.get_vertex(index)?;
+            self.insert_vertex_in_circle_cavity(index, &vertex, squared_tolerance)?;
             drop(scope.next(1.0));
         }
         self.process_constraints()
@@ -99,89 +100,41 @@ impl BRepMeshDelaun {
         candidates: &mut Vec<i32>,
     ) -> Result<(), Failure> {
         candidates.clear();
-        candidates.extend(self.circles.select(vertex.coord())?.iter().copied());
-        let Some(triangle) = self.find_insert_triangle(vertex, squared_tolerance, candidates)?
+        self.circles.select_into(*vertex.coord(), candidates)?;
+        let Some(idx) =
+            self.mesh_ref()?
+                .find_containing_candidate(candidates, vertex, squared_tolerance)?
         else {
             return Ok(());
         };
+        self.replace_circle_cavity(vertex_id, idx, candidates)
+    }
+
+    fn replace_circle_cavity(
+        &mut self,
+        vertex_id: i32,
+        insert_idx: usize,
+        candidates: &mut Vec<i32>,
+    ) -> Result<(), Failure> {
         let mut boundary = self.take_scratch_loop();
         let outcome = (|| -> Result<(), Failure> {
-            self.delete_triangle(triangle, &mut boundary)?;
-            self.expand_cavity(&mut boundary, candidates)?;
+            self.expand_cavity_from(insert_idx, candidates, &mut boundary)?;
             self.create_triangles(vertex_id, &mut boundary)
         })();
         self.recycle_scratch_loop(boundary);
         outcome
     }
 
-    fn find_insert_triangle(
-        &mut self,
-        vertex: &super::BRepMeshVertex,
-        squared_tolerance: f64,
-        candidates: &mut Vec<i32>,
-    ) -> Result<Option<i32>, Failure> {
-        let mut candidate_index = 0;
-        while candidate_index < candidates.len() {
-            let triangle = candidates[candidate_index];
-            if self.is_insert_candidate(triangle, vertex, squared_tolerance)? {
-                candidates.remove(candidate_index);
-                return Ok(Some(triangle));
-            }
-            candidate_index += 1;
-        }
-        Ok(None)
-    }
-
-    fn is_insert_candidate(
-        &self,
-        triangle: i32,
-        vertex: &super::BRepMeshVertex,
-        squared_tolerance: f64,
-    ) -> Result<bool, Failure> {
-        let mut edge_on = 0;
-        if !self.contains(triangle, vertex, squared_tolerance, &mut edge_on)? {
-            return Ok(false);
-        }
-        if edge_on != 0
-            && self.get_edge(edge_on)?.movability() != DegreeOfFreedom::Free
-            && vertex.movability() == DegreeOfFreedom::Free
-        {
-            return Ok(false);
-        }
-        Ok(true)
-    }
-
-    fn expand_cavity(
-        &mut self,
-        boundary: &mut LoopEdges,
-        candidates: &mut Vec<i32>,
-    ) -> Result<(), Failure> {
-        while let Some((index, victim)) = self.find_adjacent_circle(candidates, boundary)? {
-            self.delete_triangle(victim, boundary)?;
-            candidates.remove(index);
-        }
-        Ok(())
-    }
-
-    fn find_adjacent_circle(
-        &self,
-        candidates: &[i32],
-        boundary: &LoopEdges,
-    ) -> Result<Option<(usize, i32)>, Failure> {
-        for (index, triangle_id) in candidates.iter().copied().enumerate() {
-            let triangle = self.get_triangle(triangle_id)?;
-            if triangle.edges.iter().any(|edge| boundary.is_bound(edge)) {
-                return Ok(Some((index, triangle_id)));
-            }
-        }
-        Ok(None)
-    }
-
-    fn insertion_bounds(&self, indices: &[i32]) -> Result<BoundingBox2, Failure> {
+    pub(super) fn insertion_bounds(&self, indices: &[i32]) -> Result<BoundingBox2, Failure> {
+        let mesh = self.mesh_ref()?;
         let mut bounds = BoundingBox2::default();
-        for index in indices {
-            bounds.add_point(Point2::from(*self.get_vertex(*index)?.coord()));
-        }
+        mesh.with_nodes_read(|vertices| -> Result<(), Failure> {
+            for &index in indices {
+                let coord = *read_vertex_from_array(vertices, index)?.coord();
+                bounds.add_point(Point2::from(coord));
+            }
+            Ok(())
+        })?;
         bounds.enlarge(martensite_tkernel::precision::p_confusion());
         Ok(bounds)
     }

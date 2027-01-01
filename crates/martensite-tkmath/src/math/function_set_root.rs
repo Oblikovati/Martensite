@@ -123,6 +123,46 @@ impl FunctionSetRoot {
         }
         Ok(())
     }
+    /// Resets every solver buffer to its post-construction state and updates tolerances;
+    /// `solver.reset_with_tolerance(&tolerances)?;`.
+    pub fn reset_with_tolerance(&mut self, tolerance: &Vector<'_>) -> Result<(), Failure> {
+        self.clear_vectors();
+        self.clear_jacobian();
+        self.constraints.fill(false);
+        self.history.fill(0.0);
+        self.done = false;
+        self.iteration = 0;
+        self.state = 0;
+        self.divergent = false;
+        self.run = Run::default();
+        self.observation = RootSearchObservation {
+            iteration_limit: self.limit,
+            ..RootSearchObservation::default()
+        };
+        self.set_tolerance(tolerance)
+    }
+    fn clear_vectors(&mut self) {
+        self.sol.init(0.0);
+        self.delta.init(0.0);
+        self.gradient.init(0.0);
+        self.direction.init(0.0);
+        self.saved_gradient.init(0.0);
+        self.saved.init(0.0);
+        self.previous.init(0.0);
+        self.residual.init(0.0);
+        self.lower.init(0.0);
+        self.upper.init(0.0);
+        self.inverse_lengths.init(0.0);
+        self.line_point.init(0.0);
+        self.line_residual.init(0.0);
+    }
+    fn clear_jacobian(&mut self) {
+        for row in 1..=self.jacobian.row_number() {
+            for col in 1..=self.jacobian.col_number() {
+                self.jacobian[(row, col)] = 0.0;
+            }
+        }
+    }
     /// Searches with finite extreme bounds; `solver.perform(&mut function,&start,false)?`.
     pub fn perform(
         &mut self,

@@ -10,6 +10,29 @@ use martensite_tkg3d::adaptor3d::{Adaptor3dSurface, Adaptor3dTopolTool};
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{Point2, Point3};
 
+type SampleBoxCounts = (i32, i32, (f64, f64, f64, f64));
+
+/// Sample counts `(nbsu, nbsv)` of `adapted` without constructing edge pcurve adaptors (#742).
+pub(crate) fn surface_sample_counts(adapted: &dyn Adaptor3dSurface) -> Result<(i32, i32), Failure> {
+    let (nbsu, nbsv, _) = compute_surface_sample_grid(adapted)?;
+    Ok((nbsu, nbsv))
+}
+
+fn compute_surface_sample_grid(adapted: &dyn Adaptor3dSurface) -> Result<SampleBoxCounts, Failure> {
+    let (uinf, usup, vinf, vsup) = Adaptor3dTopolTool::sampled_box(adapted)?;
+    let kind: SurfaceType = adapted.get_type()?;
+    let (mut nbsu, mut nbsv) = kind_counts(adapted, kind, (usup - uinf, vsup - vinf))?;
+    //-- If the number of points is too great, analyze
+    nbsu = nbsu.max(10);
+    nbsv = nbsv.max(10);
+    if (nbsu > 10 || nbsv > 10)
+        && let Some((u, v)) = analysed_counts(adapted, kind)?
+    {
+        (nbsu, nbsv) = (u, v);
+    }
+    Ok((nbsu.max(10), nbsv.max(10), (uinf, usup, vinf, vsup)))
+}
+
 impl BRepTopAdaptorTopolTool {
     // The surface, read without keeping the lock; natively a null one is dereferenced.
     fn live_surface(&self) -> Result<Handle<dyn Adaptor3dSurface>, Failure> {
@@ -29,20 +52,7 @@ impl BRepTopAdaptorTopolTool {
     /// `tool.compute_sample_points()?`.
     pub fn compute_sample_points(&self) -> Result<(), Failure> {
         let surface: Handle<dyn Adaptor3dSurface> = self.live_surface()?;
-        let adapted: &dyn Adaptor3dSurface = &*surface;
-        let (uinf, usup, vinf, vsup) = Adaptor3dTopolTool::sampled_box(adapted)?;
-        let kind: SurfaceType = adapted.get_type()?;
-        let (mut nbsu, mut nbsv) = kind_counts(adapted, kind, (usup - uinf, vsup - vinf))?;
-        //-- If the number of points is too great, analyze
-        nbsu = nbsu.max(10);
-        nbsv = nbsv.max(10);
-        if (nbsu > 10 || nbsv > 10)
-            && let Some((u, v)) = analysed_counts(adapted, kind)?
-        {
-            (nbsu, nbsv) = (u, v);
-        }
-        nbsu = nbsu.max(10);
-        nbsv = nbsv.max(10);
+        let (nbsu, nbsv, (uinf, usup, vinf, vsup)) = compute_surface_sample_grid(&*surface)?;
         let mut state = self.state.write();
         (state.nb_samples_u, state.nb_samples_v) = (nbsu, nbsv);
         (state.u0, state.v0) = (uinf, vinf);

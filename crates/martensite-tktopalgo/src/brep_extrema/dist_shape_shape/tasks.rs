@@ -1,6 +1,7 @@
 //! The task layout shared by the parallel steps of `BRepExtrema_DistShapeShape`: the
 //! index bands, the per-task solutions and the runner of `OSD_Parallel::For`.
 use super::ShapeMaps;
+use super::prepared::{PairPrepared, PreparedMapKind};
 use crate::brep_extrema::BRepExtremaSolutionElem;
 use martensite_tkbrep::toptools::IndexedMapOfShape;
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
@@ -9,37 +10,111 @@ use martensite_tkernel::standard::Failure;
 use martensite_tkmath::bnd::BoundingBox3;
 use std::sync::{Mutex, MutexGuard};
 
-/// One map-to-map step: the maps and the boxes of both sides.
+/// One map-to-map step: the maps, the boxes and any prepared pools of both sides.
 pub(super) struct MapPair<'a> {
     pub(super) map1: &'a IndexedMapOfShape,
     pub(super) map2: &'a IndexedMapOfShape,
     pub(super) boxes1: &'a [BoundingBox3],
     pub(super) boxes2: &'a [BoundingBox3],
-}
-
-/// The constructor of one step from the chosen map and boxes of each side.
-macro_rules! map_pair {
-    ($name:ident, $map1:ident, $boxes1:ident, $map2:ident, $boxes2:ident) => {
-        pub(super) fn $name(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
-            Self {
-                map1: &maps1.$map1,
-                map2: &maps2.$map2,
-                boxes1: &maps1.$boxes1,
-                boxes2: &maps2.$boxes2,
-            }
-        }
-    };
+    prepared1: Option<PreparedMapKind<'a>>,
+    prepared2: Option<PreparedMapKind<'a>>,
 }
 
 impl<'a> MapPair<'a> {
-    map_pair!(vertices_edges, vertices, vertex_boxes, edges, edge_boxes);
-    map_pair!(edges_vertices, edges, edge_boxes, vertices, vertex_boxes);
-    map_pair!(vertices_faces, vertices, vertex_boxes, faces, face_boxes);
-    map_pair!(faces_vertices, faces, face_boxes, vertices, vertex_boxes);
-    map_pair!(edges_edges, edges, edge_boxes, edges, edge_boxes);
-    map_pair!(edges_faces, edges, edge_boxes, faces, face_boxes);
-    map_pair!(faces_edges, faces, face_boxes, edges, edge_boxes);
-    map_pair!(faces_faces, faces, face_boxes, faces, face_boxes);
+    pub(super) fn prepared_pair(&self, i1: usize, i2: usize) -> PairPrepared<'a> {
+        PairPrepared {
+            first: self.prepared1.map(|kind| kind.at(i1)),
+            second: self.prepared2.map(|kind| kind.at(i2)),
+        }
+    }
+
+    pub(super) fn vertices_edges(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.vertices,
+            map2: &maps2.edges,
+            boxes1: &maps1.vertex_boxes,
+            boxes2: &maps2.edge_boxes,
+            prepared1: None,
+            prepared2: Some(PreparedMapKind::Edges(&maps2.prepared)),
+        }
+    }
+
+    pub(super) fn edges_vertices(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.edges,
+            map2: &maps2.vertices,
+            boxes1: &maps1.edge_boxes,
+            boxes2: &maps2.vertex_boxes,
+            prepared1: Some(PreparedMapKind::Edges(&maps1.prepared)),
+            prepared2: None,
+        }
+    }
+
+    pub(super) fn vertices_faces(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.vertices,
+            map2: &maps2.faces,
+            boxes1: &maps1.vertex_boxes,
+            boxes2: &maps2.face_boxes,
+            prepared1: None,
+            prepared2: Some(PreparedMapKind::Faces(&maps2.prepared)),
+        }
+    }
+
+    pub(super) fn faces_vertices(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.faces,
+            map2: &maps2.vertices,
+            boxes1: &maps1.face_boxes,
+            boxes2: &maps2.vertex_boxes,
+            prepared1: Some(PreparedMapKind::Faces(&maps1.prepared)),
+            prepared2: None,
+        }
+    }
+
+    pub(super) fn edges_edges(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.edges,
+            map2: &maps2.edges,
+            boxes1: &maps1.edge_boxes,
+            boxes2: &maps2.edge_boxes,
+            prepared1: None,
+            prepared2: None,
+        }
+    }
+
+    pub(super) fn edges_faces(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.edges,
+            map2: &maps2.faces,
+            boxes1: &maps1.edge_boxes,
+            boxes2: &maps2.face_boxes,
+            prepared1: None,
+            prepared2: None,
+        }
+    }
+
+    pub(super) fn faces_edges(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.faces,
+            map2: &maps2.edges,
+            boxes1: &maps1.face_boxes,
+            boxes2: &maps2.edge_boxes,
+            prepared1: None,
+            prepared2: None,
+        }
+    }
+
+    pub(super) fn faces_faces(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> Self {
+        Self {
+            map1: &maps1.faces,
+            map2: &maps2.faces,
+            boxes1: &maps1.face_boxes,
+            boxes2: &maps2.face_boxes,
+            prepared1: None,
+            prepared2: None,
+        }
+    }
 }
 
 /// `BRepExtrema_CheckPair`: a pair of sub-shape indices and the distance of their boxes.

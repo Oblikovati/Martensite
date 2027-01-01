@@ -3,8 +3,8 @@
 use super::{
     bounded_dyadic::{Arithmetic, Interval},
     bounded_failure::Checked,
+    dyadic_int::DyadicInt,
 };
-use num_bigint::{BigInt, Sign};
 
 const MACHIN_GRID_BITS: u16 = 128;
 const MACHIN_GRID_STEPS: u32 = 135;
@@ -53,8 +53,8 @@ pub(in crate::predicates::roots) fn pi(arithmetic: &mut Arithmetic<'_>) -> Check
         arithmetic.certificate_step()?;
     }
     Ok(Interval {
-        lower: BigInt::from_slice(Sign::Plus, &MACHIN_LOWER),
-        upper: BigInt::from_slice(Sign::Plus, &MACHIN_UPPER),
+        lower: DyadicInt::from_u32_slice_plus(&MACHIN_LOWER),
+        upper: DyadicInt::from_u32_slice_plus(&MACHIN_UPPER),
     })
 }
 

@@ -1,11 +1,11 @@
 //! `InternalCall` of `IntCurvesFace_Intersector`: the classification of each
 //! curve-surface point against the face and the sorted insertion of the kept ones.
 use super::intersector::IntCurvesFaceIntersector;
-use crate::brep_top_adaptor::BRepTopAdaptorTopolTool;
+use crate::brep_top_adaptor::BRepTopAdaptorFClass2d;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Edge};
-use martensite_tkernel::standard::{Failure, Handle};
+use martensite_tkernel::standard::Failure;
 use martensite_tkg2d::geom2d::native::{std_max, std_min};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum, State};
 use martensite_tkgeomalgo::geom_api::ProjectPointOnCurve;
@@ -35,15 +35,26 @@ impl IntCurvesFaceIntersector {
             }
             return Ok(());
         }
-        // Calculate tolerance for 2d classifier
+        let mut points = Vec::with_capacity(hics.nb_points()? as usize);
+        for index in 1..=hics.nb_points()? {
+            points.push(hics.point(index)?);
+        }
+        self.classify_and_insert_points(&points, parinf, parsup)
+    }
+
+    pub(super) fn classify_and_insert_points(
+        &mut self,
+        points: &[IntersectionPoint],
+        parinf: f64,
+        parsup: f64,
+    ) -> Result<(), Failure> {
         let tolerances: BoundTolerances = self.bound_tolerances()?;
-        let mut additional_tool: Handle<BRepTopAdaptorTopolTool> = Handle::default();
-        for index in (1..=hics.nb_points()?).rev() {
-            let point: IntersectionPoint = hics.point(index)?;
-            let state: State = self.point_state(&point, &tolerances, &mut additional_tool)?;
+        let mut additional_classifier: Option<BRepTopAdaptorFClass2d> = None;
+        for point in points.iter().rev() {
+            let state: State = self.point_state(point, &tolerances, &mut additional_classifier)?;
             let w: f64 = point.w();
             if (state == State::In || state == State::On) && w >= parinf && w <= parsup {
-                self.insert_point(&point, state);
+                self.insert_point(point, state);
             }
         }
         Ok(())
@@ -79,7 +90,7 @@ impl IntCurvesFaceIntersector {
         &self,
         point: &IntersectionPoint,
         tolerances: &BoundTolerances,
-        additional_tool: &mut Handle<BRepTopAdaptorTopolTool>,
+        additional_classifier: &mut Option<BRepTopAdaptorFClass2d>,
     ) -> Result<State, Failure> {
         let puv = Point2::new(point.u(), point.v());
         let tol: f64 = if !self.my_use_bound_tol {
@@ -87,26 +98,40 @@ impl IntCurvesFaceIntersector {
         } else {
             tolerances.mintol2d
         };
-        let state: State = self.my_topol_tool.classify(puv, tol, true)?;
+        let state: State = self.classify_with_tolerance(puv, tol)?;
         if !(self.my_use_bound_tol
             && state == State::Out
             && tolerances.maxtol2d > tolerances.mintol2d)
         {
             return Ok(state);
         }
-        if additional_tool.is_null() {
-            *additional_tool = Handle::new(BRepTopAdaptorTopolTool::with_surface(&self.hsurface)?);
-        }
-        let state: State = additional_tool.classify(puv, tolerances.maxtol2d, true)?;
+        let state = self.classify_additional(puv, tolerances.maxtol2d, additional_classifier)?;
         if state != State::On {
             return Ok(state);
         }
-        // Find out nearest edge and it's tolerance
         if self.has_edge_within(point, tolerances.maxtol3d)? {
-            // Nearest edge is found, state is really ON
             return Ok(State::On);
         }
         Ok(State::Out)
+    }
+
+    fn classify_additional(
+        &self,
+        puv: Point2,
+        tolerance: f64,
+        slot: &mut Option<BRepTopAdaptorFClass2d>,
+    ) -> Result<State, Failure> {
+        if self.face.is_null() {
+            return Ok(State::Unknown);
+        }
+        if slot.is_none() {
+            let forward = topods::face(&self.face.oriented(Orientation::Forward))?;
+            *slot = Some(BRepTopAdaptorFClass2d::new(&forward, tolerance)?);
+        }
+        match slot.as_ref() {
+            Some(classifier) => classifier.perform(puv, true),
+            None => Ok(State::Unknown),
+        }
     }
 
     // Whether the 3d curve of an edge of the face projects on the point within `tol`.

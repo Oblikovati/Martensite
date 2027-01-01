@@ -4,7 +4,6 @@ use super::{
     super::cylindrical_profile::trigonometric, Arithmetic, interval::negative, refusal::Checked,
 };
 use crate::predicates::roots::certificate_arithmetic::bounded_dyadic::Interval;
-use num_bigint::BigInt;
 
 pub(super) const FACTORIAL: [u64; 5] = [1, 1, 2, 6, 24];
 pub(super) type Series = [Interval; 5];
@@ -51,7 +50,7 @@ fn chain_coefficient(
 }
 
 fn trig_range(angle: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<[Interval; 2]> {
-    let center: BigInt = (&angle.lower + &angle.upper) / 2;
+    let center = (&angle.lower + &angle.upper) / 2;
     let radius = (&center - &angle.lower).max(&angle.upper - &center);
     let singleton = Interval {
         lower: center.clone(),

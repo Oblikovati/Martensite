@@ -8,11 +8,11 @@ use crate::predicates::roots::{
     DyadicBound,
     certificate_arithmetic::{
         bounded_dyadic::{Arithmetic, ArithmeticPolicy, Interval},
+        dyadic_int::DyadicInt,
         rounding::outward_sqrt,
     },
     metric_bounds::cylindrical_profile::trigonometric,
 };
-use num_bigint::BigInt;
 
 const POLICY: ArithmeticPolicy = ArithmeticPolicy {
     fractional_bits: 160,
@@ -106,7 +106,7 @@ fn distance(
     limit: f64,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<f64> {
-    let mut squared = BigInt::from(0);
+    let mut squared = DyadicInt::ZERO;
     for (coordinate, world) in point.iter().zip(retained) {
         let actual = arithmetic.rational(world)?;
         let delta = arithmetic.subtract(coordinate, &actual)?;

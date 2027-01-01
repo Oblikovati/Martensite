@@ -363,7 +363,7 @@ pub(super) fn minimum_radius(
     }
     // q >= 2^(bits-1-f); rounding the root exponent down is conservative.
     let exponent = fraction + (value.bits() as i64 - 1 - fraction).div_euclid(2);
-    let minimum = num_bigint::BigInt::from(1) << exponent as usize;
+    let minimum = DyadicInt::from(1) << exponent as usize;
     Ok(Interval {
         lower: minimum.clone(),
         upper: minimum,

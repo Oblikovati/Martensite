@@ -9,10 +9,11 @@ use super::{
 };
 use crate::predicates::roots::{
     DyadicBound,
-    certificate_arithmetic::{bounded_dyadic::Interval, rounding::outward_sqrt},
+    certificate_arithmetic::{
+        bounded_dyadic::Interval, dyadic_int::DyadicInt, rounding::outward_sqrt,
+    },
     metric_bounds::cylindrical_profile::trigonometric,
 };
-use num_bigint::BigInt;
 
 pub(super) fn qualify(
     band: &SphericalBand,
@@ -130,7 +131,7 @@ fn distance(
     limit: f64,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<f64> {
-    let mut squared = BigInt::from(0);
+    let mut squared = DyadicInt::ZERO;
     for (ideal, actual) in point.iter().zip(retained) {
         let actual = arithmetic.rational(actual)?;
         let maximum = arithmetic.subtract(ideal, &actual)?.magnitude();

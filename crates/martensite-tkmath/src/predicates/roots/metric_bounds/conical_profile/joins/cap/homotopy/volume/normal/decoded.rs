@@ -203,7 +203,7 @@ fn difference(actual: f64, exact: &Interval, arithmetic: &mut Arithmetic<'_>) ->
 }
 fn side_error(
     trace_limit: f64,
-    cap_upper: num_bigint::BigInt,
+    cap_upper: DyadicInt,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<Interval> {
     let trace = arithmetic.scalar(trace_limit)?;

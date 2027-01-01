@@ -53,11 +53,12 @@ fn margin(
         let x = arithmetic.multiply(&point[0], &n[0])?;
         let z = arithmetic.multiply(&point[1], &n[1])?;
         let projection = arithmetic.add(&x, &z)?;
-        lower = Some(
-            lower.map_or(projection.lower.clone(), |old: num_bigint::BigInt| {
+        lower = Some(lower.map_or(
+            projection.lower.clone(),
+            |old: crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt| {
                 old.min(projection.lower)
-            }),
-        );
+            },
+        ));
     }
     let lower = lower.unwrap_or_default();
     let projection = Interval {

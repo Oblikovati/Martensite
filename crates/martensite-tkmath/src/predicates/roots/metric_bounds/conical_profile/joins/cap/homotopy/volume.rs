@@ -63,8 +63,8 @@ fn volume_arithmetic(
 struct Moments {
     area: Interval,
     slant: Interval,
-    minimum_v: Option<num_bigint::BigInt>,
-    maximum_v: Option<num_bigint::BigInt>,
+    minimum_v: Option<DyadicInt>,
+    maximum_v: Option<DyadicInt>,
 }
 impl Moments {
     fn empty(arithmetic: &Arithmetic<'_>) -> Self {
@@ -158,11 +158,7 @@ impl Meridian {
         })
     }
 
-    fn admit_radius(
-        &self,
-        lower: num_bigint::BigInt,
-        arithmetic: &mut Arithmetic<'_>,
-    ) -> VolumeResult<()> {
+    fn admit_radius(&self, lower: DyadicInt, arithmetic: &mut Arithmetic<'_>) -> VolumeResult<()> {
         let minimum_v = Interval {
             lower: lower.clone(),
             upper: lower,

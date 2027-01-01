@@ -1,11 +1,11 @@
 //! The B-spline surface grid loops (`SurfaceData`, `computeSpanCoeffs`,
-//! `evaluateGridCached`, `evaluateGridDirect`).
+//! `evaluateGridCached`, `evaluateGridDirect`), tiled by `(u_span, v_span)` (#741).
 use super::spans::{FlatKnotsView, SpanStep, SpanWalker};
 use super::surface_grid::grid_array;
 use crate::geom::{GeomBSplineSurface, GeomSurface};
 use martensite_tkernel::ncollection::{Array1, Array2};
 use martensite_tkernel::standard::Failure;
-use martensite_tkmath::bsplslib::{Cache, SurfaceSpan};
+use martensite_tkmath::bsplslib::{PatchCache, SurfaceSpan};
 use martensite_tkmath::gp::Point3;
 
 /// Runs whose U x V cell count reaches this go through the cache (`THE_CACHE_THRESHOLD`).
@@ -75,17 +75,26 @@ impl SurfaceData {
             v_per: self.v_periodic,
         }
     }
-    fn new_cache(&self) -> Result<Cache, Failure> {
+    fn new_patch_cache(&self) -> Result<PatchCache, Failure> {
         let (u, v) = (self.u_view(), self.v_view());
-        let weights = self.weights.as_ref();
-        Cache::new(
+        PatchCache::new(
             u.degree,
             u.periodic,
             u.flat_knots,
             v.degree,
             v.periodic,
             v.flat_knots,
-            weights,
+            self.weights.as_ref(),
+        )
+    }
+    fn build_patch(&self, cache: &mut PatchCache, u: f64, v: f64) -> Result<(), Failure> {
+        cache.build_cache(
+            u,
+            v,
+            &self.u_flat,
+            &self.v_flat,
+            &self.poles,
+            self.weights.as_ref(),
         )
     }
 }
@@ -106,11 +115,6 @@ struct DirectionRun {
 }
 
 impl DirectionRun {
-    const START: Self = Self {
-        size: 0,
-        mid: 0.0,
-        half: 1.0,
-    };
     // `countSpanSize` then `computeSpanCoeffs` for a new span.
     fn enter(
         view: FlatKnotsView<'_>,
@@ -128,97 +132,183 @@ impl DirectionRun {
         })
     }
     // The surface cache works on the [-1, 1] local parameter of the span.
+    #[inline]
     fn local(&self, adjusted: f64) -> f64 {
         (adjusted - self.mid) / self.half
     }
 }
 
-/// `evaluateGridCached`: every cell through the patch cache or the direct call; the
-/// cache is rebuilt when a V span changes and the run covers enough cells.
+#[derive(Clone, Copy)]
+struct SpanRun {
+    start: usize,
+    end: usize,
+    run: DirectionRun,
+}
+
+fn walk_direction(
+    view: FlatKnotsView<'_>,
+    values: &[f64],
+) -> Result<(Vec<SpanStep>, Vec<SpanRun>), Failure> {
+    let mut walker = SpanWalker::new(view);
+    let mut steps = Vec::with_capacity(values.len());
+    let mut runs: Vec<SpanRun> = Vec::new();
+    for (idx, &val) in values.iter().enumerate() {
+        let step = walker.step(val)?;
+        if step.changed {
+            push_span_run(
+                &mut runs,
+                idx,
+                DirectionRun::enter(view, values, idx, step.span)?,
+            );
+        }
+        steps.push(step);
+    }
+    if let Some(last) = runs.last_mut() {
+        last.end = values.len();
+    }
+    Ok((steps, runs))
+}
+
+fn push_span_run(runs: &mut Vec<SpanRun>, index: usize, run: DirectionRun) {
+    if let Some(prev) = runs.last_mut() {
+        prev.end = index;
+    }
+    runs.push(SpanRun {
+        start: index,
+        end: index,
+        run,
+    });
+}
+
+/// `evaluateGridCached`: tiled by `(u_run, v_run)` so each patch polynomial is built
+/// once per `(u_span, v_span)` tile without per-point locks while preserving 0-ULP parity.
 pub(super) fn evaluate_cached<T: Default>(
     data: &SurfaceData,
     uv_params: (&Array1<'_, f64>, &Array1<'_, f64>),
-    cache_eval: impl Fn(&Cache, f64, f64) -> Result<T, Failure>,
+    cache_eval: impl Fn(&PatchCache, f64, f64) -> Result<T, Failure>,
     direct_eval: impl Fn(&SurfaceData, GridCell) -> Result<T, Failure>,
 ) -> Result<Array2<'static, T>, Failure> {
     let (u_values, v_values) = (uv_params.0.as_slice(), uv_params.1.as_slice());
+    let (u_steps, u_runs) = walk_direction(data.u_view(), u_values)?;
+    let (v_steps, v_runs) = walk_direction(data.v_view(), v_values)?;
     let mut grid: Array2<'static, T> = grid_array(u_values.len(), v_values.len());
-    let mut cache: Cache = data.new_cache()?;
-    let mut u_walker = SpanWalker::new(data.u_view());
-    let mut u_run = DirectionRun::START;
-    for (ui, row) in grid.as_mut_slice().chunks_mut(v_values.len()).enumerate() {
-        let u_step: SpanStep = u_walker.step(u_values[ui])?;
-        if u_step.changed {
-            u_run = DirectionRun::enter(data.u_view(), u_values, ui, u_step.span)?;
-        }
-        let row_state = RowState {
-            data,
-            u_step,
-            u_run,
-            v_values,
-        };
-        row_state.fill_cached(row, &mut cache, &cache_eval, &direct_eval)?;
-    }
+    let ctx = TileContext {
+        data,
+        u_steps: &u_steps,
+        v_steps: &v_steps,
+        nv: v_values.len(),
+    };
+    ctx.fill_all_tiles(
+        (&u_runs, &v_runs),
+        grid.as_mut_slice(),
+        (&cache_eval, &direct_eval),
+    )?;
     Ok(grid)
 }
 
-// The U values that a row of the cached loop keeps fixed.
-struct RowState<'a> {
+struct TileContext<'a> {
     data: &'a SurfaceData,
-    u_step: SpanStep,
-    u_run: DirectionRun,
-    v_values: &'a [f64],
+    u_steps: &'a [SpanStep],
+    v_steps: &'a [SpanStep],
+    nv: usize,
 }
 
-impl RowState<'_> {
-    fn fill_cached<T>(
+impl TileContext<'_> {
+    fn fill_all_tiles<T>(
         &self,
-        row: &mut [T],
-        cache: &mut Cache,
-        cache_eval: &impl Fn(&Cache, f64, f64) -> Result<T, Failure>,
-        direct_eval: &impl Fn(&SurfaceData, GridCell) -> Result<T, Failure>,
+        (u_runs, v_runs): (&[SpanRun], &[SpanRun]),
+        cells: &mut [T],
+        evals: (
+            &impl Fn(&PatchCache, f64, f64) -> Result<T, Failure>,
+            &impl Fn(&SurfaceData, GridCell) -> Result<T, Failure>,
+        ),
     ) -> Result<(), Failure> {
-        let mut v_walker = SpanWalker::new(self.data.v_view());
-        let (mut v_run, mut use_cache) = (DirectionRun::START, false);
-        for (vi, slot) in row.iter_mut().enumerate() {
-            let v_step: SpanStep = v_walker.step(self.v_values[vi])?;
-            if v_step.changed {
-                v_run = DirectionRun::enter(self.data.v_view(), self.v_values, vi, v_step.span)?;
-                use_cache = self.u_run.size * v_run.size >= CACHE_THRESHOLD;
-                if use_cache {
-                    self.build(cache, v_step.adjusted)?;
-                }
+        let mut cache: PatchCache = self.data.new_patch_cache()?;
+        for &u_run in u_runs {
+            for &v_run in v_runs {
+                self.fill_tile((u_run, v_run), cells, &mut cache, evals)?;
             }
-            *slot = if use_cache {
-                cache_eval(
-                    cache,
-                    self.u_run.local(self.u_step.adjusted),
-                    v_run.local(v_step.adjusted),
-                )?
-            } else {
-                direct_eval(self.data, self.cell(v_step))?
-            };
         }
         Ok(())
     }
-    fn build(&self, cache: &mut Cache, v_adjusted: f64) -> Result<(), Failure> {
-        let d = self.data;
-        let weights = d.weights.as_ref();
-        cache.build_cache(
-            self.u_step.adjusted,
-            v_adjusted,
-            &d.u_flat,
-            &d.v_flat,
-            &d.poles,
-            weights,
-        )
-    }
-    fn cell(&self, v_step: SpanStep) -> GridCell {
-        GridCell {
-            uv: (self.u_step.adjusted, v_step.adjusted),
-            spans: (self.u_step.span, v_step.span),
+
+    fn fill_tile<T>(
+        &self,
+        (u_run, v_run): (SpanRun, SpanRun),
+        cells: &mut [T],
+        cache: &mut PatchCache,
+        (cache_eval, direct_eval): (
+            &impl Fn(&PatchCache, f64, f64) -> Result<T, Failure>,
+            &impl Fn(&SurfaceData, GridCell) -> Result<T, Failure>,
+        ),
+    ) -> Result<(), Failure> {
+        if u_run.run.size * v_run.run.size >= CACHE_THRESHOLD {
+            return self.fill_cached_tile((u_run, v_run), cells, cache, cache_eval);
         }
+        self.fill_direct_tile((u_run, v_run), cells, direct_eval)
     }
+
+    fn fill_cached_tile<T>(
+        &self,
+        (u_run, v_run): (SpanRun, SpanRun),
+        cells: &mut [T],
+        cache: &mut PatchCache,
+        cache_eval: &impl Fn(&PatchCache, f64, f64) -> Result<T, Failure>,
+    ) -> Result<(), Failure> {
+        let v_first = self.v_steps[v_run.start].adjusted;
+        self.data
+            .build_patch(cache, self.u_steps[u_run.start].adjusted, v_first)?;
+        for ui in u_run.start..u_run.end {
+            let u_adj = self.u_steps[ui].adjusted;
+            if ui > u_run.start && !cache.is_cache_valid(u_adj, v_first) {
+                self.data.build_patch(cache, u_adj, v_first)?;
+            }
+            let row = &mut cells[ui * self.nv..(ui + 1) * self.nv];
+            fill_cached_row(
+                row,
+                (v_run, self.v_steps),
+                cache,
+                u_run.run.local(u_adj),
+                cache_eval,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn fill_direct_tile<T>(
+        &self,
+        (u_run, v_run): (SpanRun, SpanRun),
+        cells: &mut [T],
+        direct_eval: &impl Fn(&SurfaceData, GridCell) -> Result<T, Failure>,
+    ) -> Result<(), Failure> {
+        for ui in u_run.start..u_run.end {
+            let u_step = self.u_steps[ui];
+            let row = &mut cells[ui * self.nv..(ui + 1) * self.nv];
+            for vi in v_run.start..v_run.end {
+                let v_step = self.v_steps[vi];
+                let cell = GridCell {
+                    uv: (u_step.adjusted, v_step.adjusted),
+                    spans: (u_step.span, v_step.span),
+                };
+                row[vi] = direct_eval(self.data, cell)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn fill_cached_row<T>(
+    row: &mut [T],
+    (v_run, v_steps): (SpanRun, &[SpanStep]),
+    cache: &PatchCache,
+    lu: f64,
+    cache_eval: &impl Fn(&PatchCache, f64, f64) -> Result<T, Failure>,
+) -> Result<(), Failure> {
+    for vi in v_run.start..v_run.end {
+        let lv = v_run.run.local(v_steps[vi].adjusted);
+        row[vi] = cache_eval(cache, lu, lv)?;
+    }
+    Ok(())
 }
 
 /// `evaluateGridDirect`: every cell through the direct call, with the same span

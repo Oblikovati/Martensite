@@ -26,8 +26,8 @@ fn capture(values: &[i64], arithmetic: &mut Arithmetic<'_>) -> Vec<Interval> {
 fn exact_interval(value: &Interval) -> [ExactRatio; 2] {
     let scale = BigInt::from(1) << 128usize;
     [
-        ExactRatio::new(value.lower.clone(), scale.clone()),
-        ExactRatio::new(value.upper.clone(), scale),
+        ExactRatio::new(value.lower.to_bigint(), scale.clone()),
+        ExactRatio::new(value.upper.to_bigint(), scale),
     ]
 }
 fn assert_contains(interval: &Interval, expected: &ExactRatio) {

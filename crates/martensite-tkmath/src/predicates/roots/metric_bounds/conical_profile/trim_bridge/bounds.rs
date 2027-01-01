@@ -147,12 +147,12 @@ pub(in super::super) fn captured_storage(
     let numerator = numerator << bits;
     let denominator = denominator << bits;
     let numerator = Interval {
-        lower: numerator.clone(),
-        upper: numerator,
+        lower: numerator.clone().into(),
+        upper: numerator.into(),
     };
     let denominator = Interval {
-        lower: denominator.clone(),
-        upper: denominator,
+        lower: denominator.clone().into(),
+        upper: denominator.into(),
     };
     arithmetic.divide(&numerator, &denominator)
 }

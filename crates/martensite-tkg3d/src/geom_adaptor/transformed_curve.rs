@@ -212,6 +212,22 @@ impl GeomAdaptorTransformedCurve {
         };
         self.curve.direct_evaluator(trsf)
     }
+    pub(super) fn direct_matches(&self, direct: &DirectCurveEval3d) -> bool {
+        let trsf = {
+            let state = self.state.read();
+            if !state.con_surf.is_null() {
+                return false;
+            }
+            (state.trsf.form() != TransformForm::Identity).then_some(state.trsf)
+        };
+        self.curve.direct_matches(direct, trsf)
+    }
+    pub(super) fn bspline_revision(&self) -> Option<u64> {
+        if !self.is_3d_curve() {
+            return None;
+        }
+        self.curve.bspline_revision()
+    }
     fn identity(&self) -> bool {
         self.state.read().trsf.form() == TransformForm::Identity
     }

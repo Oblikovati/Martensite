@@ -194,7 +194,16 @@ fn tiny_nonzero_span_is_certified_after_native_weight_demotion() {
         level: 0,
         index: 0,
     };
-    let proof = prove_profile(&request(), span, &retained, &authored, &mut || false).unwrap();
+    let mut workspace = CylindricalSpanWorkspace::default();
+    let proof = prove_profile(
+        &request(),
+        span,
+        &retained,
+        &authored,
+        &mut workspace,
+        &mut || false,
+    )
+    .unwrap();
     assert!(proof.developed_position_bound() <= request().tolerance / 4.);
 }
 

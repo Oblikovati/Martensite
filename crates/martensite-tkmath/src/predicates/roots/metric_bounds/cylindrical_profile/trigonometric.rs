@@ -2,7 +2,6 @@
 //! Outward Taylor bounds with exact dyadic centers and interval argument reduction.
 use super::{algebra::*, *};
 use crate::predicates::roots::DyadicBound;
-use num_bigint::BigInt;
 
 pub(in crate::predicates::roots::metric_bounds) fn enclose(
     phase: &[Interval],
@@ -22,7 +21,7 @@ fn varying_phase(
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<[Vec<Interval>; 2]> {
     let range = hull(phase);
-    let grid: BigInt = (&range.lower + &range.upper) / 2;
+    let grid = (&range.lower + &range.upper) / 2;
     let center = Interval {
         lower: grid.clone(),
         upper: grid,
@@ -83,7 +82,7 @@ fn coefficient(
 fn reduced(center: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<Interval> {
     let pi = crate::predicates::roots::certificate_arithmetic::circular_constants::pi(arithmetic)?;
     let period = arithmetic.fraction(&pi, 2, 1)?;
-    let middle: BigInt = (&period.lower + &period.upper) / 2;
+    let middle = (&period.lower + &period.upper) / 2;
     let turns = arithmetic.integer_quotient(&center.lower, &middle)?;
     let shift = arithmetic.integer_scale(&period, &turns)?;
     let reduced = arithmetic.subtract(center, &shift)?;
@@ -102,7 +101,7 @@ pub(in crate::predicates::roots::metric_bounds) fn scalar(
     center: &Interval,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<[Interval; 2]> {
-    if center.lower == BigInt::from(0) && center.upper == BigInt::from(0) {
+    if center.is_zero() {
         return Ok([arithmetic.scalar(1.)?, arithmetic.zero()]);
     }
     let argument = reduced(center, arithmetic)?;

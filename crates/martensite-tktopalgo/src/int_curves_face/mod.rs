@@ -5,6 +5,7 @@
 mod internal_call;
 mod intersector;
 mod perform;
+mod plane_line;
 mod sample_pars;
 mod shape_intersector;
 

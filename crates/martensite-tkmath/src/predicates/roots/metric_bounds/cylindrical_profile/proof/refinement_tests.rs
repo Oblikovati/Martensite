@@ -4,7 +4,9 @@ use super::*;
 use crate::predicates::roots::metric_bounds::BoundedArithmeticFailure;
 use std::sync::atomic::{AtomicU32, Ordering};
 fn fixed(value: i64, denominator_power: u8) -> Interval {
-    let point = num_bigint::BigInt::from(value) << usize::from(128 - denominator_power);
+    let point =
+        crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt::from(value)
+            << usize::from(128 - denominator_power);
     Interval {
         lower: point.clone(),
         upper: point,

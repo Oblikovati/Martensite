@@ -11,6 +11,7 @@ pub(super) mod world;
 pub(super) mod bernstein_bounds;
 pub(super) mod bounded_dyadic;
 pub(super) mod bounded_failure;
+pub(super) mod dyadic_int;
 
 pub(super) mod bernstein_curve;
 

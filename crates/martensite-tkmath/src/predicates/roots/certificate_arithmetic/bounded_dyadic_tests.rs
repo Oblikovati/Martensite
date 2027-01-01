@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 
-fn exact(value: &BigInt, bits: u16) -> ExactRatio {
+fn exact(value: &DyadicInt, bits: u16) -> ExactRatio {
     ExactRatio::from_dyadic(&DyadicBound::new(value.clone(), -i32::from(bits)))
 }
 
@@ -45,7 +45,7 @@ fn subnormal_capture_stays_outward_and_integer_growth_is_bounded() {
     let tiny = arithmetic.scalar(f64::from_bits(1)).unwrap();
     contains(&tiny, &ExactRatio::from_finite(f64::from_bits(1)), 128);
     assert_eq!((tiny.lower, tiny.upper), (0.into(), 1.into()));
-    let enormous = BigInt::from(1) << 16_384;
+    let enormous = DyadicInt::from(1) << 16_384;
     assert!(matches!(
         checked(enormous, 0.into()),
         Err(Failure::ArithmeticBits { .. })
@@ -62,7 +62,9 @@ fn operation_local_arithmetic_can_move_between_threads() {
 fn unrepresentable_bound_retains_the_actual_endpoint_without_clamping() {
     let mut cancelled = || false;
     let arithmetic = Arithmetic::new(Default::default(), &mut cancelled);
-    let cause = arithmetic.upper_f64(BigInt::from(1) << 1152).unwrap_err();
+    let cause = arithmetic
+        .upper_f64(DyadicInt::from(1) << 1152)
+        .unwrap_err();
     let Failure::UnrepresentableBound { bound } = cause else {
         panic!("unexpected cause: {cause:?}");
     };
@@ -77,7 +79,7 @@ fn signed_interval_division_encloses_all_independent_endpoint_quotients() {
     let mut cancelled = || false;
     let mut arithmetic = Arithmetic::new(Default::default(), &mut cancelled);
     let numerator = Interval {
-        lower: BigInt::from(-3),
+        lower: (-3).into(),
         upper: 5.into(),
     };
     let denominator = Interval {
@@ -183,7 +185,7 @@ fn nonpositive_lower_endpoints_refuse_with_the_original_bound() {
         else {
             panic!("expected positive-domain refusal, got {cause:?}");
         };
-        assert_eq!(actual, DyadicBound::new(lower.into(), -128));
+        assert_eq!(actual, DyadicBound::new(lower, -128));
     }
     assert_eq!(arithmetic.operations(), 3);
 }
@@ -194,7 +196,7 @@ fn square_root_growth_refuses_before_integer_root_evaluation() {
     let mut arithmetic = Arithmetic::new(Default::default(), &mut cancelled);
     let input = Interval {
         lower: 1.into(),
-        upper: BigInt::from(1) << MAX_INTEGER_BITS,
+        upper: DyadicInt::from(1) << (MAX_INTEGER_BITS as usize),
     };
     assert!(matches!(
         arithmetic.positive_sqrt(&input),
@@ -250,8 +252,8 @@ fn reversed_square_root_intervals_refuse_with_original_endpoints() {
         assert_eq!(
             cause,
             PositiveSqrtFailure::InvalidInterval {
-                lower: DyadicBound::new(2.into(), -128),
-                upper: DyadicBound::new(upper.into(), -128),
+                lower: DyadicBound::new(2, -128),
+                upper: DyadicBound::new(upper, -128),
             }
         );
     }
@@ -292,4 +294,33 @@ fn square_root_cancellation_precedes_interval_order_admission() {
         arithmetic.positive_sqrt(&input),
         Err(PositiveSqrtFailure::Arithmetic(Failure::Cancelled))
     ));
+}
+
+#[test]
+fn inline_and_spilled_fraction_and_upper_f64_match_bigint_oracle() {
+    let mut cancelled = || false;
+    let mut arithmetic = Arithmetic::new(Default::default(), &mut cancelled);
+    for shift in [0usize, 63, 128, 255, 318, 319, 320, 321, 384] {
+        check_fraction_and_f64_at_shift(shift, &mut arithmetic);
+    }
+}
+
+fn check_fraction_and_f64_at_shift(shift: usize, arithmetic: &mut Arithmetic<'_>) {
+    let base = (BigInt::from(7) << shift) + BigInt::from(5);
+    let item = Interval {
+        lower: DyadicInt::from(-&base),
+        upper: DyadicInt::from(base.clone()),
+    };
+    for (num, den) in [(0, 3), (1, 1), (3, 3), (5, 1), (1, 2), (3, 8), (11, 17)] {
+        let actual = arithmetic.fraction(&item, num, den).unwrap();
+        let expected = arithmetic
+            .rounded_big(&(-&base * num), &(&base * num), &BigInt::from(den))
+            .unwrap();
+        assert_eq!(actual, expected, "shift={shift}, {num}/{den}");
+    }
+    if shift <= 512 {
+        let bound = DyadicBound::new(base.clone(), -128);
+        let expected = outward_binary64(&ExactRatio::from_dyadic(&bound)).map(|b| b[1]);
+        assert_eq!(arithmetic.upper_f64(DyadicInt::from(base)).ok(), expected);
+    }
 }

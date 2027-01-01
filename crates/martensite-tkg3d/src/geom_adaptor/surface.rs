@@ -1,4 +1,5 @@
 //! `GeomAdaptorSurface`: a Geom surface seen through the Adaptor3d interface.
+use super::direct_surface_eval::DirectSurfaceEval;
 use super::surface_eval::{self as eval, evaluate};
 use super::surface_eval_order::{EvalD0, EvalD1, EvalD2, EvalD3, SurfaceEvalOrder};
 use super::surface_query as query;
@@ -15,7 +16,7 @@ use martensite_tkernel::standard::{Failure, Handle, HandleUpcast, RuntimeType, R
 use martensite_tkernel::{impl_transient, impl_transient_interface_target};
 use martensite_tkmath::geom_abs::{Shape, SurfaceType};
 use martensite_tkmath::gp::{
-    Axis1, Cone3, Cylinder3, Direction3, Plane3, Point3, Sphere3, Torus3, Vector3,
+    Axis1, Cone3, Cylinder3, Direction3, Plane3, Point3, Sphere3, Torus3, Transform3, Vector3,
 };
 
 /// A Geom surface on `[U1, U2] x [V1, V2]` for the algorithms that take an adaptor
@@ -166,6 +167,24 @@ impl GeomAdaptorSurface {
     /// Copies value members while retaining nested shared handle identities.
     pub(crate) fn copy_value(&self) -> Self {
         Self::from_state(state::copy_value(&self.state.read()))
+    }
+    /// Snapshots an owned, lock-free evaluator when the surface kind supports direct evaluation;
+    /// `let direct = adaptor.direct_evaluator(None);`.
+    pub fn direct_evaluator(&self, trsf: Option<Transform3>) -> Option<DirectSurfaceEval> {
+        DirectSurfaceEval::from_state(&self.state.read(), trsf)
+    }
+    pub(super) fn direct_matches(
+        &self,
+        direct: &DirectSurfaceEval,
+        trsf: Option<Transform3>,
+    ) -> bool {
+        direct.matches_state(&self.state.read(), trsf)
+    }
+    pub(super) fn bspline_revision(&self) -> Option<u64> {
+        match &self.state.read().data {
+            state::SurfaceData::BSpline(bspline) => Some(bspline.surface.modification_revision()),
+            _ => None,
+        }
     }
     /// One `EvalDk` of the retained switch (for the equivalent-surface shortcut of
     /// the offset evaluators); `adaptor.evaluate::<EvalD1>(u, v)?`.

@@ -5,7 +5,6 @@ use crate::predicates::roots::certificate_arithmetic::bernstein_curve::{
     align_planar, capture_planar, restrict,
 };
 use crate::predicates::roots::certificate_arithmetic::circular_constants;
-use num_bigint::BigInt;
 
 #[cfg(test)]
 mod tests;
@@ -129,7 +128,7 @@ fn slope_hull(
 }
 
 fn slope_angle(
-    slope: BigInt,
+    slope: DyadicInt,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Result<Interval, ConicalChartDomainFailure> {
     let negative = slope.sign() == num_bigint::Sign::Minus;

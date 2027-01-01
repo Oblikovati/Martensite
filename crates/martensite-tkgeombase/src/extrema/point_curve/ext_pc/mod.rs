@@ -3,6 +3,8 @@
 //! Bezier range, on selected B-spline spans and on the C2 (or deflection) intervals
 //! of the other curves, and the range ends that touch the point.
 mod bspline;
+mod direct_3d;
+mod direct_func_3d;
 mod general;
 mod owned;
 mod spline_roots;
@@ -16,6 +18,7 @@ use crate::extrema::gp_space::GpPoint;
 use crate::extrema::pon::POnCurve;
 use crate::extrema::{PointCurveClassification, StationaryNature};
 use crate::gcpnts::PoleCurve;
+use direct_func_3d::CachedDirectCurve3d;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
 use martensite_tkmath::elclib;
@@ -48,6 +51,7 @@ pub struct GGExtPC<'a, T: ExtremaCurveTool> {
     classification_policy: PointCurveClassification,
     root_natures: Vec<StationaryNature>,
     sq_dist: Vec<f64>,
+    direct_cache_3d: Option<CachedDirectCurve3d>,
 }
 
 // Copy algorithm values while sharing only the existing curve owner, like retained pointers.
@@ -77,6 +81,7 @@ where
             classification_policy: self.classification_policy,
             root_natures: self.root_natures.clone(),
             sq_dist: self.sq_dist.clone(),
+            direct_cache_3d: self.direct_cache_3d.clone(),
         }
     }
 }
@@ -105,6 +110,7 @@ impl<T: ExtremaCurveTool> Default for GGExtPC<'_, T> {
             classification_policy: PointCurveClassification::default(),
             root_natures: Vec::new(),
             sq_dist: Vec::new(),
+            direct_cache_3d: None,
         }
     }
 }
@@ -172,6 +178,7 @@ impl<'a, T: ExtremaCurveTool> GGExtPC<'a, T> {
         self.dist1 = f64::MAX;
         self.dist2 = f64::MAX;
         self.sample = 17;
+        self.direct_cache_3d = None;
         Ok(())
     }
     /// `Perform(P)`; `extrema.perform(point)?`.

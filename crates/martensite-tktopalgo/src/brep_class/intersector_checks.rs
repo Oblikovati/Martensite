@@ -12,12 +12,13 @@ use martensite_tkbrep::topexp;
 use martensite_tkbrep::topods::{Face, Vertex};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::real::real_last;
-use martensite_tkernel::standard::{Failure, Handle};
+use martensite_tkernel::standard::{Failure, Handle, RuntimeTyped};
 use martensite_tkg2d::adaptor2d::Adaptor2dCurve2d;
 use martensite_tkg2d::geom2d::Geom2dCurve;
 use martensite_tkg2d::geom2d::native::std_max;
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom::{GeomCylindricalSurface, GeomRectangularTrimmedSurface};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkgeomalgo::geom2d_int::GInter;
 use martensite_tkgeomalgo::int_res2d::{Domain, IntersectionPoint, Position, Transition};
@@ -103,25 +104,32 @@ pub(super) fn refine_tolerance(
     t: f64,
     tol_z: &mut f64,
 ) -> Result<(), Failure> {
+    if !is_cylindrical_face(face)? {
+        return Ok(());
+    }
     let surface = BRepAdaptorSurface::with_face(face, false)?;
     if surface.get_type()? != SurfaceType::Cylinder {
         return Ok(());
     }
-    let u_res: f64 = surface.u_resolution(*tol_z)?;
-    let v_res: f64 = surface.v_resolution(*tol_z)?;
-    let (_, tangent) = curve.d1(t)?;
-    let direction = Direction2::from_vector(tangent)?;
-    let mut tol_x: f64 = u_res * direction.y() + v_res * direction.x();
-    if tol_x < 0.0 {
-        tol_x = -tol_x;
-    }
-    if tol_x < precision::confusion() {
-        tol_x = precision::confusion();
-    }
+    let (u_res, v_res) = (surface.u_resolution(*tol_z)?, surface.v_resolution(*tol_z)?);
+    let direction = Direction2::from_vector(curve.d1(t)?.1)?;
+    let tol_x = (u_res * direction.y() + v_res * direction.x())
+        .abs()
+        .max(precision::confusion());
     if tol_x < *tol_z {
         *tol_z = tol_x;
     }
     Ok(())
+}
+
+fn is_cylindrical_face(face: &Face) -> Result<bool, Failure> {
+    let (mut surface, _) = BRepTool::surface_with_location(face)?;
+    while let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        surface = trimmed.basis_surface();
+    }
+    Ok(surface
+        .dynamic_type()
+        .is_some_and(|dt| std::ptr::eq(dt, GeomCylindricalSurface::static_type())))
 }
 
 /// `CheckSkip`: when the last vertex of the edge has a tolerance above the edge's

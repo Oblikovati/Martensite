@@ -21,7 +21,7 @@ pub(super) fn cap_box(
     ])
 }
 fn angle_box(angles: &Interval, arithmetic: &mut Arithmetic<'_>) -> Outcome<[Interval; 2]> {
-    let mid: num_bigint::BigInt = (&angles.lower + &angles.upper) / 2;
+    let mid = (&angles.lower + &angles.upper) / 2;
     let center = Interval {
         lower: mid.clone(),
         upper: mid,

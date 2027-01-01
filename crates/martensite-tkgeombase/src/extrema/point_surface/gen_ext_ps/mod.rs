@@ -4,7 +4,9 @@
 //! each refined by FunctionSetRoot on [`FuncPSNorm`].
 mod candidates;
 mod grid;
+mod grid_distance;
 mod param_grid;
+mod solver_scratch;
 mod tree;
 
 use super::func_ps_norm::FuncPSNorm;
@@ -13,13 +15,16 @@ use crate::extrema::pon::{POnSurf, POnSurfParams};
 use crate::extrema::surface_ref::SurfaceRef;
 use crate::extrema::{ExtAlgo, ExtFlag};
 use crate::native_failure::failure;
+use grid_distance::ChordMetric;
 use martensite_tkernel::ncollection::UBTree;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom_adaptor::{DirectSurfaceEval, adaptor_bspline_surface_revision};
 use martensite_tkmath::bnd::BoundingSphere;
 use martensite_tkmath::gp::Point3;
-use martensite_tkmath::math::{FunctionSetRoot, Vector};
 use param_grid::ParamGrid;
+use solver_scratch::RootScratch;
+use std::sync::Arc;
 use tree::TreeSphere;
 
 /// `GenExtPS`; `GenExtPS::with_point(point, &surface, sampling,
@@ -33,6 +38,8 @@ pub struct GenExtPS<'a> {
     vsup: f64,
     usample: i32,
     vsample: i32,
+    init_usample: i32,
+    init_vsample: i32,
     tolu: f64,
     tolv: f64,
     points: ParamGrid,
@@ -40,10 +47,16 @@ pub struct GenExtPS<'a> {
     sphere_array: Vec<BoundingSphere>,
     f: FuncPSNorm<'a>,
     s: Option<SurfaceRef<'a>>,
+    direct: Option<Arc<DirectSurfaceEval>>,
+    surface_revision: Option<u64>,
+    direct_checked: bool,
+    scratch: Option<RootScratch>,
     flag: ExtFlag,
     algo: ExtAlgo,
     u_params: Option<Vec<f64>>,
     v_params: Option<Vec<f64>>,
+    u_chords: Vec<ChordMetric>,
+    v_chords: Vec<ChordMetric>,
     face_pnt_params: ParamGrid,
     u_edge_pnt_params: ParamGrid,
     v_edge_pnt_params: ParamGrid,
@@ -60,6 +73,8 @@ impl Default for GenExtPS<'_> {
             vsup: 0.0,
             usample: 0,
             vsample: 0,
+            init_usample: 0,
+            init_vsample: 0,
             tolu: 0.0,
             tolv: 0.0,
             points: ParamGrid::default(),
@@ -67,10 +82,16 @@ impl Default for GenExtPS<'_> {
             sphere_array: Vec::new(),
             f: FuncPSNorm::new(),
             s: None,
+            direct: None,
+            surface_revision: None,
+            direct_checked: false,
+            scratch: None,
             flag: ExtFlag::MinMax,
             algo: ExtAlgo::Grad,
             u_params: None,
             v_params: None,
+            u_chords: Vec::new(),
+            v_chords: Vec::new(),
             face_pnt_params: ParamGrid::default(),
             u_edge_pnt_params: ParamGrid::default(),
             v_edge_pnt_params: ParamGrid::default(),
@@ -177,23 +198,36 @@ impl<'a> GenExtPS<'a> {
     ) -> Result<(), Failure> {
         self.s = Some(surface.clone());
         (self.usample, self.vsample) = (sampling.nb_u, sampling.nb_v);
+        (self.init_usample, self.init_vsample) = (sampling.nb_u, sampling.nb_v);
         (self.tolu, self.tolv) = (sampling.tol_u, sampling.tol_v);
         (self.umin, self.usup, self.vmin, self.vsup) = (umin, usup, vmin, vsup);
-        if self.usample < 2 || self.vsample < 2 {
-            return Err(failure(
-                "Standard_OutOfRange",
-                &format!(
-                    "Extrema_GenExtPS::Initialize - samples ({}, {}); expected at least 2 in each direction",
-                    self.usample, self.vsample
-                ),
-            ));
-        }
+        self.validate_samples()?;
         self.f.initialize_ref(surface);
+        self.reset_direct_and_grid();
+        Ok(())
+    }
+    fn validate_samples(&self) -> Result<(), Failure> {
+        if self.usample >= 2 && self.vsample >= 2 {
+            return Ok(());
+        }
+        Err(failure(
+            "Standard_OutOfRange",
+            &format!(
+                "Extrema_GenExtPS::Initialize - samples ({}, {}); expected at least 2 in each direction",
+                self.usample, self.vsample
+            ),
+        ))
+    }
+    fn reset_direct_and_grid(&mut self) {
+        self.direct = None;
+        self.surface_revision = None;
+        self.direct_checked = false;
         self.sphere_tree = None;
         self.u_params = None;
         self.v_params = None;
+        self.u_chords.clear();
+        self.v_chords.clear();
         self.init = false;
-        Ok(())
     }
     /// `SetFlag(F)`; `extrema.set_flag(ExtFlag::Min)`.
     pub fn set_flag(&mut self, flag: ExtFlag) {
@@ -224,16 +258,25 @@ impl<'a> GenExtPS<'a> {
     pub fn perform(&mut self, point: Point3) -> Result<(), Failure> {
         self.done = false;
         self.f.set_point(point);
+        self.prepare_direct_eval()?;
         if self.algo == ExtAlgo::Grad {
-            self.build_grid(point)?;
-            if matches!(self.flag, ExtFlag::Min | ExtFlag::MinMax) {
-                self.find_grid_minima()?;
-            }
-            if matches!(self.flag, ExtFlag::Max | ExtFlag::MinMax) {
-                self.find_grid_maxima()?;
-            }
-            return Ok(());
+            return self.perform_grad(point);
         }
+        self.perform_tree(point)
+    }
+
+    fn perform_grad(&mut self, point: Point3) -> Result<(), Failure> {
+        self.build_grid(point)?;
+        if matches!(self.flag, ExtFlag::Min | ExtFlag::MinMax) {
+            self.find_grid_minima()?;
+        }
+        if matches!(self.flag, ExtFlag::Max | ExtFlag::MinMax) {
+            self.find_grid_maxima()?;
+        }
+        Ok(())
+    }
+
+    fn perform_tree(&mut self, point: Point3) -> Result<(), Failure> {
         self.build_tree()?;
         if matches!(self.flag, ExtFlag::Min | ExtFlag::MinMax) {
             self.find_tree_extremum(point, true)?;
@@ -243,20 +286,87 @@ impl<'a> GenExtPS<'a> {
         }
         Ok(())
     }
+
+    fn prepare_direct_eval(&mut self) -> Result<(), Failure> {
+        let (was_checked, direct, rev) = {
+            let surface = self.surface()?;
+            let rev = adaptor_bspline_surface_revision(surface);
+            if self.direct_checked && self.is_direct_current(surface, rev) {
+                return Ok(());
+            }
+            (
+                self.direct_checked,
+                DirectSurfaceEval::from_adaptor(surface),
+                rev,
+            )
+        };
+        if was_checked {
+            self.invalidate_for_live_mutation();
+        }
+        let shared = direct.map(Arc::new);
+        self.f.set_direct_eval(shared.clone());
+        self.direct = shared;
+        self.surface_revision = rev;
+        self.direct_checked = true;
+        Ok(())
+    }
+
+    fn is_direct_current(&self, surface: &dyn Adaptor3dSurface, rev: Option<u64>) -> bool {
+        match &self.direct {
+            Some(direct) => direct.matches_adaptor(surface),
+            None => self.surface_revision == rev,
+        }
+    }
+
+    fn invalidate_for_live_mutation(&mut self) {
+        (self.usample, self.vsample) = (self.init_usample, self.init_vsample);
+        self.sphere_tree = None;
+        self.u_params = None;
+        self.v_params = None;
+        self.u_chords.clear();
+        self.v_chords.clear();
+        self.init = false;
+    }
+
+    #[inline]
+    pub(super) fn eval_surface_d0(&self, u: f64, v: f64) -> Result<Point3, Failure> {
+        match &self.direct {
+            Some(direct) => direct.d0(u, v),
+            None => self.surface()?.value(u, v),
+        }
+    }
+
     // `FindSolution(P, theParams)`: FunctionSetRoot from the parameters of
     // `params` within the bounds; the function saves the root. Done in any case.
     fn find_solution(&mut self, params: &POnSurfParams) -> Result<(), Failure> {
-        let mut tol: Vector<'static> = Vector::with_bounds(1, 2)?;
-        (tol[1], tol[2]) = (self.tolu, self.tolv);
-        let mut uv: Vector<'static> = Vector::with_bounds(1, 2)?;
-        (uv[1], uv[2]) = params.parameter();
-        let mut uv_inf: Vector<'static> = Vector::with_bounds(1, 2)?;
-        let mut uv_sup: Vector<'static> = Vector::with_bounds(1, 2)?;
-        (uv_inf[1], uv_inf[2], uv_sup[1], uv_sup[2]) = (self.umin, self.vmin, self.usup, self.vsup);
-        let mut solver = FunctionSetRoot::new(&self.f, &tol, 100)?;
-        solver.perform_bounded(&mut self.f, &uv, &uv_inf, &uv_sup, false)?;
-        self.f.take_failure()?;
-        self.done = true;
+        let bounds = (self.umin, self.vmin, self.usup, self.vsup);
+        let tols = (self.tolu, self.tolv);
+        Self::solve_candidate(
+            &mut self.f,
+            &mut self.scratch,
+            bounds,
+            tols,
+            &mut self.done,
+            params,
+        )
+    }
+
+    fn solve_candidate(
+        f: &mut FuncPSNorm<'_>,
+        scratch: &mut Option<RootScratch>,
+        bounds: (f64, f64, f64, f64),
+        tols: (f64, f64),
+        done: &mut bool,
+        params: &POnSurfParams,
+    ) -> Result<(), Failure> {
+        if scratch.is_none() {
+            *scratch = Some(RootScratch::new(f)?);
+        }
+        if let Some(ws) = scratch {
+            ws.solve(f, params.parameter(), bounds, tols)?;
+        }
+        f.take_failure()?;
+        *done = true;
         Ok(())
     }
     /// `IsDone()`; `extrema.is_done()`.

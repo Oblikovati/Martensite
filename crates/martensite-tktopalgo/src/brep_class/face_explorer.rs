@@ -300,6 +300,22 @@ impl BRepClassFaceExplorer {
     fn take_pending_failure(&mut self) -> Result<(), Failure> {
         self.pending_failure.take().map_or(Ok(()), Err)
     }
+
+    pub(crate) fn for_classification(
+        face: &Face,
+        use_bnd_box: bool,
+        gap_check_tol: f64,
+    ) -> Result<Self, Failure> {
+        let mut explorer = Self::new(face)?;
+        explorer.set_max_tolerance(gap_check_tol);
+        explorer.set_use_bnd_box(use_bnd_box);
+        explorer.reuse_planar_operation_bounds();
+        Ok(explorer)
+    }
+
+    pub(crate) fn clear_pending_failure(&mut self) {
+        self.pending_failure = None;
+    }
 }
 
 // One edge of `SetUseBndBox(true)`: a box not built yet is built from the pcurve

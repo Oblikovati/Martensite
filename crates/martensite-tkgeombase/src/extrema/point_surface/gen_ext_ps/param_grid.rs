@@ -41,7 +41,21 @@ impl ParamGrid {
         (self.lower_row, self.lower_col, self.rows, self.cols) = (row_lower, col_lower, rows, cols);
         Ok(())
     }
+
+    /// Checks in O(1) whether the grid currently holds the exact declared bounds.
+    #[inline]
+    pub(super) fn matches_bounds(&self, (r0, r1): (i32, i32), (c0, c1): (i32, i32)) -> bool {
+        r1 >= r0
+            && c1 >= c0
+            && self.lower_row == r0
+            && self.lower_col == c0
+            && self.rows == (i64::from(r1) - i64::from(r0) + 1) as usize
+            && self.cols == (i64::from(c1) - i64::from(c0) + 1) as usize
+            && self.cells.len() == self.rows * self.cols
+    }
+
     // The flat offset of `(row, col)`, index-range failure outside the bounds.
+    #[inline]
     fn offset(&self, row: i32, col: i32) -> Result<usize, Failure> {
         let (dr, dc) = (
             i64::from(row) - i64::from(self.lower_row),
@@ -62,33 +76,39 @@ impl ParamGrid {
         Ok(dr as usize * self.cols + dc as usize)
     }
     /// Borrows all columns of one initialized row in storage order.
+    #[inline]
     pub(super) fn row(&self, row: i32) -> Result<&[POnSurfParams], Failure> {
         let start = self.offset(row, self.lower_col)?;
         Ok(&self.cells[start..start + self.cols])
     }
 
     /// Borrows all columns of one initialized row in storage order.
+    #[inline]
     pub(super) fn row_mut(&mut self, row: i32) -> Result<&mut [POnSurfParams], Failure> {
         let start = self.offset(row, self.lower_col)?;
         Ok(&mut self.cells[start..start + self.cols])
     }
 
     /// `Value(row, col)`.
+    #[inline]
     pub fn value(&self, row: i32, col: i32) -> Result<&POnSurfParams, Failure> {
         let offset: usize = self.offset(row, col)?;
         Ok(&self.cells[offset])
     }
     /// `ChangeValue(row, col)`.
+    #[inline]
     pub fn change_value(&mut self, row: i32, col: i32) -> Result<&mut POnSurfParams, Failure> {
         let offset: usize = self.offset(row, col)?;
         Ok(&mut self.cells[offset])
     }
     /// `SetValue(row, col, item)`.
+    #[inline]
     pub fn set_value(&mut self, row: i32, col: i32, item: POnSurfParams) -> Result<(), Failure> {
         *self.change_value(row, col)? = item;
         Ok(())
     }
     /// The square distance at `(row, col)`.
+    #[inline]
     pub fn sqr_distance(&self, row: i32, col: i32) -> Result<f64, Failure> {
         Ok(self.value(row, col)?.get_sqr_distance())
     }

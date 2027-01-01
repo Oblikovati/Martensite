@@ -24,3 +24,4 @@ pub use fclass2d::BRepTopAdaptorFClass2d;
 pub use h_vertex::BRepTopAdaptorHVertex;
 pub use tool::BRepTopAdaptorTool;
 pub use topol_tool::BRepTopAdaptorTopolTool;
+pub(crate) use topol_tool_samples::surface_sample_counts;

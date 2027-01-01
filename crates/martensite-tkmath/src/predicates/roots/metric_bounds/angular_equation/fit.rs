@@ -8,9 +8,9 @@ use super::{
     series::WorldJet,
 };
 use crate::predicates::roots::{
-    cartesian_equation::net, certificate_arithmetic::bounded_dyadic::Interval,
+    cartesian_equation::net,
+    certificate_arithmetic::{bounded_dyadic::Interval, dyadic_int::DyadicInt},
 };
-use num_bigint::BigInt;
 
 /// One checked native cubic over a dyadic span of the normalized authored domain.
 #[derive(Clone, Debug, PartialEq)]
@@ -220,13 +220,13 @@ struct SpanCandidate {
     error: f64,
 }
 
-fn remainder(jet: &WorldJet, h: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<BigInt> {
+fn remainder(jet: &WorldJet, h: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<DyadicInt> {
     // Scalar Hermite interpolation has error f''''(xi)(t-a)^2(t-b)^2 / 4!.
     // The product is at most h^4/16. Summing axis bounds encloses the Euclidean norm.
     let h2 = arithmetic.multiply(h, h)?;
     let h4 = arithmetic.multiply(&h2, &h2)?;
     let h4_over_16 = arithmetic.fraction(&h4, 1, 16)?;
-    let mut total = BigInt::from(0);
+    let mut total = DyadicInt::ZERO;
     for axis in jet {
         total += arithmetic.multiply(&h4_over_16, &axis[4])?.magnitude();
     }
@@ -238,9 +238,9 @@ fn controls(
     last: &WorldJet,
     h: &Interval,
     arithmetic: &mut Arithmetic<'_>,
-) -> Checked<([[f64; 3]; 4], BigInt)> {
+) -> Checked<([[f64; 3]; 4], DyadicInt)> {
     let mut poles = [[0.; 3]; 4];
-    let mut error = [0, 0, 0, 0].map(BigInt::from);
+    let mut error = [0, 0, 0, 0].map(DyadicInt::from);
     let h_over_3 = arithmetic.fraction(h, 1, 3)?;
     for (axis, (a, b)) in first.iter().zip(last).enumerate() {
         let outgoing = arithmetic.multiply(&a[1], &h_over_3)?;

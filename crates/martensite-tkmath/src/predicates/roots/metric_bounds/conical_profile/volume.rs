@@ -356,7 +356,7 @@ fn span_clearance(
     })
 }
 
-fn singleton_bound(value: &num_bigint::BigInt) -> Interval {
+fn singleton_bound(value: &DyadicInt) -> Interval {
     Interval {
         lower: value.clone(),
         upper: value.clone(),

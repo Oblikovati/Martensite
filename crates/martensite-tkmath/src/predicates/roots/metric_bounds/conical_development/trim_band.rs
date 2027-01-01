@@ -341,7 +341,7 @@ fn lift_into_trim(
         required[0].midpoint(required[1]) - approximate[0].midpoint(approximate[1]);
     let turns = (midpoint_difference / std::f64::consts::TAU).round() as i64;
     let period = circular_constants::pi(arithmetic)?;
-    let twice_turns = num_bigint::BigInt::from(turns) * 2;
+    let twice_turns = DyadicInt::from(turns) * 2;
     let shift = arithmetic.integer_scale(&period, &twice_turns)?;
     let actual = binary64(arithmetic.add(&actual, &shift)?)?;
     inside("physical angle", actual, required)?;

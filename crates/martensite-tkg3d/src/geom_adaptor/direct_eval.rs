@@ -2,14 +2,15 @@
 use super::curve_eval::boundary_span;
 use super::curve_state::{AdaptorState, BSplineData, BezierData, CurveData};
 use super::direct_eval_poly::{FlatInputs, SpanPoly3d};
+use super::direct_trsf::{curve_d1_transformed, curve_d2_transformed, non_identity, trsf_bits_eq};
 use super::{GeomAdaptorCurve, GeomTransformedCurveSource};
 use crate::adaptor3d::Adaptor3dCurve;
 use crate::geom::{GeomBSplineCurve, GeomCurve};
-use martensite_tkernel::standard::{Failure, project_concrete, project_interface};
+use martensite_tkernel::standard::{Failure, Handle, project_concrete, project_interface};
 use martensite_tkmath::bsplclib::CacheParams;
 use martensite_tkmath::elclib;
 use martensite_tkmath::gp::{
-    Circle3, Ellipse3, Hyperbola3, Line3, Parabola3, Point3, Transform3, TransformForm, Vector3,
+    Circle3, Ellipse3, Hyperbola3, Line3, Parabola3, Point3, Transform3, Vector3,
 };
 
 const MAX_SNAPSHOT_SPANS: i32 = 32;
@@ -49,11 +50,15 @@ enum DirectKind {
 /// `let direct = adaptor.direct_evaluator();`.
 #[derive(Clone)]
 pub struct DirectCurveEval3d {
+    curve: Handle<dyn GeomCurve>,
+    bspline_revision: Option<u64>,
     first: f64,
     last: f64,
     trsf: Option<Transform3>,
     kind: DirectKind,
 }
+
+pub(super) type CurveD1AndD2 = ((Point3, Vector3), (Point3, Vector3, Vector3));
 
 impl DirectCurveEval3d {
     /// Projects `GeomAdaptorCurve`, `GeomAdaptorTransformedCurve`, or `BRepAdaptorCurve`
@@ -68,17 +73,49 @@ impl DirectCurveEval3d {
         None
     }
 
+    /// Checks in O(1) whether `self` still matches `curve` and its live spline revision;
+    /// `if !direct.matches_adaptor(curve) { ... }`.
+    pub fn matches_adaptor(&self, curve: &dyn Adaptor3dCurve) -> bool {
+        if let Some(geom) = project_concrete::<GeomAdaptorCurve>(curve) {
+            return geom.direct_matches(self, None);
+        }
+        if let Some(source) = project_interface::<dyn GeomTransformedCurveSource>(curve) {
+            return source.transformed_curve().direct_matches(self);
+        }
+        false
+    }
+
     pub(super) fn from_state(state: &AdaptorState, trsf: Option<Transform3>) -> Option<Self> {
         if state.data.has_eval_rep() || !state.first.is_finite() || !state.last.is_finite() {
             return None;
         }
-        let kind = build_direct_kind(state)?;
+        let (kind, bspline_revision) = build_direct_kind(state)?;
         Some(Self {
+            curve: state.curve.clone(),
+            bspline_revision,
             first: state.first,
             last: state.last,
-            trsf: trsf.filter(|t| t.form() != TransformForm::Identity),
+            trsf: non_identity(trsf),
             kind,
         })
+    }
+
+    pub(super) fn matches_state(&self, state: &AdaptorState, trsf: Option<Transform3>) -> bool {
+        if state.data.has_eval_rep() || self.curve != state.curve {
+            return false;
+        }
+        if self.first.to_bits() != state.first.to_bits()
+            || self.last.to_bits() != state.last.to_bits()
+        {
+            return false;
+        }
+        if !trsf_bits_eq(self.trsf, non_identity(trsf)) {
+            return false;
+        }
+        match &state.data {
+            CurveData::BSpline(b) => self.bspline_revision == Some(b.curve.modification_revision()),
+            _ => self.bspline_revision.is_none(),
+        }
     }
 
     /// Evaluates `D0(u)` directly; `direct.d0(0.5)?`.
@@ -118,6 +155,63 @@ impl DirectCurveEval3d {
             ),
             None => (p0, p2, v1, v2),
         })
+    }
+
+    /// Evaluates `D1(u)` directly at 0 ULP parity with `Adaptor3dCurve::eval_d1`;
+    /// `let (p, v1) = direct.d1(0.5)?;`.
+    #[inline]
+    pub fn d1(&self, u: f64) -> Result<(Point3, Vector3), Failure> {
+        let (_, p1, v1) = self.d1_with_d0(u)?;
+        Ok((p1, v1))
+    }
+
+    /// Evaluates `D2(u)` directly at 0 ULP parity with `Adaptor3dCurve::eval_d2`;
+    /// `let (p, v1, v2) = direct.d2(0.5)?;`.
+    #[inline]
+    pub fn d2(&self, u: f64) -> Result<(Point3, Vector3, Vector3), Failure> {
+        let (_, p2, v1, v2) = self.d2_with_d0(u)?;
+        Ok((p2, v1, v2))
+    }
+
+    /// Evaluates `(D1(u), D2(u))` in a single polynomial pass whenever `D1` and `D2`
+    /// share bit-identical `(P, V1)` outputs, falling back to `(d1, d2)` otherwise;
+    /// `let (d1, d2) = direct.d1_and_d2(0.5)?;`.
+    #[inline]
+    pub fn d1_and_d2(&self, u: f64) -> Result<CurveD1AndD2, Failure> {
+        if let Some(pair) = self.try_fused_d1_and_d2(u) {
+            return pair;
+        }
+        Ok((self.d1(u)?, self.d2(u)?))
+    }
+
+    fn try_fused_d1_and_d2(&self, u: f64) -> Option<Result<CurveD1AndD2, Failure>> {
+        match &self.kind {
+            DirectKind::Bezier(poly) => fuse_poly_d1_d2(poly, u, self.trsf),
+            DirectKind::SingleSpan { poly, ends } => self
+                .boundary_d1_and_d2(u, ends)
+                .map(Ok)
+                .or_else(|| fuse_poly_d1_d2(poly, u, self.trsf)),
+            DirectKind::MultiSpan { spans, ends } => self
+                .boundary_d1_and_d2(u, ends)
+                .map(Ok)
+                .or_else(|| fuse_poly_d1_d2(select_span(spans, u), u, self.trsf)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn boundary_d1_and_d2(&self, u: f64, ends: &BoundaryEnds3d) -> Option<CurveD1AndD2> {
+        let (d1, d2) = if u == self.first {
+            (ends.first_d1, ends.first_d2)
+        } else if u == self.last {
+            (ends.last_d1, ends.last_d2)
+        } else {
+            return None;
+        };
+        Some((
+            curve_d1_transformed(d1, self.trsf),
+            curve_d2_transformed(d2, self.trsf),
+        ))
     }
 
     #[inline]
@@ -225,17 +319,48 @@ fn with_d2(
     (p0, p2, v1, v2)
 }
 
-fn build_direct_kind(state: &AdaptorState) -> Option<DirectKind> {
-    Some(match &state.data {
+#[inline]
+fn fuse_poly_d1_d2(
+    poly: &SpanPoly3d,
+    u: f64,
+    trsf: Option<Transform3>,
+) -> Option<Result<CurveD1AndD2, Failure>> {
+    if poly.is_rational || poly.params.degree < 2 {
+        return None;
+    }
+    Some(poly.d2_with_d0(u).map(|(_, p2, v1, v2)| {
+        let (tp, tv1, tv2) = curve_d2_transformed((p2, v1, v2), trsf);
+        ((tp, tv1), (tp, tv1, tv2))
+    }))
+}
+
+/// Returns the live `GeomBSplineCurve::modification_revision()` of an adapted 3D curve;
+/// `let rev = adaptor_bspline_curve_revision(curve);`.
+pub fn adaptor_bspline_curve_revision(curve: &dyn Adaptor3dCurve) -> Option<u64> {
+    if let Some(geom) = project_concrete::<GeomAdaptorCurve>(curve) {
+        return geom.bspline_revision();
+    }
+    if let Some(source) = project_interface::<dyn GeomTransformedCurveSource>(curve) {
+        return source.transformed_curve().bspline_revision();
+    }
+    None
+}
+
+fn build_direct_kind(state: &AdaptorState) -> Option<(DirectKind, Option<u64>)> {
+    let kind = match &state.data {
         CurveData::Line(line) => DirectKind::Line(*line),
         CurveData::Circle(circle) => DirectKind::Circle(*circle),
         CurveData::Ellipse(ellipse) => DirectKind::Ellipse(*ellipse),
         CurveData::Hyperbola(hyperbola) => DirectKind::Hyperbola(*hyperbola),
         CurveData::Parabola(parabola) => DirectKind::Parabola(*parabola),
         CurveData::Bezier(bezier) => build_bezier_kind(bezier, state.first)?,
-        CurveData::BSpline(bspline) => build_bspline_kind(bspline, state.first, state.last)?,
+        CurveData::BSpline(bspline) => {
+            let (kind, rev) = build_bspline_kind(bspline, state.first, state.last)?;
+            return Some((kind, Some(rev)));
+        }
         _ => return None,
-    })
+    };
+    Some((kind, None))
 }
 
 fn build_bezier_kind(bezier: &BezierData, first: f64) -> Option<DirectKind> {
@@ -249,24 +374,30 @@ fn build_bezier_kind(bezier: &BezierData, first: f64) -> Option<DirectKind> {
     Some(DirectKind::Bezier(Box::new(poly)))
 }
 
-fn build_bspline_kind(bspline: &BSplineData, first: f64, last: f64) -> Option<DirectKind> {
+fn build_bspline_kind(bspline: &BSplineData, first: f64, last: f64) -> Option<(DirectKind, u64)> {
     let ends = Box::new(build_boundary_ends(&bspline.curve, first, last)?);
-    let mut spans =
-        bspline
-            .curve
-            .with_cache_build_inputs(|(degree, periodic), flat, poles, weights| {
-                if periodic {
-                    return None;
-                }
-                collect_spans(degree, (flat, poles, weights), (first, last))
-            })?;
+    let (mut spans, rev) = collect_curve_spans(&bspline.curve, (first, last))?;
     if spans.len() == 1 {
-        return Some(DirectKind::SingleSpan {
+        let kind = DirectKind::SingleSpan {
             poly: Box::new(spans.pop()?),
             ends,
-        });
+        };
+        return Some((kind, rev));
     }
-    Some(DirectKind::MultiSpan { spans, ends })
+    Some((DirectKind::MultiSpan { spans, ends }, rev))
+}
+
+fn collect_curve_spans(
+    curve: &GeomBSplineCurve,
+    range: (f64, f64),
+) -> Option<(Vec<SpanPoly3d>, u64)> {
+    curve.with_cache_build_inputs(|(degree, periodic), flat, poles, weights| {
+        if periodic {
+            return None;
+        }
+        let rev = curve.modification_revision();
+        Some((collect_spans(degree, (flat, poles, weights), range)?, rev))
+    })
 }
 
 fn collect_spans(

@@ -1,4 +1,5 @@
 //! Shared face meshing stages and boundary-constraint hooks.
+use super::collect::UsedNodeTable;
 use crate::brep_mesh::{
     BRepMeshDataStructureOfDelaun, BRepMeshDelaun, BRepMeshEdge, BRepMeshVertex, DegreeOfFreedom,
 };
@@ -6,9 +7,7 @@ use crate::brep_mesh_data::MeshAllocator;
 use crate::imesh_data::{EdgeHandle, FaceHandle, PCurveHandle, Status};
 use crate::imesh_tools::MeshParameters;
 use martensite_tkernel::message::ProgressRange;
-use martensite_tkernel::ncollection::{
-    DataMap, INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject,
-};
+use martensite_tkernel::ncollection::{INC_DEFAULT_BLOCK_SIZE, IncrementalAllocatorObject};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::top_abs::Orientation;
@@ -27,7 +26,7 @@ pub struct BaseMeshAlgoData {
     /// `VectorOfPnt`: the 3d points, indexed from 0 by `Location3d`.
     nodes_map: Vec<Point3>,
     /// `DMapOfIntegerInteger myUsedNodes`: structure node to triangulation node.
-    used_nodes: DataMap<i32, i32>,
+    used_nodes: UsedNodeTable,
 }
 
 impl BaseMeshAlgoData {
@@ -56,23 +55,27 @@ impl BaseMeshAlgoData {
     fn start(&mut self, face: &FaceHandle, parameters: &MeshParameters) {
         self.face = face.clone();
         self.parameters = *parameters;
+        let initial_nodes = estimate_face_nodes(face);
+        self.init_or_reuse_structure(initial_nodes);
+        self.nodes_map.clear();
+        self.nodes_map.reserve(initial_nodes as usize);
+        self.used_nodes.clear();
+    }
+
+    fn init_or_reuse_structure(&mut self, initial_nodes: i32) {
         let reused_alloc = std::mem::take(&mut self.scratch_allocator);
         let reused_struct = std::mem::take(&mut self.scratch_structure);
-        let initial_nodes = estimate_face_nodes(face);
         if !reused_alloc.is_null() && !reused_struct.is_null() {
             self.allocator = reused_alloc;
             self.structure = reused_struct;
-        } else {
-            self.scratch_delaun = None;
-            self.allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
-            self.structure = Handle::new(BRepMeshDataStructureOfDelaun::new(
-                &self.allocator,
-                initial_nodes,
-            ));
+            return;
         }
-        self.nodes_map.clear();
-        self.nodes_map.reserve(initial_nodes as usize);
-        self.used_nodes.clear(false);
+        self.scratch_delaun = None;
+        self.allocator = Handle::new(IncrementalAllocatorObject::new(INC_DEFAULT_BLOCK_SIZE));
+        self.structure = Handle::new(BRepMeshDataStructureOfDelaun::new(
+            &self.allocator,
+            initial_nodes,
+        ));
     }
 
     /// The Perform epilogue: no link to the face or the structure is kept.
@@ -80,25 +83,35 @@ impl BaseMeshAlgoData {
         self.face = FaceHandle::default();
         self.parameters = MeshParameters::default();
         self.nodes_map.clear();
-        self.used_nodes.clear(false);
+        self.used_nodes.clear();
         if let Some(delaun) = self.scratch_delaun.as_mut() {
             delaun.reset_for_reuse();
         }
         let structure = std::mem::take(&mut self.structure);
         let allocator = std::mem::take(&mut self.allocator);
-        if structure.ref_count() == 1
-            && let Some(mesh_ref) = structure.get()
-        {
-            mesh_ref.reset_for_reuse();
-            if let Some(arena) = allocator.get()
-                && arena.resource().reset(false).is_ok()
-            {
-                self.scratch_allocator = allocator;
-                self.scratch_structure = structure;
-                return;
-            }
+        if !self.try_stash_structure(structure, allocator) {
+            self.scratch_delaun = None;
         }
-        self.scratch_delaun = None;
+    }
+
+    fn try_stash_structure(
+        &mut self,
+        structure: Handle<BRepMeshDataStructureOfDelaun>,
+        allocator: MeshAllocator,
+    ) -> bool {
+        if structure.ref_count() != 1 {
+            return false;
+        }
+        let (Some(mesh_ref), Some(arena)) = (structure.get(), allocator.get()) else {
+            return false;
+        };
+        mesh_ref.reset_for_reuse();
+        if arena.resource().reset(false).is_err() {
+            return false;
+        }
+        self.scratch_allocator = allocator;
+        self.scratch_structure = structure;
+        true
     }
 
     pub(super) fn take_scratch_delaun(&mut self) -> Option<BRepMeshDelaun> {
@@ -275,20 +288,30 @@ fn register_wire_pcurve<A: BaseMeshAlgoHooks + ?Sized>(
     let orientation = fix_seam_edge_orientation(algo.base_data(), edge, pcurve)?;
     let curve = edge.get_curve();
     let mut previous = -1;
-    for point_index in 0..pcurve.parameters_nb() {
-        let node = algo.register_node(
-            curve.get_point(point_index)?,
-            pcurve.get_point(point_index)?,
-            DegreeOfFreedom::Frontier,
-            false,
-        )?;
-        pcurve.set_index(point_index, node)?;
+    for idx in 0..pcurve.parameters_nb() {
+        let node = register_pcurve_sample(algo, &curve, pcurve, idx)?;
         if previous != -1 && previous != node {
             add_wire_link(algo.base_data(), previous, node, orientation, wire_index)?;
         }
         previous = node;
     }
     Ok(())
+}
+
+fn register_pcurve_sample<A: BaseMeshAlgoHooks + ?Sized>(
+    algo: &mut A,
+    curve: &crate::imesh_data::CurveHandle,
+    pcurve: &PCurveHandle,
+    point_index: i32,
+) -> Result<i32, Failure> {
+    let node = algo.register_node(
+        curve.get_point(point_index)?,
+        pcurve.get_point(point_index)?,
+        DegreeOfFreedom::Frontier,
+        false,
+    )?;
+    pcurve.set_index(point_index, node)?;
+    Ok(node)
 }
 
 /// A link of a wire; a link that already existed in an inner wire becomes fixed
@@ -320,18 +343,20 @@ fn register_other_pcurves<A: BaseMeshAlgoHooks + ?Sized>(
     let curve = edge.get_curve();
     for other_index in edge.get_pcurves(&face)? {
         let other = edge.get_pcurve(other_index)?;
-        if other.object_address() == pcurve.object_address() {
-            continue;
+        if other.object_address() != pcurve.object_address() {
+            register_all_pcurve_samples(algo, &curve, &other)?;
         }
-        for point_index in 0..other.parameters_nb() {
-            let node = algo.register_node(
-                curve.get_point(point_index)?,
-                other.get_point(point_index)?,
-                DegreeOfFreedom::Frontier,
-                false,
-            )?;
-            other.set_index(point_index, node)?;
-        }
+    }
+    Ok(())
+}
+
+fn register_all_pcurve_samples<A: BaseMeshAlgoHooks + ?Sized>(
+    algo: &mut A,
+    curve: &crate::imesh_data::CurveHandle,
+    pcurve: &PCurveHandle,
+) -> Result<(), Failure> {
+    for idx in 0..pcurve.parameters_nb() {
+        register_pcurve_sample(algo, curve, pcurve, idx)?;
     }
     Ok(())
 }
@@ -404,11 +429,11 @@ fn commit_surface_triangulation<A: BaseMeshAlgoHooks + ?Sized>(
 }
 
 /// Mutable access to the used-node map for the collection step.
-pub(super) fn used_nodes_mut(data: &mut BaseMeshAlgoData) -> &mut DataMap<i32, i32> {
+pub(super) fn used_nodes_mut(data: &mut BaseMeshAlgoData) -> &mut UsedNodeTable {
     &mut data.used_nodes
 }
 
 /// Read access to the used-node map for the collection step.
-pub(super) fn used_nodes(data: &BaseMeshAlgoData) -> &DataMap<i32, i32> {
+pub(super) fn used_nodes(data: &BaseMeshAlgoData) -> &UsedNodeTable {
     &data.used_nodes
 }

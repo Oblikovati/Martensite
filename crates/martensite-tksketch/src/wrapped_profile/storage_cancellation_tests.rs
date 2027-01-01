@@ -37,8 +37,12 @@ fn count_poll(polls: &mut usize) -> bool {
 }
 fn count_storage(request: &Request, piece: &AuthoredPiece, curves: [&OwnedCurve; 2]) -> usize {
     let mut polls = 0;
+    let mut workspace = CylindricalSpanWorkspace::default();
     let source = key(piece.span, HistoryRole::FirstDepthEdge);
-    prove_captured(request, source, curves, &mut || count_poll(&mut polls)).unwrap();
+    prove_captured(request, source, curves, &mut workspace, &mut || {
+        count_poll(&mut polls)
+    })
+    .unwrap();
     polls
 }
 fn count_profile(
@@ -48,9 +52,15 @@ fn count_profile(
     authored: &[[f64; 2]],
 ) -> usize {
     let mut polls = 0;
-    prove_profile(request, piece.span, curve, authored, &mut || {
-        count_poll(&mut polls)
-    })
+    let mut workspace = CylindricalSpanWorkspace::default();
+    prove_profile(
+        request,
+        piece.span,
+        curve,
+        authored,
+        &mut workspace,
+        &mut || count_poll(&mut polls),
+    )
     .unwrap();
     polls
 }
@@ -61,7 +71,8 @@ fn count_trims(
     indexed: &Bindings<'_>,
 ) -> usize {
     let mut polls = 0;
-    trims::certify(request, piece, curves, indexed, &mut || {
+    let mut workspace = CylindricalSpanWorkspace::default();
+    trims::certify(request, piece, curves, indexed, &mut workspace, &mut || {
         count_poll(&mut polls)
     })
     .unwrap();
@@ -70,7 +81,11 @@ fn count_trims(
 
 fn count_cap_profile(request: &Request, piece: &AuthoredPiece, curve: &OwnedCurve) -> usize {
     let mut polls = 0;
-    cap_profile::certify(request, piece, curve, &mut || count_poll(&mut polls)).unwrap();
+    let mut workspace = CylindricalSpanWorkspace::default();
+    cap_profile::certify(request, piece, curve, &mut workspace, &mut || {
+        count_poll(&mut polls)
+    })
+    .unwrap();
     polls
 }
 
@@ -81,9 +96,15 @@ fn count_span(
     authored: &BTreeMap<SurfaceCurveId, &[[f64; 2]]>,
 ) -> usize {
     let mut polls = 0;
-    certify_span(request, piece, indexed, authored, &mut || {
-        count_poll(&mut polls)
-    })
+    let mut workspace = CylindricalSpanWorkspace::default();
+    certify_span(
+        request,
+        piece,
+        indexed,
+        authored,
+        &mut workspace,
+        &mut || count_poll(&mut polls),
+    )
     .unwrap();
     polls
 }
