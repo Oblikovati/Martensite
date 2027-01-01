@@ -213,3 +213,80 @@ fn bsection_sinusoidal_bspline_planes_735_benchmark() {
         }
     }
 }
+
+fn near_collinear_corner_face_735() -> Shape {
+    let rows = [
+        [
+            (183.375, 21.5, 1.5),
+            (187.4525, 21.5, 1.5),
+            (191.5300, 21.4511, 1.5),
+            (195.6000, 21.2433, 1.5),
+        ],
+        [
+            (185.4976, 21.5, 1.5),
+            (188.8671, 21.5050, 1.5530),
+            (192.2358, 21.4598, 1.6106),
+            (195.6000, 21.3047, 1.6622),
+        ],
+        [
+            (187.2186, 21.5, 1.6316),
+            (190.0136, 21.4970, 1.6973),
+            (192.8080, 21.4560, 1.7668),
+            (195.6000, 21.3510, 1.8299),
+        ],
+        [
+            (189.1250, 21.5, 2.0),
+            (191.2839, 21.5, 2.0),
+            (193.4427, 21.4642, 2.0),
+            (195.6000, 21.3833, 2.0),
+        ],
+    ];
+    build_bezier_bspline_face_735(&rows)
+}
+
+fn build_bezier_bspline_face_735(rows: &[[(f64, f64, f64); 4]; 4]) -> Shape {
+    let mut poles = Array2::with_bounds(1, 4, 1, 4).unwrap();
+    for (u, row) in rows.iter().enumerate() {
+        for (v, &(x, y, z)) in row.iter().enumerate() {
+            poles
+                .set_value(u as i32 + 1, v as i32 + 1, Point3::new(x, y, z))
+                .unwrap();
+        }
+    }
+    let (knots, mults) = ([0.0, 1.0], [4, 4]);
+    let (uk, vk) = (
+        Array1::from_shared(&knots, 1),
+        Array1::from_shared(&knots, 1),
+    );
+    let (um, vm) = (
+        Array1::from_shared(&mults, 1),
+        Array1::from_shared(&mults, 1),
+    );
+    let surf =
+        GeomBSplineSurface::new(&poles, (&uk, &um), (&vk, &vm), (3, 3), (false, false)).unwrap();
+    let handle: Handle<dyn GeomSurface> = Handle::new(surf).into_upcast();
+    BRepBuilderAPIMakeFace::from_surface(&handle, 1e-7)
+        .unwrap()
+        .face()
+        .unwrap()
+        .into_shape()
+}
+
+#[test]
+fn bsection_near_collinear_corner_bspline_keeps_edge_without_pcurves_735() {
+    let face = near_collinear_corner_face_735();
+    let normal = Direction3::new(1.0, 0.0, 0.0).unwrap();
+    let plane = Plane3::new(Point3::new(183.6, 0.0, 0.0), normal).unwrap();
+    for approx in [true, false] {
+        let mut section = BRepAlgoAPISection::from_shape_plane(&face, plane, false).unwrap();
+        section.compute_pcurve_on1(false);
+        section.compute_pcurve_on2(false);
+        section.approximation(approx);
+        section.build().unwrap();
+        assert!(section.is_done());
+        let edges = Explorer::new(section.shape(), ShapeEnum::Edge, ShapeEnum::Shape)
+            .unwrap()
+            .count();
+        assert_eq!(edges, 1, "approx={approx}: expected 1 section edge");
+    }
+}

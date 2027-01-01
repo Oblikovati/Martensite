@@ -322,7 +322,7 @@ fn is_weingarten_convex(
         g22 + diff.dot(eval.d2v),
     );
     let metric_det = g11 * g22 - g12 * g12;
-    metric_det > 0.0
+    metric_det > 1.0e-2 * g11 * g22
         && h11 > 0.5 * g11
         && h22 > 0.5 * g22
         && (h11 * h22 - h12 * h12) > 0.25 * metric_det
