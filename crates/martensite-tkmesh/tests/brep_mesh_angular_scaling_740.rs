@@ -3,6 +3,8 @@ use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{self, Shape};
 use martensite_tkg3d::top_abs::ShapeEnum;
+use martensite_tkmath::gp::{Point3, Transform3};
+use martensite_tkmath::toploc::Location;
 use martensite_tkmesh::brep_mesh::{BRepMeshDiscretRoot, BRepMeshIncrementalMesh};
 use martensite_tkprim::brep_prim_api::{BRepPrimAPIMakeCylinder, BRepPrimAPIMakeSphere};
 use martensite_tktopalgo::brep_builder_api::BRepBuilderAPIMakeShape;
@@ -81,6 +83,27 @@ fn cylinder_and_sphere_fine_angular_deflection_preserve_triangle_counts_740() {
     for (deg, expected) in [(10.0, 2648), (5.0, 10600), (3.0, 29396)] {
         let shape = make_ball_740();
         assert_eq!(mesh_and_count_740(&shape, deg), expected, "ball {deg}");
+    }
+}
+
+#[test]
+fn scaled_location_cylinder_deflection_stays_in_world_units_740() {
+    let raw = BRepPrimAPIMakeCylinder::new(1000.0, 2000.0)
+        .shape()
+        .unwrap()
+        .clone();
+    let mut scale_trsf = Transform3::default();
+    scale_trsf.set_scale(Point3::default(), 0.001).unwrap();
+    let scaled = raw.moved(&Location::new(scale_trsf), false).unwrap();
+    let mesher =
+        BRepMeshIncrementalMesh::with_shape(&scaled, 0.1, false, 10.0_f64.to_radians(), false)
+            .unwrap();
+    assert!(mesher.is_done());
+    for face_shape in Explorer::new(&scaled, ShapeEnum::Face, ShapeEnum::Shape).unwrap() {
+        let face = topods::face(&face_shape).unwrap();
+        let (mesh, _) = BRepTool::triangulation(&face, 0).unwrap();
+        let defl = mesh.get().unwrap().deflection();
+        assert!(defl <= 1.05, "unscaled deflection leaked: {defl}");
     }
 }
 

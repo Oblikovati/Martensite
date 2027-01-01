@@ -96,6 +96,23 @@ fn assert_located_and_reversed_planar_uv_bounds_742(sample: &Shape) {
     rev_inter.perform_line(&ray, 0.0, 1e100).unwrap();
     assert_eq!(rev_inter.nb_pnt(), 1);
     assert_eq!(rev_inter.transition(1).unwrap(), TransitionOnCurve::Out);
+    assert_scaled_planar_triangle_742(sample);
+}
+
+fn assert_scaled_planar_triangle_742(sample: &Shape) {
+    let mut scale_trsf = Transform3::default();
+    scale_trsf.set_scale(Point3::default(), 0.001).unwrap();
+    let scaled = sample.moved(&Location::new(scale_trsf), false).unwrap();
+    let mut scaled_inter = IntCurvesFaceShapeIntersector::new();
+    scaled_inter.load(&scaled, 1e-10).unwrap();
+    let scaled_ray = Line3::new(
+        Point3::new(0.000053, 0.000053, 1.0),
+        Direction3::new(0.0, 0.0, -1.0).unwrap(),
+    );
+    scaled_inter
+        .perform_nearest(&scaled_ray, 0.0, 10.0)
+        .unwrap();
+    assert_eq!(scaled_inter.nb_pnt(), 1);
 }
 
 #[test]

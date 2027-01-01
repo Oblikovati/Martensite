@@ -7,7 +7,7 @@ use crate::topods::ShapeView;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle, project_concrete};
 use martensite_tkg3d::geom::{GeomCurve, GeomLine};
-use martensite_tkmath::gp::Line3;
+use martensite_tkmath::gp::{Line3, Transform3};
 use martensite_tkmath::toploc::Location;
 
 type DirectEdge3D = (f64, Option<(Line3, f64, f64)>);
@@ -95,7 +95,9 @@ fn extract_c3d_payload(
         return Ok((edge_tol, None));
     };
     let rep_loc = c3d.gcurve.representation.location.read();
-    let lin = locate_line(geom_line.lin(), edge_location, &rep_loc)?;
+    let Some(lin) = locate_line(geom_line.lin(), edge_location, &rep_loc)? else {
+        return Ok((edge_tol, None));
+    };
     Ok((edge_tol, Some((lin, first, last))))
 }
 
@@ -114,26 +116,34 @@ fn validate_curve_range(u_first: f64, u_last: f64) -> Result<(), Failure> {
     ))
 }
 
-/// Applies `edge_location * rep_location` to `lin` only when non-identity, preserving
-/// exact IEEE-754 bits (including `-0.0`) on identity locations.
+/// Applies `edge_location * rep_location` to `lin` only for rigid unit-scale transforms,
+/// preserving exact IEEE-754 bits on identity locations and declining scaled `.brep` locations.
 #[inline]
 fn locate_line(
     lin: Line3,
     edge_location: &Location,
     rep_location: &Location,
-) -> Result<Line3, Failure> {
+) -> Result<Option<Line3>, Failure> {
     if edge_location.is_identity() && rep_location.is_identity() {
-        return Ok(lin);
+        return Ok(Some(lin));
     }
     if rep_location.is_identity() {
-        return Ok(lin.transformed(edge_location.transformation()));
+        return Ok(transform_unit_line(lin, edge_location.transformation()));
     }
     if edge_location.is_identity() {
-        return Ok(lin.transformed(rep_location.transformation()));
+        return Ok(transform_unit_line(lin, rep_location.transformation()));
     }
     let composed = edge_location.multiplied(rep_location)?;
     if composed.is_identity() {
-        return Ok(lin);
+        return Ok(Some(lin));
     }
-    Ok(lin.transformed(composed.transformation()))
+    Ok(transform_unit_line(lin, composed.transformation()))
+}
+
+#[inline]
+fn transform_unit_line(lin: Line3, trsf: Transform3) -> Option<Line3> {
+    if trsf.scale_factor() != 1.0 || trsf.is_negative() {
+        return None;
+    }
+    Some(lin.transformed(trsf))
 }

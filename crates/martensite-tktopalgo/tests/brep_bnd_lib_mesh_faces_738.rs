@@ -223,6 +223,23 @@ fn assert_located_grid_bounds_738(shape: &Shape) {
     let mut loc_box = BoundingBox3::default();
     BRepBndLib::add(&located, &mut loc_box, false).unwrap();
     assert!(!loc_box.is_void());
+    assert_scaled_grid_bounds_738(shape);
+}
+
+fn assert_scaled_grid_bounds_738(shape: &Shape) {
+    use martensite_tkbrep::brep_adaptor::BRepAdaptorCurve;
+    use martensite_tkgeombase::bnd_lib::Add3dCurve;
+    let mut scaled_trsf = Transform3::default();
+    scaled_trsf.set_scale(Point3::default(), 0.001).unwrap();
+    let scaled = shape.moved(&Location::new(scaled_trsf), false).unwrap();
+    let mut expected_close = BoundingBox3::default();
+    for edge_shape in Explorer::new(&scaled, ShapeEnum::Edge, ShapeEnum::Shape).unwrap() {
+        let adaptor = BRepAdaptorCurve::with_edge(&topods::edge(&edge_shape).unwrap()).unwrap();
+        Add3dCurve::add(&adaptor, 0.0, &mut expected_close).unwrap();
+    }
+    let mut close_box = BoundingBox3::default();
+    BRepBndLib::add_close(&scaled, &mut close_box).unwrap();
+    assert_eq!(close_box.get().unwrap(), expected_close.get().unwrap());
 }
 
 fn assert_internal_vertex_face_738(shape: &Shape) {

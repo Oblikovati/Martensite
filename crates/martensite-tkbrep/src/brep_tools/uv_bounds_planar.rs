@@ -273,7 +273,7 @@ fn frame_line_on_plane(
         return Ok(Some(line));
     }
     let trsf = relative.transformation();
-    if (trsf.scale_factor() - 1.0).abs() > Location::scale_prec() {
+    if trsf.scale_factor() != 1.0 || trsf.is_negative() {
         return Ok(None);
     }
     Ok(Some(line.transformed(trsf)))

@@ -72,6 +72,8 @@ impl IntCurvesFaceIntersector {
             BRepTool::surface(face)?;
         }
         let surface = BRepAdaptorSurface::with_face(face, restr)?;
+        let trsf = surface.transformed_surface().trsf();
+        let unit_direct = trsf.scale_factor() == 1.0 && !trsf.is_negative();
         let hsurface: Handle<dyn Adaptor3dSurface> = Handle::new(surface).into_upcast();
         let mut intersector = Self {
             my_classifier: OnceLock::new(),
@@ -89,17 +91,19 @@ impl IntCurvesFaceIntersector {
             my_use_bound_tol: use_b_toler,
             my_is_parallel: false,
         };
-        intersector.my_ready = intersector.build_polyhedron()?;
+        intersector.my_ready = intersector.build_polyhedron(unit_direct)?;
         Ok(intersector)
     }
 
     /// The polyhedron of a surface that is not a plane or a quadric; false when the
     /// surface has no extension along a direction (the intersector is not ready).
-    fn build_polyhedron(&mut self) -> Result<bool, Failure> {
+    fn build_polyhedron(&mut self, unit_direct: bool) -> Result<bool, Failure> {
         let s: &dyn Adaptor3dSurface = &*self.hsurface;
         let kind: SurfaceType = s.get_type()?;
         if kind == SurfaceType::Plane {
-            self.my_plane = Some(PlaneDomain::from_surface(s)?);
+            if unit_direct {
+                self.my_plane = Some(PlaneDomain::from_surface(s)?);
+            }
             return Ok(true);
         }
         if matches!(

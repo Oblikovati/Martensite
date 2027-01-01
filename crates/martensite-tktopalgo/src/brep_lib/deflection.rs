@@ -7,12 +7,9 @@ use martensite_tkbrep::topods::{Edge, Face, Shape};
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::native::std_max;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom_adaptor::DirectSurfaceEval;
 use martensite_tkg3d::top_abs::ShapeEnum;
-use martensite_tkmath::elslib;
-use martensite_tkmath::geom_abs::SurfaceType;
-use martensite_tkmath::gp::{
-    Cone3, Cylinder3, Plane3, Point2, Point3, Sphere3, Torus3, Transform3, Xy, Xyz,
-};
+use martensite_tkmath::gp::{Point2, Point3, Transform3, Xy, Xyz};
 use martensite_tkmath::poly::{Triangulation, mesh_purpose};
 use martensite_tkmath::toploc::Location;
 use std::collections::HashSet;
@@ -45,44 +42,24 @@ impl Hasher for FastU64Hasher {
     }
 }
 
-enum AnalyticSurface {
-    Plane(Plane3),
-    Cylinder(Cylinder3),
-    Cone(Cone3),
-    Sphere(Sphere3),
-    Torus(Torus3),
-    Other,
-}
-
 /// `EvalDeflection`: the square distance of a 3d point to the surface point of its UV.
 struct EvalDeflection {
-    analytic: AnalyticSurface,
+    direct: Option<DirectSurfaceEval>,
     surface: BRepAdaptorSurface,
 }
 
 impl EvalDeflection {
-    fn new(surface: BRepAdaptorSurface) -> Result<Self, Failure> {
-        let analytic = match surface.get_type()? {
-            SurfaceType::Plane => AnalyticSurface::Plane(surface.plane()?),
-            SurfaceType::Cylinder => AnalyticSurface::Cylinder(surface.cylinder()?),
-            SurfaceType::Cone => AnalyticSurface::Cone(surface.cone()?),
-            SurfaceType::Sphere => AnalyticSurface::Sphere(surface.sphere()?),
-            SurfaceType::Torus => AnalyticSurface::Torus(surface.torus()?),
-            _ => AnalyticSurface::Other,
-        };
-        Ok(Self { analytic, surface })
+    fn new(surface: BRepAdaptorSurface) -> Self {
+        let direct = DirectSurfaceEval::from_adaptor(&surface);
+        Self { direct, surface }
     }
 
     #[inline]
     fn surface_point(&self, u: f64, v: f64) -> Result<Point3, Failure> {
-        Ok(match &self.analytic {
-            AnalyticSurface::Plane(plane) => elslib::value(u, v, plane),
-            AnalyticSurface::Cylinder(cylinder) => elslib::value(u, v, cylinder),
-            AnalyticSurface::Cone(cone) => elslib::value(u, v, cone),
-            AnalyticSurface::Sphere(sphere) => elslib::value(u, v, sphere),
-            AnalyticSurface::Torus(torus) => elslib::value(u, v, torus),
-            AnalyticSurface::Other => self.surface.d0(u, v)?,
-        })
+        match &self.direct {
+            Some(direct) => direct.d0(u, v),
+            None => self.surface.d0(u, v),
+        }
     }
 
     #[inline]
@@ -197,7 +174,7 @@ fn update_face_deflection(face: &Face) -> Result<(), Failure> {
     }
     let degenerated =
         DegeneratedNodeMask::from_face(face, &triangulation, &location, mesh.nb_nodes())?;
-    let tool = EvalDeflection::new(BRepAdaptorSurface::with_face(face, false)?)?;
+    let tool = EvalDeflection::new(BRepAdaptorSurface::with_face(face, false)?);
     let sq_deflection = mesh_deflection(mesh, &tool, &degenerated, &location)?;
     mesh.set_deflection(sq_deflection.sqrt());
     Ok(())
