@@ -32,9 +32,10 @@ impl ExtCS<'_> {
         if patch.iter().any(|&bound| precision::is_infinite(bound)) {
             return Ok((cfirst, clast));
         }
+        let surface_ref = self.surface_ref()?;
         let mut surf_box: BoundingBox3 = BoundingBox3::default();
         AddSurface::add_range(
-            self.surface()?,
+            surface_ref.get(),
             patch,
             precision::confusion(),
             &mut surf_box,
@@ -63,7 +64,8 @@ impl ExtCS<'_> {
 
     /// A line with a surface that has no closed form (or a plane it crosses).
     pub(super) fn line_with_surface(&mut self, curve: &dyn Adaptor3dCurve) -> Result<(), Failure> {
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         let patch: [f64; 4] = [
             surface.first_u_parameter()?,
             surface.last_u_parameter()?,
@@ -96,7 +98,8 @@ impl ExtCS<'_> {
         patch: [f64; 4],
     ) -> Result<(), Failure> {
         let pm: Point3 = curve.value(c_par)?;
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         let tolerances = (self.tol_s, self.tol_s);
         let ext_ps = ExtPS::with_range(
             pm,
@@ -154,7 +157,8 @@ impl ExtCS<'_> {
         curve: &dyn Adaptor3dCurve,
         ctype: CurveType,
     ) -> Result<(), Failure> {
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         let mut ext = GenExtCS::new();
         ext.initialize(surface, NB_UV, NB_UV, self.tol_s)?;
         if ctype == CurveType::Hyperbola {
@@ -183,33 +187,46 @@ impl ExtCS<'_> {
     // The projections of the inner C1 breaks of the curve: the nearest one of each.
     fn add_sharp_points(&mut self, curve: &dyn Adaptor3dCurve) -> Result<(), Failure> {
         let nb_intervals: i32 = curve.nb_intervals(Shape::C1)?;
+        if nb_intervals <= 1 {
+            return Ok(());
+        }
         let mut sharp_points: Array1<'static, f64> = Array1::with_bounds(1, nb_intervals + 1)
             .map_err(|error| array_failure(error, "Extrema_ExtCS sharp points"))?;
         curve.intervals(&mut sharp_points, Shape::C1)?;
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         let mut proj_ps = ExtPS::new();
         let u = (surface.first_u_parameter()?, surface.last_u_parameter()?);
         let v = (surface.first_v_parameter()?, surface.last_v_parameter()?);
         proj_ps.initialize(surface, u, v, (self.tol_s, self.tol_s))?;
         for i in 2..nb_intervals + 1 {
-            let t: f64 = sharp_points[i];
-            let pnt: Point3 = curve.value(t)?;
-            proj_ps.perform(pnt)?;
-            if !proj_ps.is_done() {
-                continue;
+            self.project_sharp_point(curve, &mut proj_ps, sharp_points[i])?;
+        }
+        Ok(())
+    }
+
+    fn project_sharp_point(
+        &mut self,
+        curve: &dyn Adaptor3dCurve,
+        proj_ps: &mut ExtPS<'_>,
+        t: f64,
+    ) -> Result<(), Failure> {
+        let pnt: Point3 = curve.value(t)?;
+        proj_ps.perform(pnt)?;
+        if !proj_ps.is_done() {
+            return Ok(());
+        }
+        let (mut jmin, mut min_sq_dist) = (0, f64::MAX);
+        for j in 1..=proj_ps.nb_ext()? {
+            let sq_dist: f64 = proj_ps.square_distance(j)?;
+            if sq_dist < min_sq_dist {
+                (min_sq_dist, jmin) = (sq_dist, j);
             }
-            let (mut jmin, mut min_sq_dist) = (0, f64::MAX);
-            for j in 1..=proj_ps.nb_ext()? {
-                let sq_dist: f64 = proj_ps.square_distance(j)?;
-                if sq_dist < min_sq_dist {
-                    (min_sq_dist, jmin) = (sq_dist, j);
-                }
-            }
-            if jmin != 0 {
-                let ps: POnSurf = proj_ps.point(jmin)?;
-                let (su, sv) = ps.parameter();
-                self.add_solution(curve, (t, su, sv), (pnt, *ps.value()), min_sq_dist)?;
-            }
+        }
+        if jmin != 0 {
+            let ps: POnSurf = proj_ps.point(jmin)?;
+            let (su, sv) = ps.parameter();
+            self.add_solution(curve, (t, su, sv), (pnt, *ps.value()), min_sq_dist)?;
         }
         Ok(())
     }

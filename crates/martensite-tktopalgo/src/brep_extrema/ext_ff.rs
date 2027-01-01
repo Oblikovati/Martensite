@@ -1,5 +1,5 @@
 //! `BRepExtrema_ExtFF`: the extrema between two faces.
-use super::extrema_capture::{IndexedCapture, sequence_value};
+use super::extrema_capture::sequence_value;
 use crate::brep_class::BRepClassFaceClassifier;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
@@ -15,7 +15,6 @@ use martensite_tkmath::gp::{Point2, Point3};
 
 /// One face given to the native `Extrema_ExtSS` member: its adaptor, its UV bounds
 /// `[U1, U2, V1, V2]` and its parameter tolerance.
-#[derive(Clone)]
 struct FaceSurface {
     surface: Handle<BRepAdaptorSurface>,
     bounds: [f64; 4],
@@ -36,51 +35,6 @@ impl FaceSurface {
             tol,
         })
     }
-
-    fn adaptor(&self) -> &dyn Adaptor3dSurface {
-        &*self.surface
-    }
-}
-
-/// One call made on the native `Extrema_ExtSS` member.
-#[derive(Clone)]
-enum SurfaceSurfaceCall {
-    /// `myExtSS.Initialize(*myHS, U1, U2, V1, V2, Tol)`.
-    Initialize(FaceSurface),
-    /// `myExtSS.Perform(*HS1, U1, U2, V1, V2, Tol1)`.
-    Perform(FaceSurface),
-}
-
-impl SurfaceSurfaceCall {
-    fn apply<'a>(&'a self, ext: &mut ExtSS<'a>) -> Result<(), Failure> {
-        match self {
-            Self::Initialize(second) => ext.initialize(second.adaptor(), second.bounds, second.tol),
-            Self::Perform(first) => ext.perform(first.adaptor(), first.bounds, first.tol),
-        }
-    }
-}
-
-/// The accessors of the `Extrema_ExtSS` member after the last call.
-#[derive(Clone)]
-struct SurfaceSurfaceResults {
-    done: bool,
-    is_parallel: Result<bool, Failure>,
-    nb_ext: Result<i32, Failure>,
-    square_distance: IndexedCapture<f64>,
-    points: IndexedCapture<(POnSurf, POnSurf)>,
-}
-
-impl SurfaceSurfaceResults {
-    fn read(ext: &ExtSS<'_>) -> Self {
-        let count: i32 = ext.nb_ext().unwrap_or(0);
-        Self {
-            done: ext.is_done(),
-            is_parallel: ext.is_parallel(),
-            nb_ext: ext.nb_ext(),
-            square_distance: IndexedCapture::capture(count, |n| ext.square_distance(n)),
-            points: IndexedCapture::capture(count, |n| ext.points(n)),
-        }
-    }
 }
 
 /// `BRepExtrema_ExtFF`: `Extrema_ExtSS` between the
@@ -88,9 +42,8 @@ impl SurfaceSurfaceResults {
 /// face classifier finds IN or ON both faces are kept (only the square distance in the
 /// parallel case).
 ///
-/// As [`super::BRepExtremaExtPC`], the calls made on the native `Extrema_ExtSS`
-/// member are recorded and replayed, so the member keeps its native state (its
-/// parallel flag in particular) from one call to the next.
+/// The persistent `Extrema_ExtSS` member retains its initialized surface owner directly
+/// without replaying historical calls.
 ///
 /// ```
 /// use martensite_tktopalgo::brep_extrema::BRepExtremaExtFF;
@@ -100,8 +53,7 @@ impl SurfaceSurfaceResults {
 /// ```
 #[derive(Clone)]
 pub struct BRepExtremaExtFF {
-    calls: Vec<SurfaceSurfaceCall>,
-    results: SurfaceSurfaceResults,
+    my_ext_ss: ExtSS<'static>,
     my_sq_dist: Vec<f64>,
     my_points_on_s1: Vec<POnSurf>,
     my_points_on_s2: Vec<POnSurf>,
@@ -118,8 +70,7 @@ impl BRepExtremaExtFF {
     /// `BRepExtrema_ExtFF()`: no face; `BRepExtremaExtFF::new()`.
     pub fn new() -> Self {
         Self {
-            calls: Vec::new(),
-            results: SurfaceSurfaceResults::read(&ExtSS::new()),
+            my_ext_ss: ExtSS::new(),
             my_sq_dist: Vec::new(),
             my_points_on_s1: Vec::new(),
             my_points_on_s2: Vec::new(),
@@ -145,7 +96,9 @@ impl BRepExtremaExtFF {
         }
         let second: FaceSurface = FaceSurface::of(surf, f2)?;
         self.my_hs = second.surface.clone();
-        self.call(SurfaceSurfaceCall::Initialize(second))
+        let shared: Handle<dyn Adaptor3dSurface> = second.surface.cast();
+        self.my_ext_ss
+            .initialize_shared(&shared, second.bounds, second.tol)
     }
 
     /// `Perform(F1, F2)`: the extrema between the first face and the initialized one;
@@ -160,17 +113,16 @@ impl BRepExtremaExtFF {
             return Ok(());
         }
         let first: FaceSurface = FaceSurface::of(surf1, f1)?;
-        let tol1: f64 = first.tol;
-        self.call(SurfaceSurfaceCall::Perform(first))?;
-        if !self.results.done {
+        self.my_ext_ss
+            .perform(&*first.surface, first.bounds, first.tol)?;
+        if !self.my_ext_ss.is_done() {
             return Ok(());
         }
-        if self.results.is_parallel.clone()? {
-            let square_distance: f64 = self.results.square_distance.get(1)?;
-            self.my_sq_dist.push(square_distance);
+        if self.my_ext_ss.is_parallel()? {
+            self.my_sq_dist.push(self.my_ext_ss.square_distance(1)?);
             return Ok(());
         }
-        self.keep_classified((f1, tol1), f2)
+        self.keep_classified((f1, first.tol), f2)
     }
 
     /// The exploration of the extrema: those whose points are ON or IN both faces. The
@@ -178,8 +130,8 @@ impl BRepExtremaExtFF {
     fn keep_classified(&mut self, (f1, tol1): (&Face, f64), f2: &Face) -> Result<(), Failure> {
         let mut classifier = BRepClassFaceClassifier::new();
         let tol2: f64 = BRepTool::face_tolerance(f2)?;
-        for i in 1..=self.results.nb_ext.clone()? {
-            let (p1, p2) = self.results.points.get(i)?;
+        for i in 1..=self.my_ext_ss.nb_ext()? {
+            let (p1, p2) = self.my_ext_ss.points(i)?;
             let (u1, v1) = p1.parameter();
             classifier.perform(f1, &Point2::new(u1, v1), tol1, false, 0.1)?;
             if !matches!(classifier.state(), State::On | State::In) {
@@ -188,7 +140,7 @@ impl BRepExtremaExtFF {
             let (u2, v2) = p2.parameter();
             classifier.perform(f2, &Point2::new(u2, v2), tol2, false, 0.1)?;
             if matches!(classifier.state(), State::On | State::In) {
-                self.my_sq_dist.push(self.results.square_distance.get(i)?);
+                self.my_sq_dist.push(self.my_ext_ss.square_distance(i)?);
                 self.my_points_on_s1.push(p1);
                 self.my_points_on_s2.push(p2);
             }
@@ -196,28 +148,15 @@ impl BRepExtremaExtFF {
         Ok(())
     }
 
-    /// Records `call`, replays every call on a new `Extrema_ExtSS` and reads it; the
-    /// result is the one of `call`.
-    fn call(&mut self, call: SurfaceSurfaceCall) -> Result<(), Failure> {
-        self.calls.push(call);
-        let mut ext: ExtSS<'_> = ExtSS::new();
-        let mut last: Result<(), Failure> = Ok(());
-        for call in &self.calls {
-            last = call.apply(&mut ext);
-        }
-        self.results = SurfaceSurfaceResults::read(&ext);
-        last
-    }
-
     /// `IsDone()`: the state of the `Extrema_ExtSS` member; `ext.is_done()`.
     pub fn is_done(&self) -> bool {
-        self.results.done
+        self.my_ext_ss.is_done()
     }
 
     /// `IsParallel()`: the parallel flag of the `Extrema_ExtSS` member
     /// (StdFail_NotDone when not done); `ext.is_parallel()?`.
     pub fn is_parallel(&self) -> Result<bool, Failure> {
-        self.results.is_parallel.clone()
+        self.my_ext_ss.is_parallel()
     }
 
     /// `NbExt()`: the number of kept square distances; `ext.nb_ext()`.

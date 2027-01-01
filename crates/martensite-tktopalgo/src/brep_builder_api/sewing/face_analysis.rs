@@ -187,34 +187,38 @@ impl BRepBuilderAPISewing {
         Ok(())
     }
 
-    /// One face: its wires rebuilt with the small edges degenerated, then the face
+    /// One face: its wires rebuilt only when small edges degenerate, then the face
     /// removed or replaced.
     fn analyse_face(&mut self, analysis: &mut Analysis<'_>, face: &Face) -> Result<(), Failure> {
-        let mut nface = face.empty_copied()?.oriented(Orientation::Forward);
         let mut counts = FaceCounts::default();
-        let b = BRepBuilder::default();
+        let (mut nface, mut kept_wires) = (None, 0usize);
         let forward_face = face.oriented(Orientation::Forward);
         let mut witer = ShapeIterator::new(&forward_face, true, true);
         while let Ok(child) = witer.value() {
             let child = child.clone();
             witer.next();
-            if child.shape_type()? != ShapeEnum::Wire {
-                continue;
-            }
-            let wire = topods::wire(&child)?;
-            let (nwire, wire_changed) = self.analyse_wire(analysis, face, &wire, &mut counts)?;
-            if wire_changed {
-                b.add(&mut nface, &nwire.oriented(wire.orientation()))?;
-                counts.changed = true;
-            } else {
-                b.add(&mut nface, &wire)?;
+            if child.shape_type()? == ShapeEnum::Wire {
+                let wire = topods::wire(&child)?;
+                let nwire = self.analyse_wire(analysis, face, &wire, &mut counts)?;
+                let ctx = (face, &forward_face, &wire);
+                record_face_wire(&mut nface, ctx, nwire, &mut kept_wires, &mut counts)?;
             }
         }
+        self.finish_analysed_face(analysis, face, &counts, nface)
+    }
+
+    fn finish_analysed_face(
+        &mut self,
+        analysis: &mut Analysis<'_>,
+        face: &Face,
+        counts: &FaceCounts,
+        nface: Option<Shape>,
+    ) -> Result<(), Failure> {
         if counts.nb_small == counts.nb_edges {
             self.my_little_face.add(face.clone().into_shape());
             return analysis.reshape.remove(face);
         }
-        if counts.changed {
+        if let Some(nface) = nface {
             analysis
                 .reshape
                 .replace(face, &nface.oriented(face.orientation()))?;
@@ -222,51 +226,132 @@ impl BRepBuilderAPISewing {
         Ok(())
     }
 
-    /// One wire: its edges copied into a new wire, the small ones replaced.
+    /// One wire: returns `Some(new_wire)` only when a small edge is replaced.
     fn analyse_wire(
         &mut self,
         analysis: &mut Analysis<'_>,
         face: &Face,
         wire: &Wire,
         counts: &mut FaceCounts,
-    ) -> Result<(Shape, bool), Failure> {
-        let b = BRepBuilder::default();
-        let mut nwire = wire.empty_copied()?.oriented(Orientation::Forward);
-        let mut wire_changed = false;
+    ) -> Result<Option<Shape>, Failure> {
+        let mut nwire: Option<Shape> = None;
+        let mut kept_edges: usize = 0;
         let forward_wire = wire.oriented(Orientation::Forward);
         let mut eiter = ShapeIterator::new(&forward_wire, true, true);
         while let Ok(child) = eiter.value() {
             let edge = topods::edge(child)?;
             eiter.next();
             counts.nb_edges += 1;
-            if BRepTool::degenerated(&edge)? {
-                // Old edge kept.
-                b.add(&mut nwire, &edge)?;
-                self.my_degenerated.add(edge.into_shape());
-                counts.nb_small += 1;
-                continue;
-            }
-            let mut is_small = analysis.small_edges.contains(&edge);
-            if !is_small {
-                is_small = is_compact(&edge, self.min_tolerance())?;
-                if is_small {
-                    analysis.small_edges.add(edge.clone().into_shape());
-                    analysis.glue_small_edge_vertices(&edge)?;
-                }
-            }
-            if !is_small {
-                // Old edge kept.
-                b.add(&mut nwire, &edge)?;
+            if !self.is_replaceable_small_edge(analysis, &edge, counts)? {
+                append_or_count_edge(&mut nwire, &edge, &mut kept_edges)?;
                 continue;
             }
             counts.nb_small += 1;
-            if let Some(nedge) = analysis.degenerated_replacement(&edge, face, &mut nwire)? {
+            let target = ensure_copied_wire(&mut nwire, wire, &forward_wire, kept_edges)?;
+            if let Some(nedge) = analysis.degenerated_replacement(&edge, face, target)? {
                 self.my_degenerated.add(nedge.into_shape());
             }
-            wire_changed = true;
         }
-        Ok((nwire, wire_changed))
+        Ok(nwire)
     }
+
+    fn is_replaceable_small_edge(
+        &mut self,
+        analysis: &mut Analysis<'_>,
+        edge: &Edge,
+        counts: &mut FaceCounts,
+    ) -> Result<bool, Failure> {
+        if BRepTool::degenerated(edge)? {
+            self.my_degenerated.add(edge.clone().into_shape());
+            counts.nb_small += 1;
+            return Ok(false);
+        }
+        let mut is_small = analysis.small_edges.contains(edge);
+        if !is_small {
+            is_small = is_compact(edge, self.min_tolerance())?;
+            if is_small {
+                analysis.small_edges.add(edge.clone().into_shape());
+                analysis.glue_small_edge_vertices(edge)?;
+            }
+        }
+        Ok(is_small)
+    }
+}
+
+fn append_or_count_edge(
+    nwire: &mut Option<Shape>,
+    edge: &Edge,
+    kept_edges: &mut usize,
+) -> Result<(), Failure> {
+    if let Some(target) = nwire.as_mut() {
+        BRepBuilder::default().add(target, edge)?;
+    } else {
+        *kept_edges += 1;
+    }
+    Ok(())
+}
+
+fn record_face_wire(
+    nface: &mut Option<Shape>,
+    (face, forward_face, wire): (&Face, &Shape, &Wire),
+    changed_wire: Option<Shape>,
+    kept_wires: &mut usize,
+    counts: &mut FaceCounts,
+) -> Result<(), Failure> {
+    if let Some(nwire) = changed_wire {
+        let target = ensure_copied_face(nface, face, forward_face, *kept_wires)?;
+        BRepBuilder::default().add(target, &nwire.oriented(wire.orientation()))?;
+        counts.changed = true;
+    } else if let Some(target) = nface.as_mut() {
+        BRepBuilder::default().add(target, wire)?;
+    } else {
+        *kept_wires += 1;
+    }
+    Ok(())
+}
+
+fn ensure_copied_wire<'a>(
+    nwire: &'a mut Option<Shape>,
+    wire: &Wire,
+    forward_wire: &Shape,
+    kept_edges: usize,
+) -> Result<&'a mut Shape, Failure> {
+    if nwire.is_none() {
+        let b = BRepBuilder::default();
+        let mut copy = wire.empty_copied()?.oriented(Orientation::Forward);
+        let mut replay = ShapeIterator::new(forward_wire, true, true);
+        for _ in 0..kept_edges {
+            b.add(&mut copy, replay.value()?)?;
+            replay.next();
+        }
+        *nwire = Some(copy);
+    }
+    Ok(nwire.get_or_insert_with(Shape::default))
+}
+
+fn ensure_copied_face<'a>(
+    nface: &'a mut Option<Shape>,
+    face: &Face,
+    forward_face: &Shape,
+    kept_wires: usize,
+) -> Result<&'a mut Shape, Failure> {
+    if nface.is_none() {
+        let b = BRepBuilder::default();
+        let mut copy = face.empty_copied()?.oriented(Orientation::Forward);
+        let mut replay = ShapeIterator::new(forward_face, true, true);
+        let mut added = 0usize;
+        while added < kept_wires
+            && let Ok(child) = replay.value()
+        {
+            if child.shape_type()? == ShapeEnum::Wire {
+                b.add(&mut copy, child)?;
+                added += 1;
+            }
+            replay.next();
+        }
+        *nface = Some(copy);
+    }
+    Ok(nface.get_or_insert_with(Shape::default))
 }
 
 /// Each glued vertex takes the mean point of its vertices and a tolerance covering

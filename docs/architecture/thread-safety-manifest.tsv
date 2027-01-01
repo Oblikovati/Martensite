@@ -1842,6 +1842,7 @@ martensite-tkg3d	CurveDataVariant	shareable	immutable value or Send + Sync handl
 martensite-tkg3d	CurveOffsetData	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	CylinderInputLease	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	DerivativeOrders	shareable	immutable value or Send + Sync handle/builder contract
+martensite-tkg3d	DirectCurveEval3d	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	Domain2d	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	ExtrusionData	shareable	immutable value or Send + Sync handle/builder contract
 martensite-tkg3d	ExtrusionInputLease	shareable	immutable value or Send + Sync handle/builder contract

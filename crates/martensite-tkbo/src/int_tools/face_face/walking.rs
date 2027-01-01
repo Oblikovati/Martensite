@@ -23,7 +23,7 @@ impl FaceFace {
             for index in 1..=self.kernel.constructor.nb_parts()? {
                 let part = self.walking_part(line, index)?;
                 let curve = self.polygonal_curve(&part, false)?;
-                self.curves.push(curve);
+                self.push_walking_curve(curve, &part)?;
             }
             return Ok(false);
         }
@@ -99,7 +99,7 @@ impl FaceFace {
             self.approximate_part(&part, kinds, flags, &mut approximation, retry)?;
             if !approximation.is_done() {
                 let curve = self.polygonal_curve(&part, true)?;
-                self.curves.push(curve);
+                self.push_walking_curve(curve, &part)?;
                 continue;
             }
             tolerance = approximation_floor(kinds, tolerance);
@@ -168,6 +168,19 @@ impl FaceFace {
             }
         }
         Ok(parts)
+    }
+    pub(super) fn push_walking_curve(
+        &mut self,
+        curve: Curve,
+        part: &WalkingPart,
+    ) -> Result<(), Failure> {
+        let key = curve.curve().object_address() as usize;
+        if key != 0 {
+            let hints = super::distance_local::CurveUvHints::from_walking_part(part)?;
+            self.curve_hints.push((key, hints));
+        }
+        self.curves.push(curve);
+        Ok(())
     }
 }
 

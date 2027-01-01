@@ -33,6 +33,9 @@ pub struct GProps {
     pub dim: f64,
     /// `inertia` (protected natively): the quadratic moments at `loc`.
     pub inertia: Matrix3,
+    /// Relative static (first) moment about `loc` retained when `|dim| < 1.0e-20`,
+    /// and `(0, 0, 0)` otherwise (#731).
+    pub residual_moment: Xyz,
 }
 
 impl GProps {
@@ -63,44 +66,71 @@ impl GProps {
             ));
         }
         if self.loc.distance(&item.loc) <= gp::resolution() {
-            self.add_centre(item.g.xyz() * (item.dim * density), item.dim * density);
-            self.inertia += item.inertia * density;
-            return Ok(());
+            self.add_same_location(item, density);
+        } else {
+            self.add_shifted_location(item, density);
         }
-        let item_loc: Xyz = self.loc.xyz() - item.loc.xyz();
-        let item_g: Xyz = item.loc.xyz() + item.g.xyz();
-        self.add_centre(
-            (item.g.xyz() - item_loc) * (item.dim * density),
-            item.dim * density,
-        );
-        self.inertia += item.inertia_at(Point3::from(item_g), self.loc) * density;
         Ok(())
     }
 
+    fn add_same_location(&mut self, item: &GProps, density: f64) {
+        let mut weighted: Xyz = item.g.xyz() * (item.dim * density);
+        if item.residual_moment != Xyz::default() {
+            weighted += item.residual_moment * density;
+        }
+        self.add_centre(weighted, item.dim * density);
+        self.inertia += item.inertia * density;
+    }
+
+    fn add_shifted_location(&mut self, item: &GProps, density: f64) {
+        let item_loc: Xyz = self.loc.xyz() - item.loc.xyz();
+        let item_g: Xyz = item.loc.xyz() + item.g.xyz();
+        let mut weighted: Xyz = (item.g.xyz() - item_loc) * (item.dim * density);
+        if item.residual_moment != Xyz::default() {
+            weighted += item.residual_moment * density;
+        }
+        self.add_centre(weighted, item.dim * density);
+        self.inertia += item.inertia_at(Point3::from(item_g), self.loc) * density;
+    }
+
+    fn relative_static_moment(&self) -> Xyz {
+        let moment: Xyz = self.g.xyz() * self.dim;
+        if self.residual_moment == Xyz::default() {
+            moment
+        } else {
+            moment + self.residual_moment
+        }
+    }
+
     // The new relative centre of mass after adding the weighted centre `weighted`
-    // of mass `mass`; the origin when the total mass is below 1e-20.
+    // of mass `mass`; retains the static moment in `residual_moment` below 1e-20.
     fn add_centre(&mut self, weighted: Xyz, mass: f64) {
         let mut sum: Xyz = weighted;
-        self.g.set_xyz(self.g.xyz() * self.dim);
-        sum += self.g.xyz();
+        sum += self.relative_static_moment();
         self.dim += mass;
         if self.dim.abs() >= 1.0e-20 {
             sum /= self.dim;
             self.g.set_xyz(sum);
+            self.residual_moment = Xyz::default();
         } else {
             self.g.set_coordinates(0.0, 0.0, 0.0);
+            self.residual_moment = sum;
         }
     }
 
     // The inertia of this item moved to `location`: back to the centre of mass
     // `item_g` (skipped when the relative centre is at the item location), then to
-    // `location`.
+    // `location`, plus the dipole cross-operator when `residual_moment` is nonzero.
     fn inertia_at(&self, item_g: Point3, location: Point3) -> Matrix3 {
         let mut item_inertia: Matrix3 = self.inertia;
         if self.g.xyz().modulus() > gp::resolution() {
             item_inertia -= h_operator(item_g, self.loc, self.dim);
         }
-        item_inertia + h_operator(item_g, location, self.dim)
+        let mut shifted: Matrix3 = item_inertia + h_operator(item_g, location, self.dim);
+        if self.residual_moment != Xyz::default() {
+            shifted += dipole_operator(self.residual_moment, self.loc.xyz() - location.xyz());
+        }
+        shifted
     }
 
     /// `Mass()`: the mass (length, area or volume times density); `system.mass()`.
@@ -119,11 +149,15 @@ impl GProps {
         self.inertia - h_operator(self.g, gp::origin(), self.dim)
     }
 
-    /// `StaticMoments(Ix, Iy, Iz)`: the absolute centre times the mass;
+    /// `StaticMoments(Ix, Iy, Iz)`: the absolute first moments about the origin;
     /// `let (ix, iy, iz) = system.static_moments();`.
     pub fn static_moments(&self) -> (f64, f64, f64) {
         let g: Xyz = self.loc.xyz() + self.g.xyz();
-        (g.x() * self.dim, g.y() * self.dim, g.z() * self.dim)
+        let mut moments: Xyz = Xyz::new(g.x() * self.dim, g.y() * self.dim, g.z() * self.dim);
+        if self.residual_moment != Xyz::default() {
+            moments += self.residual_moment;
+        }
+        (moments.x(), moments.y(), moments.z())
     }
 
     /// `MomentOfInertia(A)`: the moment of inertia about the axis `axis`;
@@ -133,8 +167,12 @@ impl GProps {
         if self.loc.distance(&axis.location()) <= gp::resolution() {
             return direction.dot(self.inertia * direction);
         }
-        let axis_inertia: Matrix3 =
+        let mut axis_inertia: Matrix3 =
             self.matrix_of_inertia() + h_operator(self.centre_of_mass(), axis.location(), self.dim);
+        if self.residual_moment != Xyz::default() {
+            axis_inertia +=
+                dipole_operator(self.residual_moment, self.loc.xyz() - axis.location().xyz());
+        }
         direction.dot(axis_inertia * direction)
     }
 
@@ -184,3 +222,23 @@ impl GProps {
         (moment / self.dim).abs().sqrt()
     }
 }
+
+// Generalized Huygens cross-term `2(S . delta) I - S x delta - delta x S`
+// when shifting a static moment dipole `moment` by `shift = L_old - L_new`.
+fn dipole_operator(moment: Xyz, shift: Xyz) -> Matrix3 {
+    let ixx: f64 = 2.0 * (moment.y() * shift.y() + moment.z() * shift.z());
+    let iyy: f64 = 2.0 * (moment.x() * shift.x() + moment.z() * shift.z());
+    let izz: f64 = 2.0 * (moment.x() * shift.x() + moment.y() * shift.y());
+    let ixy: f64 = -(moment.x() * shift.y() + shift.x() * moment.y());
+    let ixz: f64 = -(moment.x() * shift.z() + shift.x() * moment.z());
+    let iyz: f64 = -(moment.y() * shift.z() + shift.y() * moment.z());
+    Matrix3::from_columns(
+        Xyz::new(ixx, ixy, ixz),
+        Xyz::new(ixy, iyy, iyz),
+        Xyz::new(ixz, iyz, izz),
+    )
+}
+
+#[cfg(test)]
+#[path = "gprops_tests.rs"]
+mod tests;

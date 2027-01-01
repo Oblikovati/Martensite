@@ -135,6 +135,7 @@ impl PGProps {
     pub fn add_point(&mut self, point: Point3) {
         let mp: Matrix3 = point_inertia(point);
         let base: &mut GProps = &mut self.base;
+        base.residual_moment = Xyz::default();
         if base.dim == 0.0 {
             base.dim = 1.0;
             base.g = point;
@@ -159,13 +160,19 @@ impl PGProps {
                 "GProp_PGProps::AddPoint: density = {density}; expected > gp::Resolution()"
             )));
         }
+        self.insert_weighted_point(point, density);
+        Ok(())
+    }
+
+    fn insert_weighted_point(&mut self, point: Point3, density: f64) {
         let mp: Matrix3 = point_inertia(point);
         let base: &mut GProps = &mut self.base;
+        base.residual_moment = Xyz::default();
         if base.dim == 0.0 {
             base.dim = density;
             base.g = point;
             base.inertia = mp * density;
-            return Ok(());
+            return;
         }
         let new_mass: f64 = base.dim + density;
         let new_x: f64 = (base.g.x() * base.dim + point.x() * density) / new_mass;
@@ -174,7 +181,6 @@ impl PGProps {
         base.g.set_coordinates(new_x, new_y, new_z);
         base.dim = new_mass;
         base.inertia += mp * density;
-        Ok(())
     }
 
     /// `Barycentre(Pnts)`: the mean of `points`, summed from the first one;

@@ -259,6 +259,38 @@ pub trait ExtremaCurveTool: 'static {
     type BSpline: SplineKnots + RuntimeTyped;
     /// `ExtPElC` or `ExtPElC2d`.
     type ExtPElC: ElementaryPointCurve<Self> + Default;
+    /// Optional lock-free direct evaluator snapshot (`DirectCurveEval3d` for 3D, `()` for 2D).
+    type DirectEval: Clone;
+
+    /// Snapshots an owned lock-free evaluator when supported by the curve adaptor.
+    fn direct_eval(_curve: &Self::Curve) -> Option<Self::DirectEval> {
+        None
+    }
+    /// Evaluates `D0(u)` through a direct evaluator snapshot.
+    fn direct_d0(
+        _direct: &Self::DirectEval,
+        curve: &Self::Curve,
+        u: f64,
+    ) -> Result<Self::Point, Failure> {
+        Self::value(curve, u)
+    }
+    /// Evaluates exact `D0(u)` alongside `D1(u)` through a direct evaluator snapshot.
+    fn direct_d1_with_d0(
+        _direct: &Self::DirectEval,
+        curve: &Self::Curve,
+        u: f64,
+    ) -> Result<(Self::Point, ToolD1<Self>), Failure> {
+        Ok((Self::value(curve, u)?, Self::d1(curve, u)?))
+    }
+    /// Evaluates exact `D0(u)` alongside `D2(u)` through a direct evaluator snapshot.
+    fn direct_d2_with_d0(
+        _direct: &Self::DirectEval,
+        curve: &Self::Curve,
+        u: f64,
+    ) -> Result<(Self::Point, ToolD2<Self>), Failure> {
+        let d2 = Self::d2(curve, u)?;
+        Ok((Self::value(curve, u)?, d2))
+    }
 
     /// `FirstParameter(C)`.
     fn first_parameter(curve: &Self::Curve) -> Result<f64, Failure>;

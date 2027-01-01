@@ -18,6 +18,7 @@ pub struct FaceFace {
     surfaces: [Handle<GeomAdaptorSurface>; 2],
     faces: [Face; 2],
     curves: Vec<Curve>,
+    curve_hints: Vec<(usize, distance_local::CurveUvHints)>,
     points: Vec<PntOn2Faces>,
     context: Handle<Context>,
     approximation: [bool; 3],
@@ -34,6 +35,7 @@ impl Default for FaceFace {
             surfaces: std::array::from_fn(|_| Handle::new(GeomAdaptorSurface::default())),
             faces: std::array::from_fn(|_| Face::default()),
             curves: Vec::new(),
+            curve_hints: Vec::new(),
             points: Vec::new(),
             context: Handle::default(),
             approximation: [true; 3],
@@ -116,6 +118,7 @@ mod closed_conics;
 mod conic_support;
 mod curves;
 mod distance;
+mod distance_local;
 mod open_conics;
 mod pcurve_checks;
 mod perform;

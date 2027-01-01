@@ -22,11 +22,11 @@ impl FaceFace {
         for index in 1..=approximation.nb_multi_curves() {
             let spline = WalkingSpline::new(approximation.value(index))?;
             let again = if kinds[0] == SurfaceType::Plane {
-                self.approximate_plane1(&spline, tolerance, retry)?
+                self.approximate_plane1(&spline, part, tolerance, retry)?
             } else if kinds[1] == SurfaceType::Plane {
                 self.approximate_plane2(&spline, part, tolerance, retry)?
             } else {
-                self.approximate_space(&spline, flags, tolerance, retry)?
+                self.approximate_space(&spline, part, flags, tolerance, retry)?
             };
             if again {
                 return Ok(true);
@@ -37,6 +37,7 @@ impl FaceFace {
     fn approximate_plane1(
         &mut self,
         spline: &WalkingSpline<'_>,
+        part: &WalkingPart,
         tolerance: f64,
         retry: &mut ApproximationRetry,
     ) -> Result<bool, Failure> {
@@ -57,7 +58,7 @@ impl FaceFace {
             set_pcurve(&mut curve, index, &pcurve);
         }
         curve.set_tolerance(tolerance);
-        self.curves.push(curve);
+        self.push_walking_curve(curve, part)?;
         Ok(false)
     }
     fn approximate_plane2(
@@ -82,7 +83,7 @@ impl FaceFace {
         } else {
             None
         };
-        self.curves.push(fallback.unwrap_or(curve));
+        self.push_walking_curve(fallback.unwrap_or(curve), part)?;
         Ok(false)
     }
     fn plane2_second_pcurve(
@@ -147,6 +148,7 @@ impl FaceFace {
     fn approximate_space(
         &mut self,
         spline: &WalkingSpline<'_>,
+        part: &WalkingPart,
         flags: [bool; 2],
         tolerance: f64,
         retry: &mut ApproximationRetry,
@@ -168,7 +170,7 @@ impl FaceFace {
         if !valid[0] || !valid[1] {
             return Ok(self.restart_space_approximation(retry));
         }
-        self.curves.push(curve);
+        self.push_walking_curve(curve, part)?;
         Ok(false)
     }
     fn restart_space_approximation(&mut self, retry: &mut ApproximationRetry) -> bool {

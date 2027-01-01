@@ -172,36 +172,15 @@ impl BRepGPropVinertGK {
     }
 
     /// The mass, errors, centre (with the centre or inertia flag) and inertia (with the
-    /// inertia flag) of the integrals; the centre and mass are 0 below
-    /// `Epsilon(AbsolutError)`.
-    fn store(
-        &mut self,
-        mut sums: GkSums,
-        (by_point, coeffs): (bool, &[f64]),
-        options: VinertGKOptions,
-    ) {
+    /// inertia flag) of the integrals; below `Epsilon(AbsolutError)` the mass and centre
+    /// are 0 while the first moments are retained in `residual_moment` (#731).
+    fn store(&mut self, mut sums: GkSums, bound: (bool, &[f64]), options: VinertGKOptions) {
         let v = &mut sums.value;
-        self.base.dim = v[0];
-        self.error_reached = sums.tol_reached[0];
-        self.absolut_error = self.error_reached;
-        let abs_dim = self.base.dim.abs();
-        let vol_tol = epsilon(self.absolut_error);
-        if abs_dim >= vol_tol {
-            self.error_reached /= abs_dim;
-        }
+        let has_volume = self.store_volume_error(v[0], sums.tol_reached[0]);
         if options.cg_flag || options.i_flag {
-            let dim = self.base.dim;
-            for axis in 0..3 {
-                v[axis + 1] = match (abs_dim >= vol_tol, by_point) {
-                    (true, true) => coeffs[axis] + v[axis + 1] / dim,
-                    (true, false) => v[axis + 1] / dim,
-                    (false, _) => 0.,
-                };
-            }
-            if abs_dim < vol_tol {
-                self.base.dim = 0.;
-            }
-            self.base.g = Point3::new(v[1], v[2], v[3]);
+            self.store_centre(v, bound, has_volume);
+        } else {
+            self.base.residual_moment = Xyz::default();
         }
         if options.i_flag {
             self.base.inertia = Matrix3::from_columns(
@@ -210,6 +189,38 @@ impl BRepGPropVinertGK {
                 Xyz::new(v[8], v[9], v[6]),
             );
         }
+    }
+
+    fn store_volume_error(&mut self, volume: f64, tol_reached: f64) -> bool {
+        self.base.dim = volume;
+        self.error_reached = tol_reached;
+        self.absolut_error = tol_reached;
+        let abs_dim = volume.abs();
+        let has_volume = abs_dim >= epsilon(self.absolut_error);
+        if has_volume {
+            self.error_reached /= abs_dim;
+        }
+        has_volume
+    }
+
+    fn store_centre(&mut self, v: &mut [f64; 10], (by_point, c): (bool, &[f64]), has_vol: bool) {
+        if !has_vol {
+            self.base.residual_moment = Xyz::new(v[1], v[2], v[3]);
+            v[1..=3].fill(0.);
+            self.base.dim = 0.;
+            self.base.g = Point3::default();
+            return;
+        }
+        let dim = self.base.dim;
+        for axis in 0..3 {
+            v[axis + 1] = if by_point {
+                c[axis] + v[axis + 1] / dim
+            } else {
+                v[axis + 1] / dim
+            };
+        }
+        self.base.g = Point3::new(v[1], v[2], v[3]);
+        self.base.residual_moment = Xyz::default();
     }
 }
 

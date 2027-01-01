@@ -1,5 +1,5 @@
 //! `BRepExtrema_ExtCF`: the extrema between an edge and a face.
-use super::extrema_capture::{IndexedCapture, sequence_value};
+use super::extrema_capture::sequence_value;
 use crate::brep_top_adaptor::BRepTopAdaptorFClass2d;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::{BRepAdaptorCurve, BRepAdaptorSurface};
@@ -13,69 +13,13 @@ use martensite_tkgeombase::extrema::{ExtCS, POnCurv, POnSurf};
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::{Point2, Point3};
 
-/// One call made on the native `Extrema_ExtCS` member.
-#[derive(Clone)]
-enum CurveSurfaceCall {
-    /// `myExtCS.Initialize(*myHS, U1, U2, V1, V2, aTolC, aTolS)`.
-    Initialize {
-        surface: Handle<BRepAdaptorSurface>,
-        bounds: (f64, f64, f64, f64),
-        tolerances: (f64, f64),
-    },
-    /// `myExtCS.Perform(*HC, U1, U2)`.
-    Perform {
-        curve: Handle<BRepAdaptorCurve>,
-        range: (f64, f64),
-    },
-}
-
-impl CurveSurfaceCall {
-    fn apply<'a>(&'a self, ext: &mut ExtCS<'a>) -> Result<(), Failure> {
-        match self {
-            Self::Initialize {
-                surface,
-                bounds: (u1, u2, v1, v2),
-                tolerances,
-            } => {
-                let surface: &'a dyn Adaptor3dSurface = &**surface;
-                ext.initialize_range(surface, (*u1, *u2), (*v1, *v2), *tolerances)
-            }
-            Self::Perform { curve, range } => ext.perform(&**curve, range.0, range.1),
-        }
-    }
-}
-
-/// The accessors of the `Extrema_ExtCS` member after the last call.
-#[derive(Clone)]
-struct CurveSurfaceResults {
-    done: bool,
-    is_parallel: Result<bool, Failure>,
-    nb_ext: Result<i32, Failure>,
-    square_distance: IndexedCapture<f64>,
-    points: IndexedCapture<(POnCurv, POnSurf)>,
-}
-
-impl CurveSurfaceResults {
-    fn read(ext: &ExtCS<'_>) -> Self {
-        let count: i32 = ext.nb_ext().unwrap_or(0);
-        Self {
-            done: ext.is_done(),
-            is_parallel: ext.is_parallel(),
-            nb_ext: ext.nb_ext(),
-            square_distance: IndexedCapture::capture(count, |n| ext.square_distance(n)),
-            points: IndexedCapture::capture(count, |n| ext.points(n)),
-        }
-    }
-}
-
 /// `BRepExtrema_ExtCF`: `Extrema_ExtCS` between
 /// the curve of an edge over its range and the surface of a face over its UV bounds;
 /// the extrema whose surface point `BRepTopAdaptor_FClass2d` finds IN or ON the face
 /// are kept (only the square distance in the parallel case).
 ///
-/// As [`super::BRepExtremaExtPC`], the calls made on the native `Extrema_ExtCS`
-/// member are recorded and replayed, so the member keeps its native state (its
-/// parallel flag in particular) from one call to the next.
+/// The persistent `Extrema_ExtCS` member retains its surface adaptor owner directly
+/// without replaying historical calls.
 ///
 /// ```
 /// use martensite_tktopalgo::brep_extrema::BRepExtremaExtCF;
@@ -85,8 +29,7 @@ impl CurveSurfaceResults {
 /// ```
 #[derive(Clone)]
 pub struct BRepExtremaExtCF {
-    calls: Vec<CurveSurfaceCall>,
-    results: CurveSurfaceResults,
+    my_ext_cs: ExtCS<'static>,
     my_sq_dist: Vec<f64>,
     my_points_on_s: Vec<POnSurf>,
     my_points_on_c: Vec<POnCurv>,
@@ -103,8 +46,7 @@ impl BRepExtremaExtCF {
     /// `BRepExtrema_ExtCF()`: no face; `BRepExtremaExtCF::new()`.
     pub fn new() -> Self {
         Self {
-            calls: Vec::new(),
-            results: CurveSurfaceResults::read(&ExtCS::new()),
+            my_ext_cs: ExtCS::new(),
             my_sq_dist: Vec::new(),
             my_points_on_s: Vec::new(),
             my_points_on_c: Vec::new(),
@@ -116,8 +58,13 @@ impl BRepExtremaExtCF {
     /// `BRepExtremaExtCF::with_edge_face(&edge, &face)?`.
     pub fn with_edge_face(edge: &Edge, face: &Face) -> Result<Self, Failure> {
         let mut ext: Self = Self::new();
-        ext.initialize(edge, face)?;
-        ext.perform(edge, face)?;
+        let surf = BRepAdaptorSurface::with_face(face, true)?;
+        if surf.get_type()? == SurfaceType::OtherSurface || !BRepTool::is_geometric_edge(edge)? {
+            return Ok(ext);
+        }
+        let curve = BRepAdaptorCurve::with_edge(edge)?;
+        ext.initialize_loaded(edge, face, surf, &curve)?;
+        ext.perform_loaded(edge, face, &curve)?;
         Ok(ext)
     }
 
@@ -132,21 +79,23 @@ impl BRepExtremaExtCF {
             return Ok(());
         }
         let curve = BRepAdaptorCurve::with_edge(edge)?;
+        self.initialize_loaded(edge, face, surf, &curve)
+    }
+
+    fn initialize_loaded(
+        &mut self,
+        edge: &Edge,
+        face: &Face,
+        surf: BRepAdaptorSurface,
+        curve: &BRepAdaptorCurve,
+    ) -> Result<(), Failure> {
         self.my_hs = Handle::new(surf);
-        let tol_s: f64 = BRepTool::face_tolerance(face)?.min(precision::confusion());
-        let tol_s: f64 = self
-            .my_hs
-            .u_resolution(tol_s)?
-            .min(self.my_hs.v_resolution(tol_s)?);
-        let tol_s: f64 = tol_s.max(precision::p_confusion());
-        let tol_c: f64 = BRepTool::edge_tolerance(edge)?.min(precision::confusion());
-        let tol_c: f64 = curve.resolution(tol_c)?.max(precision::p_confusion());
-        let call = CurveSurfaceCall::Initialize {
-            surface: self.my_hs.clone(),
-            bounds: brep_tools::uv_bounds(face)?,
-            tolerances: (tol_c, tol_s),
-        };
-        self.call(call)
+        let tol_s: f64 = face_param_tolerance(face, &self.my_hs)?;
+        let tol_c: f64 = edge_param_tolerance(edge, curve)?;
+        let (u1, u2, v1, v2) = brep_tools::uv_bounds(face)?;
+        let surface: Handle<dyn Adaptor3dSurface> = self.my_hs.clone().cast();
+        self.my_ext_cs
+            .initialize_range_shared(&surface, (u1, u2), (v1, v2), (tol_c, tol_s))
     }
 
     /// `Perform(E, F)`: the extrema between `edge` (over its range) and the initialized
@@ -158,14 +107,23 @@ impl BRepExtremaExtCF {
         if self.my_hs.is_null() {
             return Ok(());
         }
+        let curve = BRepAdaptorCurve::with_edge(edge)?;
+        self.perform_loaded(edge, face, &curve)
+    }
+
+    fn perform_loaded(
+        &mut self,
+        edge: &Edge,
+        face: &Face,
+        curve: &BRepAdaptorCurve,
+    ) -> Result<(), Failure> {
         let range: (f64, f64) = BRepTool::range(edge)?;
-        let curve = Handle::new(BRepAdaptorCurve::with_edge(edge)?);
-        self.call(CurveSurfaceCall::Perform { curve, range })?;
-        if !self.results.done {
+        self.my_ext_cs.perform(curve, range.0, range.1)?;
+        if !self.my_ext_cs.is_done() {
             return Ok(());
         }
-        if self.results.is_parallel.clone()? {
-            let square_distance: f64 = self.results.square_distance.get(1)?;
+        if self.my_ext_cs.is_parallel()? {
+            let square_distance: f64 = self.my_ext_cs.square_distance(1)?;
             self.my_sq_dist.push(square_distance);
             return Ok(());
         }
@@ -179,12 +137,12 @@ impl BRepExtremaExtCF {
         let classifier = BRepTopAdaptorFClass2d::new(face, tol)?;
         // The surface of a periodic face gives its points within the period.
         let is_adjust_periodic: bool = false;
-        for i in 1..=self.results.nb_ext.clone()? {
-            let (p1, p2) = self.results.points.get(i)?;
+        for i in 1..=self.my_ext_cs.nb_ext()? {
+            let (p1, p2) = self.my_ext_cs.points(i)?;
             let (u, v) = p2.parameter();
             let state: State = classifier.perform(Point2::new(u, v), is_adjust_periodic)?;
             if matches!(state, State::On | State::In) {
-                self.my_sq_dist.push(self.results.square_distance.get(i)?);
+                self.my_sq_dist.push(self.my_ext_cs.square_distance(i)?);
                 self.my_points_on_c.push(p1);
                 self.my_points_on_s.push(p2);
             }
@@ -192,22 +150,9 @@ impl BRepExtremaExtCF {
         Ok(())
     }
 
-    /// Records `call`, replays every call on a new `Extrema_ExtCS` and reads it; the
-    /// result is the one of `call`.
-    fn call(&mut self, call: CurveSurfaceCall) -> Result<(), Failure> {
-        self.calls.push(call);
-        let mut ext: ExtCS<'_> = ExtCS::new();
-        let mut last: Result<(), Failure> = Ok(());
-        for call in &self.calls {
-            last = call.apply(&mut ext);
-        }
-        self.results = CurveSurfaceResults::read(&ext);
-        last
-    }
-
     /// `IsDone()`: the state of the `Extrema_ExtCS` member; `ext.is_done()`.
     pub fn is_done(&self) -> bool {
-        self.results.done
+        self.my_ext_cs.is_done()
     }
 
     /// `NbExt()`: the number of kept square distances; `ext.nb_ext()`.
@@ -223,7 +168,7 @@ impl BRepExtremaExtCF {
     /// `IsParallel()`: the parallel flag of the `Extrema_ExtCS` member
     /// (StdFail_NotDone when not done); `ext.is_parallel()?`.
     pub fn is_parallel(&self) -> Result<bool, Failure> {
-        self.results.is_parallel.clone()
+        self.my_ext_cs.is_parallel()
     }
 
     /// `ParameterOnEdge(N)`: the edge parameter of the `N`-th kept extremum;
@@ -249,4 +194,17 @@ impl BRepExtremaExtCF {
     pub fn point_on_face(&self, n: i32) -> Result<Point3, Failure> {
         Ok(*sequence_value("BRepExtrema_ExtCF::myPointsOnS", &self.my_points_on_s, n)?.value())
     }
+}
+
+fn face_param_tolerance(face: &Face, surface: &BRepAdaptorSurface) -> Result<f64, Failure> {
+    let tol_s: f64 = BRepTool::face_tolerance(face)?.min(precision::confusion());
+    let res: f64 = surface
+        .u_resolution(tol_s)?
+        .min(surface.v_resolution(tol_s)?);
+    Ok(res.max(precision::p_confusion()))
+}
+
+fn edge_param_tolerance(edge: &Edge, curve: &BRepAdaptorCurve) -> Result<f64, Failure> {
+    let tol_c: f64 = BRepTool::edge_tolerance(edge)?.min(precision::confusion());
+    Ok(curve.resolution(tol_c)?.max(precision::p_confusion()))
 }

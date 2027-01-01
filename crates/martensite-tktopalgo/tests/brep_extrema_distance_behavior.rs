@@ -7,7 +7,9 @@ mod brep_extrema_support;
 use brep_extrema_support::{BREPMESH_LIKE, mesh_shape};
 use martensite_tkbrep::topods::{self, Face, Shape, Vertex};
 use martensite_tkernel::message::ProgressRange;
-use martensite_tkernel::standard::Failure;
+use martensite_tkernel::ncollection::{Array1, Array2};
+use martensite_tkernel::standard::{Failure, Handle};
+use martensite_tkg3d::geom::GeomBSplineSurface;
 use martensite_tkgeombase::extrema::{ExtAlgo, ExtFlag};
 use martensite_tkmath::bnd::BoundingBox3;
 use martensite_tkmath::gp::{Direction3, Plane3, Point3};
@@ -333,4 +335,152 @@ fn poly_compares_the_triangulation_nodes() {
     assert!(found);
     assert_eq!(nearest.dist, 2.0);
     assert_eq!(nearest.p1, Point3::new(0.0, 0.0, 0.0));
+}
+
+fn wire_plane_736(z: f64) -> Shape {
+    polygon_face([
+        [0.0, 0.0, z],
+        [10.0, 0.0, z],
+        [10.0, 10.0, z],
+        [0.0, 10.0, z],
+    ])
+}
+
+fn bezier_poles_736(z: f64, dome: f64) -> Array2<'static, Point3> {
+    let mut poles = Array2::with_bounds(1, 4, 1, 4).unwrap();
+    for u in 1..=4 {
+        for v in 1..=4 {
+            let inner = (2..=3).contains(&u) && (2..=3).contains(&v);
+            let (x, y) = (f64::from(u - 1) * 10.0 / 3.0, f64::from(v - 1) * 10.0 / 3.0);
+            let h = z + if inner { dome } else { 0.0 };
+            poles.set_value(u, v, Point3::new(x, y, h)).unwrap();
+        }
+    }
+    poles
+}
+
+fn bezier_patch_736(z: f64, dome: f64) -> Shape {
+    let poles = bezier_poles_736(z, dome);
+    let (k, m) = ([0.0, 1.0], [4, 4]);
+    let (uk, vk) = (Array1::from_shared(&k, 1), Array1::from_shared(&k, 1));
+    let (um, vm) = (Array1::from_shared(&m, 1), Array1::from_shared(&m, 1));
+    let surface =
+        GeomBSplineSurface::new(&poles, (&uk, &um), (&vk, &vm), (3, 3), (false, false)).unwrap();
+    BRepBuilderAPIMakeFace::from_surface(&Handle::new(surface).cast(), 1e-6)
+        .unwrap()
+        .face()
+        .unwrap()
+        .into_shape()
+}
+
+type Case736 = (&'static str, Shape, Shape, f64, f64, i32);
+
+fn point_cases_736() -> [Case736; 4] {
+    let at = vertex(4.0, 4.0, 2.0).into_shape();
+    let e0 = segment([0.0; 3], [10.0, 0.0, 0.0]);
+    let (p0, f0) = (wire_plane_736(0.0), bezier_patch_736(0.0, 0.0));
+    let d0 = bezier_patch_736(0.0, 1.0);
+    [
+        ("vertex - edge", at.clone(), e0, 20.0_f64.sqrt(), 1e-6, 1),
+        ("vertex - plane face", at.clone(), p0, 2.0, 1e-6, 1),
+        ("vertex - flat patch", at.clone(), f0, 2.0, 1e-6, 1),
+        (
+            "vertex - domed patch",
+            at,
+            d0,
+            1.478_995_376_771_834_7,
+            1e-10,
+            1,
+        ),
+    ]
+}
+
+fn edge_cases_736() -> [Case736; 2] {
+    let e0 = segment([0.0; 3], [10.0, 0.0, 0.0]);
+    let e1 = segment([0.0, 0.0, 1.0], [10.0, 1.0, 1.0]);
+    let ed = segment([1.0, 5.0, 2.0], [9.0, 5.0, 3.0]);
+    let ed_dist = 127.0 / (9.0 * 65.0_f64.sqrt());
+    [
+        ("edge - edge", e1, e0, 1.0, 1e-6, 1),
+        (
+            "edge - domed patch",
+            ed,
+            bezier_patch_736(0.0, 1.0),
+            ed_dist,
+            1e-5,
+            1,
+        ),
+    ]
+}
+
+fn face_pair_cases_736() -> [Case736; 4] {
+    let (p1, p0) = (wire_plane_736(1.0), wire_plane_736(0.0));
+    let (f1, f0) = (bezier_patch_736(1.0, 0.0), bezier_patch_736(0.0, 0.0));
+    let d1 = bezier_patch_736(1.0, 1.0);
+    let (d3, d0) = (bezier_patch_736(3.0, 1.0), bezier_patch_736(0.0, 1.0));
+    [
+        ("plane face - plane face", p1, p0, 1.0, 1e-6, 4),
+        ("flat patch - flat patch", f1, f0.clone(), 1.0, 1e-6, 6),
+        ("domed patch - flat patch", d1, f0, 1.0, 1e-6, 4),
+        ("domed patch - domed patch", d3, d0, 2.934_940, 1e-5, 4),
+    ]
+}
+
+fn assert_case_736((name, a, b, dist, tol, nb): &Case736) {
+    let found = BRepExtremaDistShapeShape::with_shapes(a, b, Default::default()).unwrap();
+    assert!(found.is_done(), "{name}: not done");
+    let dist_val = found.value().unwrap();
+    assert!(
+        (dist_val - dist).abs() <= *tol,
+        "{name}: distance {dist_val} != {dist} (tol {tol})"
+    );
+    assert_eq!(found.nb_solution(), *nb, "{name}: nb_solution");
+    assert_solution_points_736(&found, name, dist_val, *nb);
+}
+
+fn assert_solution_points_736(found: &BRepExtremaDistShapeShape, name: &str, dist: f64, nb: i32) {
+    for idx in 1..=nb {
+        let p1 = found.point_on_shape1(idx).unwrap();
+        let p2 = found.point_on_shape2(idx).unwrap();
+        assert!((p1.distance(&p2) - dist).abs() <= 1e-6, "{name}: gap {idx}");
+    }
+}
+
+#[test]
+fn bspline_patch_pairs_736_match_exact_distances_and_solution_counts() {
+    for case in point_cases_736()
+        .into_iter()
+        .chain(edge_cases_736())
+        .chain(face_pair_cases_736())
+    {
+        assert_case_736(&case);
+    }
+}
+
+fn bench_pair_736(name: &str, a: &Shape, b: &Shape) {
+    let mut times = Vec::with_capacity(15);
+    let mut result = (0.0, 0);
+    for _ in 0..15 {
+        let start = std::time::Instant::now();
+        let found = BRepExtremaDistShapeShape::with_shapes(a, b, Default::default()).unwrap();
+        times.push(start.elapsed().as_secs_f64() * 1e3);
+        result = (found.value().unwrap_or(f64::NAN), found.nb_solution());
+    }
+    times.sort_by(f64::total_cmp);
+    println!(
+        "{name:<28} median {:>9.4} ms  min {:>9.4} ms  distance {:.6}  solutions {}",
+        times[7], times[0], result.0, result.1
+    );
+}
+
+#[test]
+#[ignore = "15-run median benchmark helper for issue #736"]
+fn bspline_patch_pairs_736_benchmark() {
+    for (name, a, b, ..) in point_cases_736()
+        .into_iter()
+        .chain(edge_cases_736())
+        .chain(face_pair_cases_736())
+    {
+        bench_pair_736(name, &a, &b);
+    }
 }

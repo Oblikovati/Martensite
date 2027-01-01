@@ -4,6 +4,7 @@
 use super::explore::{holds_same, sub_shapes};
 use super::result::{BRepCheckResult, ResultBase, SharedStatusList, add_status, close_status_list};
 use super::status::BRepCheckStatus;
+use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{Shape, Shell};
 use martensite_tkbrep::toptools::{IndexedDataMapOfShapeListOfShape, IndexedMapOfShape};
 use martensite_tkernel::impl_transient;
@@ -54,13 +55,14 @@ pub(super) fn propagate_faces(
     let mut index: usize = 1;
     while index <= map_f.extent() {
         let current = map_f.find_key(index)?.clone();
-        for edge in sub_shapes(&current, ShapeEnum::Edge)? {
-            let Some(faces) = map_ef.seek(&edge) else {
-                continue;
-            };
-            for other in faces {
-                map_f.add(other.clone());
+        let mut edges = Explorer::new(&current, ShapeEnum::Edge, ShapeEnum::Shape)?;
+        while edges.more() {
+            if let Some(faces) = map_ef.seek(edges.current()) {
+                for other in faces {
+                    map_f.add(other.clone());
+                }
             }
+            edges.next()?;
         }
         index += 1;
     }
@@ -169,22 +171,7 @@ impl BRepCheckResult for BRepCheckShell {
         }
         let list = self.base.bind_own_list();
         let faces = sub_shapes(&self.base.shape(), ShapeEnum::Face)?;
-        let mut map_ef = IndexedDataMapOfShapeListOfShape::default();
-        for face in &faces {
-            for edge in sub_shapes(face, ShapeEnum::Edge)? {
-                super::wire::append_under_key(&mut map_ef, &edge, face)?;
-            }
-        }
-        if faces.is_empty() {
-            add_status(&list, BRepCheckStatus::EmptyShell);
-        } else if faces.len() >= 2 {
-            let mut map_f = IndexedMapOfShape::default();
-            propagate_faces(&map_ef, &faces[0], &mut map_f)?;
-            // The distinct faces reached are compared with the face occurrences.
-            if map_f.extent() != faces.len() {
-                add_status(&list, BRepCheckStatus::NotConnected);
-            }
-        }
+        check_shell_connectivity(&faces, &list)?;
         close_status_list(&list);
         self.fields.write().map_ef.clear(true);
         self.base.set_minimum(true);
@@ -195,4 +182,32 @@ impl BRepCheckResult for BRepCheckShell {
     fn blind(&self) {
         self.base.set_blind(true);
     }
+}
+
+fn check_shell_connectivity(faces: &[Shape], list: &SharedStatusList) -> Result<(), Failure> {
+    if faces.is_empty() {
+        add_status(list, BRepCheckStatus::EmptyShell);
+        return Ok(());
+    }
+    if faces.len() >= 2 {
+        let map_ef = build_shell_edge_face_map(faces)?;
+        let mut map_f = IndexedMapOfShape::default();
+        propagate_faces(&map_ef, &faces[0], &mut map_f)?;
+        if map_f.extent() != faces.len() {
+            add_status(list, BRepCheckStatus::NotConnected);
+        }
+    }
+    Ok(())
+}
+
+fn build_shell_edge_face_map(faces: &[Shape]) -> Result<IndexedDataMapOfShapeListOfShape, Failure> {
+    let mut map_ef = IndexedDataMapOfShapeListOfShape::default();
+    for face in faces {
+        let mut edges = Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)?;
+        while edges.more() {
+            super::wire::append_under_key(&mut map_ef, edges.current(), face)?;
+            edges.next()?;
+        }
+    }
+    Ok(map_ef)
 }

@@ -112,8 +112,8 @@ fn incomplete_measurement(reason: &str) -> Failure {
 
 fn finite_properties(props: &GProps) -> Result<(), Failure> {
     finite_value(props.dim)?;
-    for point in [props.loc, props.g] {
-        for value in [point.x(), point.y(), point.z()] {
+    for coords in [props.loc.xyz(), props.g.xyz(), props.residual_moment] {
+        for value in [coords.x(), coords.y(), coords.z()] {
             finite_value(value)?;
         }
     }

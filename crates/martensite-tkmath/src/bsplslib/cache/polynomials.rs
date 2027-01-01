@@ -11,78 +11,140 @@ impl super::CacheState {
         &self,
         local_u: f64,
         local_v: f64,
-        [u_deriv_max, v_deriv_max]: [i32; 2],
+        orders: [i32; 2],
         result: &mut [f64; 36],
     ) -> Result<(), Failure> {
+        let transient_len: usize = self.transient_length(orders);
+        let params = (local_u, local_v);
+        if transient_len <= 48 {
+            let mut small_buf: [f64; 48] = [0.0; 48];
+            return self.eval_poly_transient(
+                params,
+                orders,
+                &mut small_buf[..transient_len],
+                result,
+            );
+        }
+        self.evaluate_polynomials_wide(params, orders, transient_len, result)
+    }
+
+    fn transient_length(&self, orders: [i32; 2]) -> usize {
         let dimension: usize = if self.is_rational { 4 } else { 3 };
         let cols: usize = self.poles_weights.nb_columns();
+        let (max_deriv, min_deriv) = if self.u_is_max() {
+            (orders[0], orders[1])
+        } else {
+            (orders[1], orders[0])
+        };
+        ((max_deriv as usize + 1) * cols).max((min_deriv as usize + 1) * dimension)
+    }
+
+    fn evaluate_polynomials_wide(
+        &self,
+        params: (f64, f64),
+        orders: [i32; 2],
+        transient_len: usize,
+        result: &mut [f64; 36],
+    ) -> Result<(), Failure> {
+        if transient_len <= 320 {
+            let mut stack_buf: [f64; 320] = [0.0; 320];
+            return self.eval_poly_transient(
+                params,
+                orders,
+                &mut stack_buf[..transient_len],
+                result,
+            );
+        }
+        let mut heap_buf: Vec<f64> = vec![0.0; transient_len];
+        self.eval_poly_transient(params, orders, &mut heap_buf, result)
+    }
+
+    fn eval_poly_transient(
+        &self,
+        (local_u, local_v): (f64, f64),
+        orders: [i32; 2],
+        transient: &mut [f64],
+        result: &mut [f64; 36],
+    ) -> Result<(), Failure> {
         let is_max_u: bool = self.u_is_max();
-        let (min_param, max_param) = if is_max_u {
+        let params = if is_max_u {
             (local_v, local_u)
         } else {
             (local_u, local_v)
         };
-        let (max_deriv, min_deriv) = if is_max_u {
-            (u_deriv_max, v_deriv_max)
+        let derivs = if is_max_u {
+            (orders[1], orders[0])
         } else {
-            (v_deriv_max, u_deriv_max)
+            (orders[0], orders[1])
         };
-        let (min_degree, max_degree) = self.degrees();
-        let row_stride: usize = (min_deriv as usize + 1) * dimension;
-        let transient_len: usize =
-            ((max_deriv as usize + 1) * cols).max((min_deriv as usize + 1) * dimension);
-        let mut stack_buf: [f64; 320] = [0.0; 320];
-        let mut heap_buf: Vec<f64>;
-        let transient: &mut [f64] = if transient_len <= stack_buf.len() {
-            &mut stack_buf[..transient_len]
-        } else {
-            heap_buf = vec![0.0; transient_len];
-            &mut heap_buf
-        };
-        // Along the variable of maximal degree.
-        eval_polynomial(
-            max_param,
-            max_deriv,
-            max_degree,
-            cols as i32,
-            self.poles_weights.as_slice(),
-            transient,
-        )?;
-        let dim_i32: i32 = dimension as i32;
-        // Row 0: derivatives along the variable of minimal degree.
+        self.eval_poly_rows(params, derivs, transient, result)?;
+        self.finish_rational_poly(orders, is_max_u, result)
+    }
+
+    fn eval_poly_rows(
+        &self,
+        (min_param, max_param): (f64, f64),
+        (min_deriv, max_deriv): (i32, i32),
+        transient: &mut [f64],
+        result: &mut [f64; 36],
+    ) -> Result<(), Failure> {
+        let dim: i32 = if self.is_rational { 4 } else { 3 };
+        let cols: i32 = self.poles_weights.nb_columns() as i32;
+        let (min_deg, max_deg) = self.degrees();
+        let coeffs = self.poles_weights.as_slice();
+        eval_polynomial(max_param, max_deriv, max_deg, cols, coeffs, transient)?;
         eval_polynomial(
             min_param,
             min_deriv,
-            min_degree,
-            dim_i32,
+            min_deg,
+            dim,
             transient,
             &mut result[..],
         )?;
         if max_deriv > 0 {
-            // Row 1: non-rational layouts only need (1,0) and (1,1).
-            let order: i32 = if self.is_rational {
-                min_deriv
-            } else {
-                min_deriv.min(1)
-            };
-            eval_polynomial(
-                min_param,
-                order,
-                min_degree,
-                dim_i32,
-                &transient[cols..],
-                &mut result[row_stride..],
-            )?;
-            if max_deriv > 1 {
-                self.third_row(
-                    min_param,
-                    min_deriv,
-                    min_degree,
-                    &transient[2 * cols..],
-                    &mut result[2 * row_stride..],
-                )?;
-            }
+            self.eval_higher_poly_rows(min_param, (min_deriv, max_deriv), transient, result)?;
         }
+        Ok(())
+    }
+
+    fn eval_higher_poly_rows(
+        &self,
+        min_param: f64,
+        (min_deriv, max_deriv): (i32, i32),
+        transient: &[f64],
+        result: &mut [f64; 36],
+    ) -> Result<(), Failure> {
+        let dim: usize = if self.is_rational { 4 } else { 3 };
+        let cols: usize = self.poles_weights.nb_columns();
+        let (min_deg, _) = self.degrees();
+        let stride: usize = (min_deriv as usize + 1) * dim;
+        let order: i32 = if self.is_rational {
+            min_deriv
+        } else {
+            min_deriv.min(1)
+        };
+        let out1 = &mut result[stride..];
+        eval_polynomial(
+            min_param,
+            order,
+            min_deg,
+            dim as i32,
+            &transient[cols..],
+            out1,
+        )?;
+        if max_deriv > 1 {
+            let out2 = &mut result[2 * stride..];
+            self.third_row(min_param, min_deriv, min_deg, &transient[2 * cols..], out2)?;
+        }
+        Ok(())
+    }
+
+    fn finish_rational_poly(
+        &self,
+        [u_deriv_max, v_deriv_max]: [i32; 2],
+        is_max_u: bool,
+        result: &mut [f64; 36],
+    ) -> Result<(), Failure> {
         if !self.is_rational {
             return Ok(());
         }

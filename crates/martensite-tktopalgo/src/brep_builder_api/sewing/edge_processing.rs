@@ -7,7 +7,9 @@ use crate::brep_lib;
 use martensite_tkbrep::brep::{BRepBuilder, BRepTool};
 use martensite_tkbrep::topexp;
 use martensite_tkbrep::topods::{self, Edge, Shape, ShapeIterator, Vertex, Wire};
-use martensite_tkbrep::toptools::{IndexedDataMapOfShapeListOfShape, IndexedMapOfShape};
+use martensite_tkbrep::toptools::{
+    IndexedDataMapOfShapeListOfShape, IndexedMapOfShape, MapOfShape,
+};
 use martensite_tkernel::message::{ProgressRange, ProgressScope};
 use martensite_tkernel::ncollection::{List, Sequence};
 use martensite_tkernel::standard::{Failure, Handle};
@@ -336,41 +338,49 @@ impl BRepBuilderAPISewing {
     /// `EdgeRegularity(theProgress)`: each merged edge shared by two faces of the sewn
     /// shape gets its continuity between them; the merged edges are then forgotten.
     pub(crate) fn edge_regularity(&mut self, progress: &ProgressRange<'_>) -> Result<(), Failure> {
-        let mut map_ef = IndexedDataMapOfShapeListOfShape::default();
-        topexp::map_shapes_and_ancestors(
-            &self.my_sewed_shape,
-            ShapeEnum::Edge,
-            ShapeEnum::Face,
-            &mut map_ef,
-        )?;
+        let map_ef = edge_face_ancestors(&self.my_sewed_shape)?;
         let reshape = live_reshape(&self.my_re_shape)?;
-        let scope = ProgressScope::with_literal(
-            progress,
-            "Encode edge regularity",
-            self.my_merged_edges.extent() as f64,
-            false,
-        );
-        // The merged edges are visited in hash order, natively as here; each edge is
-        // encoded on its own, so the order does not change the result.
+        let count = self.my_merged_edges.extent() as f64;
+        let scope = ProgressScope::with_literal(progress, "Encode edge regularity", count, false);
+        let mut encoded = MapOfShape::default();
         for merged in self.my_merged_edges.iter() {
             if !scope.more() {
                 break;
             }
-            let edge = topods::edge(&reshape.apply(merged, ShapeEnum::Shape)?)?;
-            if let Some(faces) = map_ef.seek(&edge)
-                && faces.extent() == 2
-                && let (Some(f1), Some(f2)) = (faces.first(), faces.last())
-            {
-                brep_lib::encode_regularity_of_edge(
-                    &edge,
-                    &topods::face(f1)?,
-                    &topods::face(f2)?,
-                    ENCODE_TOL_ANG,
-                )?;
-            }
+            let reshaped = reshape.apply(merged, ShapeEnum::Shape)?;
+            encode_merged_edge(&reshaped, &map_ef, &mut encoded)?;
             scope.next(1.0);
         }
         self.my_merged_edges.clear(true);
         Ok(())
     }
+}
+
+fn edge_face_ancestors(shape: &Shape) -> Result<IndexedDataMapOfShapeListOfShape, Failure> {
+    let mut map_ef = IndexedDataMapOfShapeListOfShape::default();
+    topexp::map_shapes_and_ancestors(shape, ShapeEnum::Edge, ShapeEnum::Face, &mut map_ef)?;
+    Ok(map_ef)
+}
+
+fn encode_merged_edge(
+    reshaped: &Shape,
+    map_ef: &IndexedDataMapOfShapeListOfShape,
+    encoded: &mut MapOfShape,
+) -> Result<(), Failure> {
+    let edge = topods::edge(reshaped)?;
+    if !encoded.add(reshaped.clone()) {
+        return Ok(());
+    }
+    if let Some(faces) = map_ef.seek(&edge)
+        && faces.extent() == 2
+        && let (Some(f1), Some(f2)) = (faces.first(), faces.last())
+    {
+        brep_lib::encode_regularity_of_edge(
+            &edge,
+            &topods::face(f1)?,
+            &topods::face(f2)?,
+            ENCODE_TOL_ANG,
+        )?;
+    }
+    Ok(())
 }

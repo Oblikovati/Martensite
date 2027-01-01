@@ -1,4 +1,4 @@
-use super::{Failure, GlobalOptimum, MultipleVarFunction, Vector, native_max, native_min};
+use super::{Failure, GlobalOptimum, MultipleVarFunction, native_max, native_min};
 impl GlobalOptimum<'_> {
     /// Searches the local box and retains candidate state; `solver.perform(false)?`.
     pub fn perform(&mut self, single: bool) -> Result<(), Failure> {
@@ -74,28 +74,16 @@ impl GlobalOptimum<'_> {
         self.function.value(&self.point, value);
         let first: f64 = -(*value + -self.constant * self.last_step - self.best);
         let second: f64 = -((*value + previous - self.constant * self.last_step) * 0.5 - self.best);
-        let mut inside: bool = false;
-        if native_min(first, second) > self.epsilon3 && self.should_refine(*value, previous) {
-            let start: Vector<'static> = self.point.clone();
-            let mut output: Vector<'static> = self.temporary.clone();
-            inside = self.local(&start, local_value, &mut output)?;
-            self.temporary = output;
-        }
+        let inside: bool = native_min(first, second) > self.epsilon3
+            && self.should_refine(*value, previous)
+            && self.local_at_point(local_value)?;
         let better: bool = inside && *local_value < *value;
-        let point: Vector<'static> = if better {
-            self.temporary.clone()
-        } else {
-            self.point.clone()
-        };
-        self.add_candidate(&point, if better { *local_value } else { *value });
-        if self.stop() {
-            return Ok(());
+        self.record_current_candidate(better, if better { *local_value } else { *value });
+        if !self.stop() {
+            let step: f64 = self.epsilon2 + (self.best - *value).abs() / self.constant;
+            self.steps[1] = native_min(step, self.max_steps[1]);
+            self.last_step = self.steps[1];
         }
-        self.steps[1] = native_min(
-            self.epsilon2 + (self.best - *value).abs() / self.constant,
-            self.max_steps[1],
-        );
-        self.last_step = self.steps[1];
         Ok(())
     }
     fn should_refine(&mut self, value: f64, previous: f64) -> bool {

@@ -75,6 +75,7 @@ impl FaceFace {
             self.context = Handle::new(Context::default());
         }
         self.curves.clear();
+        self.curve_hints.clear();
         self.done = false;
         self.faces = [first.clone(), second.clone()];
         // Points and tangent state intentionally survive until the native completion path.

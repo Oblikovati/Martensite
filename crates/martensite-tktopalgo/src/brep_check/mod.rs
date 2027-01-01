@@ -30,6 +30,7 @@ mod wire_closed;
 mod wire_orientation;
 mod wire_self_intersect;
 mod wire_self_pairs;
+mod wire_simple_cycle;
 
 pub use analyzer::BRepCheckAnalyzer;
 pub use cylindrical_curve_bounds::CylindricalCurveBounds;

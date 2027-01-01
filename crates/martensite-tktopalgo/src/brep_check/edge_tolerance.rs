@@ -155,19 +155,18 @@ impl BRepCheckEdge {
     /// nodes. A polygon on a closed triangulation checks its second polygon, as
     /// natively; `checker.check_polygon_on_triangulation(&edge)?`.
     pub fn check_polygon_on_triangulation(&self, edge: &Edge) -> Result<BRepCheckStatus, Failure> {
-        let curves = edge_tshape(edge, "BRepCheck_Edge::CheckPolygonOnTriangulation")?.curves();
-        if !has_polygon_and_curve3d(&curves)? {
+        let tedge = edge_tshape(edge, "BRepCheck_Edge::CheckPolygonOnTriangulation")?;
+        if !tedge.with_curves(has_polygon_and_curve3d)? {
             return Ok(BRepCheckStatus::NoError);
         }
         let adaptor = BRepAdaptorCurve::with_edge(edge)?;
         if !adaptor.transformed_curve().is_3d_curve() {
             return Ok(BRepCheckStatus::NoError);
         }
-        for cr in &curves {
-            let Some(r) = cr.get().filter(|r| r.is_polygon_on_triangulation()) else {
-                continue;
-            };
-            if !polygon_fits(edge, r, &adaptor)? {
+        for cr in &tedge.curves() {
+            if let Some(r) = cr.get().filter(|r| r.is_polygon_on_triangulation())
+                && !polygon_fits(edge, r, &adaptor)?
+            {
                 return Ok(BRepCheckStatus::InvalidPolygonOnTriangulation);
             }
         }

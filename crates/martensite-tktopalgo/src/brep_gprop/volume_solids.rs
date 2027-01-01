@@ -8,7 +8,7 @@ use martensite_tkbrep::topods::{Compound, Shape};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkgeombase::gprop::GProps;
-use martensite_tkmath::gp::{Point3, Transform3, TransformForm};
+use martensite_tkmath::gp::{Point3, Transform3, TransformForm, Xyz};
 use martensite_tkmath::toploc::Location;
 use std::collections::{HashMap, HashSet};
 
@@ -107,14 +107,17 @@ fn add_instance(
     }
     if solid.orientation() != cached.orientation {
         moved.dim = -moved.dim;
+        if moved.residual_moment != Xyz::default() {
+            moved.residual_moment.reverse();
+        }
         moved.inertia *= -1.0;
     }
     props.add(&moved, 1.0)?;
     Ok(0.0)
 }
 
-/// `GPropTransformer::ApplyTransform`: the reference point moved, the relative centre
-/// and the inertia rotated (not for an identity or a translation).
+/// `GPropTransformer::ApplyTransform`: the reference point moved, the relative centre,
+/// residual static moment and inertia rotated (not for an identity or a translation).
 fn apply_transform(props: &mut GProps, transform: Transform3) {
     props.loc.transform(transform);
     if matches!(
@@ -125,6 +128,9 @@ fn apply_transform(props: &mut GProps, transform: Transform3) {
     }
     let rotation = transform.vectorial_part();
     props.g = Point3::from(rotation * props.g.xyz());
+    if props.residual_moment != Xyz::default() {
+        props.residual_moment = rotation * props.residual_moment;
+    }
     props.inertia = (rotation * props.inertia) * rotation.transposed();
 }
 

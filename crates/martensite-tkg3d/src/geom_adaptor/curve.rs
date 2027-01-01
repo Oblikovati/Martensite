@@ -1,5 +1,6 @@
 //! `GeomAdaptorCurve`: a Geom curve seen through the Adaptor3d interface.
 use super::curve_state::{self as state, AdaptorState};
+use super::direct_eval::DirectCurveEval3d;
 use super::{curve_eval as eval, curve_query as query, curve_shape as shape};
 use crate::adaptor3d::Adaptor3dCurve;
 use crate::geom::{
@@ -12,7 +13,9 @@ use martensite_tkernel::precision;
 use martensite_tkernel::standard::SharedState;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkmath::geom_abs::{CurveType, Shape};
-use martensite_tkmath::gp::{Circle3, Ellipse3, Hyperbola3, Line3, Parabola3, Point3, Vector3};
+use martensite_tkmath::gp::{
+    Circle3, Ellipse3, Hyperbola3, Line3, Parabola3, Point3, Transform3, Vector3,
+};
 
 /// A Geom curve on `[UFirst, ULast]` for the algorithms that take an adaptor
 /// (`GeomAdaptorCurve`).
@@ -93,6 +96,11 @@ impl GeomAdaptorCurve {
         Ok(Self {
             state: SharedState::new(copy),
         })
+    }
+    /// Snapshots an owned, lock-free evaluator when the curve kind supports direct evaluation;
+    /// `let direct = adaptor.direct_evaluator(None);`.
+    pub fn direct_evaluator(&self, trsf: Option<Transform3>) -> Option<DirectCurveEval3d> {
+        DirectCurveEval3d::from_state(&self.state.read(), trsf)
     }
     fn bounds(&self) -> (f64, f64) {
         let state = self.state.read();

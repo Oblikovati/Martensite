@@ -52,7 +52,8 @@ impl ExtCS<'_> {
     // The projection of the curve end at `t` on the elementary surface, None for
     // another surface.
     fn end_projection(&self, point: Point3) -> Result<Option<EndProjection>, Failure> {
-        let surface = self.surface()?;
+        let surface_ref = self.surface_ref()?;
+        let surface = surface_ref.get();
         Ok(match self.stype {
             SurfaceType::Plane => Some(project(&surface.plane()?, point)),
             SurfaceType::Sphere => Some(project(&surface.sphere()?, point)),

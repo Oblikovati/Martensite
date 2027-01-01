@@ -112,7 +112,7 @@ impl BRepGPropVinertGK {
     fn plane_coefficients(&self, plane: Plane3) -> Result<[f64; 4], Failure> {
         let [a, b, c, d] = plane.coefficients()?;
         let loc = self.base.loc;
-        Ok([a, b, c, d - a * loc.x() - b * loc.y() - c * loc.z()])
+        Ok([a, b, c, -d - a * loc.x() - b * loc.y() - c * loc.z()])
     }
 
     /// `Perform(theSurface, theTolerance, theCGFlag, theIFlag)`: the naturally bounded

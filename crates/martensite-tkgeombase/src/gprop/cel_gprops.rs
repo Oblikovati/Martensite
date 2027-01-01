@@ -74,42 +74,14 @@ impl CelGProps {
     /// (the retained centre keeps the Z of the circle location) and inertia;
     /// not-done failure when Jacobi fails; `props.perform_circle(c, 0.0, 1.0)?`.
     pub fn perform_circle(&mut self, circle: Circle3, u1: f64, u2: f64) -> Result<(), Failure> {
-        let (x0, y0, z0) = coordinates(&circle.location().xyz());
-        let xa1: Xyz = circle.x_axis().direction().xyz();
-        let xa2: Xyz = circle.y_axis().direction().xyz();
-        let ray: f64 = circle.radius();
-        let base: &mut GProps = &mut self.base;
-        base.dim = ray * (u2 - u1).abs();
-        let xloc: f64 = ray * (martensite_cmath::sin(u2) - martensite_cmath::sin(u1)) / (u2 - u1);
-        let yloc: f64 = ray * (martensite_cmath::cos(u1) - martensite_cmath::cos(u2)) / (u2 - u1);
-        base.g.set_coordinates(
-            xloc * xa1.x() + yloc * xa2.x() + x0,
-            xloc * xa1.y() + yloc * xa2.y() + y0,
-            z0,
-        );
-        let ray3: f64 = ray * ray * ray;
-        let dm = local_inertia(
-            [
-                ray3 * (u2 / 2.0 - u1 / 2.0 - martensite_cmath::sin(2.0 * u2) / 4.0
-                    + martensite_cmath::sin(2.0 * u1) / 4.0),
-                ray3 * (u2 / 2.0 - u1 / 2.0 + martensite_cmath::sin(2.0 * u2) / 4.0
-                    - martensite_cmath::sin(2.0 * u1) / 4.0),
-                ray * ray * base.dim,
-            ],
-            [
-                -ray3
-                    * (martensite_cmath::cos(2.0 * u1) / 4.0
-                        - martensite_cmath::cos(2.0 * u2) / 4.0),
-                0.0,
-                0.0,
-            ],
-        );
+        set_circle_centre(&mut self.base, circle, u1, u2);
+        let dm = circle_local_inertia(circle.radius(), self.base.dim, u1, u2);
         let frame = [
             circle.x_axis().direction(),
             circle.y_axis().direction(),
             circle.axis().direction(),
         ];
-        assemble_inertia(base, dm, frame, 1.0)
+        assemble_inertia(&mut self.base, dm, frame, 1.0)
     }
 
     /// `Perform(C, U1, U2)` on a line: length, midpoint and the inertia integrated
@@ -117,42 +89,79 @@ impl CelGProps {
     /// `props.perform_line(line, 0.0, 1.0)`.
     pub fn perform_line(&mut self, line: Line3, u1: f64, u2: f64) {
         let position: Axis1 = line.position();
-        let p1: Point3 = elclib::line_value(u1, position);
-        self.base.dim = (u2 - u1).abs();
-        let p2: Point3 = elclib::line_value(u2, position);
-        self.base.g.set_coordinates(
-            (p1.x() + p2.x()) / 2.0,
-            (p1.y() + p2.y()) / 2.0,
-            (p1.z() + p2.z()) / 2.0,
-        );
-        let (vx, vy, vz) = coordinates(&position.direction().xyz());
-        let (x0, y0, z0) = coordinates(&position.location().xyz());
-        let integral = |alfa: [f64; 3]| cubic_integral(alfa, u1, u2);
-        let ixx = integral([
-            (vz * vz + vy * vy) / 3.0,
-            vy * y0 + vz * z0,
-            y0 * y0 + z0 * z0,
-        ]);
-        let iyy = integral([
-            (vz * vz + vx * vx) / 3.0,
-            vx * x0 + vz * z0,
-            x0 * x0 + z0 * z0,
-        ]);
-        // The retained Izz repeats the Ixx linear and constant terms (Y and Z).
-        let izz = integral([
-            (vy * vy + vx * vx) / 3.0,
-            vy * y0 + vz * z0,
-            y0 * y0 + z0 * z0,
-        ]);
-        let ixy = integral([(vy * vx) / 3.0, (vy * x0 + vx * y0) / 2.0, y0 * x0]);
-        let ixz = integral([(vz * vx) / 3.0, (vz * x0 + vx * z0) / 2.0, z0 * x0]);
-        let iyz = integral([(vy * vz) / 3.0, (vy * z0 + vz * y0) / 2.0, y0 * z0]);
-        self.base.inertia = Matrix3::from_columns(
-            Xyz::new(ixx, -ixy, -ixz),
-            Xyz::new(-ixy, iyy, -iyz),
-            Xyz::new(-ixz, -iyz, izz),
-        );
+        set_line_centre(&mut self.base, position, u1, u2);
+        self.base.inertia = line_inertia(position, u1, u2);
     }
+}
+
+fn set_circle_centre(base: &mut GProps, circle: Circle3, u1: f64, u2: f64) {
+    let (x0, y0, z0) = coordinates(&circle.location().xyz());
+    let xa1: Xyz = circle.x_axis().direction().xyz();
+    let xa2: Xyz = circle.y_axis().direction().xyz();
+    let ray: f64 = circle.radius();
+    base.residual_moment = Xyz::default();
+    base.dim = ray * (u2 - u1).abs();
+    let xloc: f64 = ray * (martensite_cmath::sin(u2) - martensite_cmath::sin(u1)) / (u2 - u1);
+    let yloc: f64 = ray * (martensite_cmath::cos(u1) - martensite_cmath::cos(u2)) / (u2 - u1);
+    base.g.set_coordinates(
+        xloc * xa1.x() + yloc * xa2.x() + x0,
+        xloc * xa1.y() + yloc * xa2.y() + y0,
+        z0,
+    );
+}
+
+fn circle_local_inertia(ray: f64, dim: f64, u1: f64, u2: f64) -> [[f64; 3]; 3] {
+    let ray3: f64 = ray * ray * ray;
+    let (s2, s1) = (
+        martensite_cmath::sin(2.0 * u2) / 4.0,
+        martensite_cmath::sin(2.0 * u1) / 4.0,
+    );
+    let half = u2 / 2.0 - u1 / 2.0;
+    let ixy =
+        -ray3 * (martensite_cmath::cos(2.0 * u1) / 4.0 - martensite_cmath::cos(2.0 * u2) / 4.0);
+    local_inertia(
+        [
+            ray3 * (half - s2 + s1),
+            ray3 * (half + s2 - s1),
+            ray * ray * dim,
+        ],
+        [ixy, 0.0, 0.0],
+    )
+}
+
+fn set_line_centre(base: &mut GProps, position: Axis1, u1: f64, u2: f64) {
+    let p1: Point3 = elclib::line_value(u1, position);
+    base.residual_moment = Xyz::default();
+    base.dim = (u2 - u1).abs();
+    let p2: Point3 = elclib::line_value(u2, position);
+    base.g.set_coordinates(
+        (p1.x() + p2.x()) / 2.0,
+        (p1.y() + p2.y()) / 2.0,
+        (p1.z() + p2.z()) / 2.0,
+    );
+}
+
+fn line_inertia(position: Axis1, u1: f64, u2: f64) -> Matrix3 {
+    let (vx, vy, vz) = coordinates(&position.direction().xyz());
+    let (x0, y0, z0) = coordinates(&position.location().xyz());
+    let integral = |alfa: [f64; 3]| cubic_integral(alfa, u1, u2);
+    let (yz_lin, yz_con) = (vy * y0 + vz * z0, y0 * y0 + z0 * z0);
+    let ixx = integral([(vz * vz + vy * vy) / 3.0, yz_lin, yz_con]);
+    let iyy = integral([
+        (vz * vz + vx * vx) / 3.0,
+        vx * x0 + vz * z0,
+        x0 * x0 + z0 * z0,
+    ]);
+    // The retained Izz repeats the Ixx linear and constant terms (Y and Z).
+    let izz = integral([(vy * vy + vx * vx) / 3.0, yz_lin, yz_con]);
+    let ixy = integral([(vy * vx) / 3.0, (vy * x0 + vx * y0) / 2.0, y0 * x0]);
+    let ixz = integral([(vz * vx) / 3.0, (vz * x0 + vx * z0) / 2.0, z0 * x0]);
+    let iyz = integral([(vy * vz) / 3.0, (vy * z0 + vz * y0) / 2.0, y0 * z0]);
+    Matrix3::from_columns(
+        Xyz::new(ixx, -ixy, -ixz),
+        Xyz::new(-ixy, iyy, -iyz),
+        Xyz::new(-ixz, -iyz, izz),
+    )
 }
 
 fn coordinates(xyz: &Xyz) -> (f64, f64, f64) {

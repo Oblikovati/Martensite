@@ -30,6 +30,7 @@ mod tests {
             g: Point3::new(1., 2., 3.),
             loc: Point3::default(),
             inertia: Matrix3::new([[26., -4., -6.], [-4., 20., -12.], [-6., -12., 10.]]),
+            ..GProps::default()
         }
     }
 

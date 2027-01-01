@@ -14,7 +14,9 @@ use martensite_tkg3d::geom::{
     GeomBSplineCurve, GeomBezierCurve, GeomCurveD1, GeomCurveD2, GeomCurveD3, GeomOffsetCurve,
     GeomSurface,
 };
-use martensite_tkg3d::geom_adaptor::{GeomAdaptorSurface, GeomAdaptorTransformedCurve};
+use martensite_tkg3d::geom_adaptor::{
+    GeomAdaptorSurface, GeomAdaptorTransformedCurve, GeomTransformedCurveSource,
+};
 use martensite_tkmath::geom_abs::{CurveType, Shape};
 use martensite_tkmath::gp::{
     Circle3, Ellipse3, Hyperbola3, Line3, Parabola3, Point3, Transform3, Vector3,
@@ -61,7 +63,7 @@ impl_transient!(
     BRepAdaptorCurve,
     "BRepAdaptor_Curve",
     GeomAdaptorTransformedCurve,
-    interfaces: [dyn Adaptor3dCurve]
+    interfaces: [dyn Adaptor3dCurve, dyn GeomTransformedCurveSource]
 );
 
 impl BRepAdaptorCurve {
@@ -259,6 +261,12 @@ impl Adaptor3dCurve for BRepAdaptorCurve {
     }
 
     inherited_curve_members!();
+}
+
+impl GeomTransformedCurveSource for BRepAdaptorCurve {
+    fn transformed_curve(&self) -> &GeomAdaptorTransformedCurve {
+        BRepAdaptorCurve::transformed_curve(self)
+    }
 }
 
 #[cfg(test)]

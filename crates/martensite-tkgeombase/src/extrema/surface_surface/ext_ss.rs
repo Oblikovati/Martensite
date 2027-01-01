@@ -6,7 +6,8 @@ use super::gen_ext_ss::GenExtSS;
 use crate::extrema::ext_el_ss::ExtElSS;
 use crate::extrema::failures::{extremum_index, not_done, null_object, sequence_value};
 use crate::extrema::pon::POnSurf;
-use martensite_tkernel::standard::Failure;
+use crate::extrema::surface_ref::SurfaceRef;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkmath::elclib;
 use martensite_tkmath::geom_abs::SurfaceType;
@@ -15,8 +16,9 @@ use martensite_tkmath::geom_abs::SurfaceType;
 const NB_UV: i32 = 20;
 
 /// `ExtSS`; `ExtSS::with_surfaces(&s1, &s2, 1e-9, 1e-9)?.nb_ext()?`.
+#[derive(Clone)]
 pub struct ExtSS<'a> {
-    s2: Option<&'a dyn Adaptor3dSurface>,
+    s2: Option<SurfaceRef<'a>>,
     done: bool,
     is_par: bool,
     ext_el_ss: ExtElSS,
@@ -121,11 +123,30 @@ impl<'a> ExtSS<'a> {
         bounds2: [f64; 4],
         tol_s2: f64,
     ) -> Result<(), Failure> {
-        self.s2 = Some(s2);
+        self.initialize_ref(SurfaceRef::Borrowed(s2), bounds2, tol_s2)
+    }
+    /// `Initialize(S2, Uinf2, Usup2, Vinf2, Vsup2, TolS2)` on a handle-owned surface;
+    /// `extrema.initialize_shared(&s2, [0., 1., 0., 1.], 1e-9)?`.
+    pub fn initialize_shared(
+        &mut self,
+        s2: &Handle<dyn Adaptor3dSurface>,
+        bounds2: [f64; 4],
+        tol_s2: f64,
+    ) -> Result<(), Failure> {
+        self.initialize_ref(SurfaceRef::Shared(s2.clone()), bounds2, tol_s2)
+    }
+    fn initialize_ref(
+        &mut self,
+        s2_ref: SurfaceRef<'a>,
+        bounds2: [f64; 4],
+        tol_s2: f64,
+    ) -> Result<(), Failure> {
+        let stype = s2_ref.get().get_type()?;
+        self.s2 = Some(s2_ref);
         self.is_par = false;
         self.bounds2 = bounds2;
         self.tol_s2 = tol_s2;
-        self.stype = s2.get_type()?;
+        self.stype = stype;
         Ok(())
     }
     /// `Perform(S1, Uinf1, Usup1, Vinf1, Vsup1, TolS1)`: IsParallel keeps the value of
@@ -137,9 +158,11 @@ impl<'a> ExtSS<'a> {
         bounds1: [f64; 4],
         tol_s1: f64,
     ) -> Result<(), Failure> {
-        let s2 = self
+        let s2_ref = self
             .s2
+            .clone()
             .ok_or_else(|| null_object("Extrema_ExtSS::Perform()"))?;
+        let s2 = s2_ref.get();
         self.bounds1 = bounds1;
         self.tol_s1 = tol_s1;
         self.pon_s1.clear();

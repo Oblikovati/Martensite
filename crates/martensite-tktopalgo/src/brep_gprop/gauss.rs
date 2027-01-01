@@ -40,7 +40,8 @@ pub(super) struct Inertia {
 }
 
 /// The output references of `Compute` (`theOutMass`, `theOutGravityCenter`,
-/// `theOutInertia`): a `Compute` that returns early leaves them unchanged.
+/// `theOutInertia`, plus `residual_moment` below `EPS_DIM`): a `Compute` that returns
+/// early leaves them unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GaussProps {
     /// The mass (area or volume).
@@ -49,6 +50,9 @@ pub struct GaussProps {
     pub gravity_center: Point3,
     /// The matrix of inertia at the location.
     pub inertia: Matrix3,
+    /// Relative static moment about the location retained when `|mass| < EPS_DIM`,
+    /// and `(0, 0, 0)` otherwise (#731).
+    pub residual_moment: Xyz,
 }
 
 /// `BRepGProp_Gauss`: adaptive and non-adaptive 2D Gauss integration of the global
@@ -183,8 +187,9 @@ impl BRepGPropGauss {
             out.mass = inertia.mass;
         } else {
             out.mass = 0.0;
-            out.gravity_center = Point3::new(0.0, 0.0, 0.0);
+            out.gravity_center = Point3::default();
         }
+        out.residual_moment = Xyz::default();
         out.inertia = Matrix3::from_columns(
             Xyz::new(inertia.ixx, -inertia.ixy, -inertia.ixz),
             Xyz::new(-inertia.ixy, inertia.iyy, -inertia.iyz),
@@ -193,9 +198,8 @@ impl BRepGPropGauss {
     }
 
     /// `convert(theInertia, theCoeff, theIsByPoint, G, I, Mass)`: the volume result; by
-    /// point the centre is shifted by the coefficients; by plane the mass and centre are
-    /// 0 (as natively: the by-plane branch of the native test is dead); the matrix keeps
-    /// the signs of the sums.
+    /// point the centre is shifted by the coefficients, by plane it keeps `I / Mass` (#732);
+    /// below `EPS_DIM` the static moments are retained in `residual_moment` (#731).
     pub(super) fn convert_volume(
         &self,
         inertia: &Inertia,
@@ -205,23 +209,25 @@ impl BRepGPropGauss {
     ) {
         self.convert_surface(inertia, out);
         if inertia.mass.abs() >= EPS_DIM && by_point {
-            let inv_mass = 1.0 / inertia.mass;
+            let inv = 1.0 / inertia.mass;
             out.gravity_center = Point3::new(
-                coeff[0] + inertia.ix * inv_mass,
-                coeff[1] + inertia.iy * inv_mass,
-                coeff[2] + inertia.iz * inv_mass,
+                coeff[0] + inertia.ix * inv,
+                coeff[1] + inertia.iy * inv,
+                coeff[2] + inertia.iz * inv,
             );
-            out.mass = inertia.mass;
-        } else {
-            out.mass = 0.0;
-            out.gravity_center = Point3::new(0.0, 0.0, 0.0);
+        } else if inertia.mass.abs() < EPS_DIM {
+            out.residual_moment = Xyz::new(inertia.ix, inertia.iy, inertia.iz);
         }
-        out.inertia = Matrix3::from_columns(
-            Xyz::new(inertia.ixx, inertia.ixy, inertia.ixz),
-            Xyz::new(inertia.ixy, inertia.iyy, inertia.iyz),
-            Xyz::new(inertia.ixz, inertia.iyz, inertia.izz),
-        );
+        out.inertia = volume_inertia_matrix(inertia);
     }
+}
+
+fn volume_inertia_matrix(inertia: &Inertia) -> Matrix3 {
+    Matrix3::from_columns(
+        Xyz::new(inertia.ixx, inertia.ixy, inertia.ixz),
+        Xyz::new(inertia.ixy, inertia.iyy, inertia.iyz),
+        Xyz::new(inertia.ixz, inertia.iyz, inertia.izz),
+    )
 }
 
 /// The minimal `|mass|` of a result (`EPS_DIM`).

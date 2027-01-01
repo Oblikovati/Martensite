@@ -23,6 +23,15 @@ struct PointPair {
     second: Point3,
 }
 
+fn lazy_common_vertices<'a>(
+    cache: &'a mut Option<Vec<Vertex>>,
+    (e1, e2): (&Edge, &Edge),
+) -> Result<&'a [Vertex], Failure> {
+    if cache.is_none() {
+        *cache = Some(common_vertices(e1, e2)?);
+    }
+    Ok(cache.as_deref().unwrap_or(&[]))
+}
 /// The vertices common to the two edges (children of the second one found among the
 /// children of the first one).
 fn common_vertices(e1: &Edge, e2: &Edge) -> Result<Vec<Vertex>, Failure> {
@@ -105,9 +114,9 @@ impl SelfIntersect<'_> {
     /// The points and segments of the last pair intersection: false when one is an
     /// intersection of the wire.
     pub(super) fn pair_ok(&self, e1: &Edge, e2: &Edge) -> Result<bool, Failure> {
-        let common = common_vertices(e1, e2)?;
+        let mut common: Option<Vec<Vertex>> = None;
         for p in 1..=self.inter.nb_points()? {
-            if !self.point_ok(&self.inter.point(p)?, (e1, e2), &common)? {
+            if !self.point_ok(&self.inter.point(p)?, (e1, e2), &mut common)? {
                 return Ok(false);
             }
         }
@@ -117,7 +126,7 @@ impl SelfIntersect<'_> {
                 continue;
             }
             let ends = [segment.first_point()?, segment.last_point()?];
-            if !self.segment_ok(&ends, (e1, e2), &common)? {
+            if !self.segment_ok(&ends, (e1, e2), &mut common)? {
                 return Ok(false);
             }
         }
@@ -130,7 +139,7 @@ impl SelfIntersect<'_> {
         &self,
         ip: &IntersectionPoint,
         edges: (&Edge, &Edge),
-        common: &[Vertex],
+        common: &mut Option<Vec<Vertex>>,
     ) -> Result<bool, Failure> {
         if ip.transition_of_first().position_on_curve() != Position::Middle
             && ip.transition_of_second().position_on_curve() != Position::Middle
@@ -138,22 +147,18 @@ impl SelfIntersect<'_> {
             return Ok(true);
         }
         let params = (ip.param_on_first(), ip.param_on_second());
-        // gka: protect against working out of the edge range.
-        let (_, f1, l1) = BRepTool::curve(edges.0)?;
-        let (_, f2, l2) = BRepTool::curve(edges.1)?;
-        let eps = precision::p_confusion();
-        if f1 - params.0 > eps || params.0 - l1 > eps || f2 - params.1 > eps || params.1 - l2 > eps
-        {
+        if out_of_edge_ranges(edges, params)? {
             return Ok(true);
         }
+        let verts = lazy_common_vertices(common, edges)?;
         let pair = self.point_pair(edges, params)?;
-        if at_common_vertex(&pair, common)? {
+        if at_common_vertex(&pair, verts)? {
             return Ok(true);
         }
-        if common.is_empty() {
+        if verts.is_empty() {
             return Ok(false);
         }
-        self.along_chords(&pair, edges, params, common)
+        self.along_chords(&pair, edges, params, verts)
     }
 
     /// The maximum yawn between the two edges: the points of each edge between the
@@ -213,7 +218,7 @@ impl SelfIntersect<'_> {
         &self,
         ends: &[IntersectionPoint; 2],
         edges: (&Edge, &Edge),
-        common: &[Vertex],
+        common: &mut Option<Vec<Vertex>>,
     ) -> Result<bool, Failure> {
         for end in ends {
             let at_ends = end.transition_of_first().position_on_curve() != Position::Middle
@@ -222,8 +227,9 @@ impl SelfIntersect<'_> {
                 // ZZ: two lines are checked for coincidence.
                 return Ok(!self.coincident_lines(ends, edges)?);
             }
+            let verts = lazy_common_vertices(common, edges)?;
             let pair = self.point_pair(edges, (end.param_on_first(), end.param_on_second()))?;
-            if at_common_vertex(&pair, common)? {
+            if at_common_vertex(&pair, verts)? {
                 return Ok(true);
             }
         }
@@ -257,4 +263,11 @@ impl SelfIntersect<'_> {
         }
         Ok(false)
     }
+}
+
+fn out_of_edge_ranges((e1, e2): (&Edge, &Edge), (u1, u2): (f64, f64)) -> Result<bool, Failure> {
+    let (_, f1, l1) = BRepTool::curve(e1)?;
+    let (_, f2, l2) = BRepTool::curve(e2)?;
+    let eps = precision::p_confusion();
+    Ok(f1 - u1 > eps || u1 - l1 > eps || f2 - u2 > eps || u2 - l2 > eps)
 }

@@ -5,12 +5,13 @@ use super::explore::{is_oriented, sub_shapes};
 use super::result::{BRepCheckResult, SharedStatusList, add_status};
 use super::status::BRepCheckStatus;
 use super::wire::{BRepCheckWire, append_under_key, propagate};
+use super::wire_simple_cycle::{count_oriented_wire_edges, detect_simple_wire_cycle};
 use crate::brep_top_adaptor::FacePCurves;
 use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::brep_tools::WireExplorer;
 use martensite_tkbrep::topexp;
-use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex};
+use martensite_tkbrep::topods::{Edge, Face, Shape, Vertex, Wire};
 use martensite_tkbrep::toptools::{IndexedDataMapOfShapeListOfShape, MapOfShape, ShapeMapHasher};
 use martensite_tkernel::ncollection::{DataMap, List};
 use martensite_tkernel::precision;
@@ -177,17 +178,27 @@ struct Walk {
 
 impl Walk {
     fn of(
-        wire: &martensite_tkbrep::topods::Wire,
+        wire: &Wire,
         face: &Face,
         single_edge: Option<&Edge>,
         has_valid_surface: bool,
     ) -> Result<Self, Failure> {
-        if let Some(edge) = single_edge
-            && has_valid_surface
-            && let Some(fast) = Self::single_edge_fast(edge)?
-        {
-            return Ok(fast);
+        if has_valid_surface {
+            if let Some(edge) = single_edge
+                && let Some(fast) = Self::single_edge_fast(edge)?
+            {
+                return Ok(fast);
+            }
+            if single_edge.is_none()
+                && let Some(fast) = Self::simple_cycle_fast(wire)?
+            {
+                return Ok(fast);
+            }
         }
+        Self::with_wire_explorer(wire, face)
+    }
+
+    fn with_wire_explorer(wire: &Wire, face: &Face) -> Result<Self, Failure> {
         let mut explorer = WireExplorer::with_wire_on_face(wire, face)?;
         let first_edge = explorer.current().clone();
         let first_vertex = explorer.current_vertex().clone();
@@ -206,6 +217,21 @@ impl Walk {
             count,
             end_vertex,
         })
+    }
+
+    /// Stack-only walk for $3 \le k \le 16$ direct oriented edges forming a simple
+    /// head-to-tail cycle of pairwise-distinct non-null vertices.
+    fn simple_cycle_fast(wire: &Wire) -> Result<Option<Self>, Failure> {
+        let Some(cycle) = detect_simple_wire_cycle(wire)? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            first_edge: cycle.ordered_edges[0].clone(),
+            first_vertex: cycle.first_vertex,
+            last_edge: cycle.ordered_edges[cycle.count - 1].clone(),
+            count: cycle.count,
+            end_vertex: cycle.end_vertex,
+        }))
     }
 
     /// Direct 1-edge walk bypassing `WireExplorer` map/surface setup when both endpoints
@@ -369,21 +395,15 @@ impl BRepCheckWire {
     fn compute_closed2d(
         &self,
         face: &Face,
-        mut pcurves: Option<&mut FacePCurves>,
+        pcurves: Option<&mut FacePCurves>,
     ) -> Result<BRepCheckStatus, Failure> {
         let wire = self.wire();
-        let mut oriented: usize = 0;
-        let mut only_edge: Option<Edge> = None;
-        for edge in sub_shapes(&wire, ShapeEnum::Edge)? {
-            if is_oriented(&edge) {
-                oriented += 1;
-                only_edge = (oriented == 1).then(|| Edge::unchecked(edge));
-            }
-        }
+        let (oriented, only_edge) = count_oriented_wire_edges(&wire)?;
         if oriented == 0 {
             return Ok(BRepCheckStatus::NoError);
         }
-        let has_valid_surface = pcurves.is_some();
+        let has_valid_surface = pcurves.is_some()
+            || (!face.is_null() && !BRepTool::surface_with_location(face)?.0.is_null());
         let walk = Walk::of(&wire, face, only_edge.as_ref(), has_valid_surface)?;
         if walk.count != oriented {
             return Ok(BRepCheckStatus::NotClosed);
@@ -394,42 +414,61 @@ impl BRepCheckWire {
         if walk.first_vertex.is_null() {
             return Ok(BRepCheckStatus::NotClosed);
         }
-        let (first, last) = walk.uv_ends(face)?;
-        if !is_closed2d_for_periodic_face(
-            face,
-            (&first, &last),
-            &walk.first_vertex,
-            pcurves.as_deref_mut(),
-        )? {
-            return Ok(BRepCheckStatus::NotClosed);
-        }
-        let tol3d: f64 = std_max(
-            BRepTool::vertex_tolerance(&walk.first_vertex)?,
-            BRepTool::vertex_tolerance(&walk.end_vertex)?,
-        );
-        let reference = BRepTool::pnt(&walk.first_vertex)?;
-        let end = BRepTool::pnt(&walk.end_vertex)?;
-        let owned_surface;
-        let surface: &BRepAdaptorSurface = match pcurves {
-            Some(cache) => cache.unrestricted_surface(face)?,
-            None => {
-                owned_surface = BRepAdaptorSurface::with_face(face, false)?;
-                &owned_surface
-            }
-        };
-        let mut status = BRepCheckStatus::NoError;
-        if !is_distance_in_2d_tolerance(surface, &first, &last, tol3d)? {
-            status = BRepCheckStatus::NotClosed;
-        }
-        if !is_distance_in_3d_tolerance(&reference, &end, tol3d) {
-            status = BRepCheckStatus::NotClosed;
-        }
-        Ok(status)
+        walk.check_end_closure(face, pcurves)
     }
 
     /// `myMap(myShape)`.
     pub(super) fn base_own_list(&self) -> Result<SharedStatusList, Failure> {
         self.result_base().own_list()
+    }
+}
+
+impl Walk {
+    fn check_end_closure(
+        &self,
+        face: &Face,
+        mut pcurves: Option<&mut FacePCurves>,
+    ) -> Result<BRepCheckStatus, Failure> {
+        let ends_uv = self.uv_ends(face)?;
+        let cache = pcurves.as_deref_mut();
+        if !is_closed2d_for_periodic_face(
+            face,
+            (&ends_uv.0, &ends_uv.1),
+            &self.first_vertex,
+            cache,
+        )? {
+            return Ok(BRepCheckStatus::NotClosed);
+        }
+        let ok = self.ends_within_tolerances(face, &ends_uv, pcurves)?;
+        Ok(if ok {
+            BRepCheckStatus::NoError
+        } else {
+            BRepCheckStatus::NotClosed
+        })
+    }
+
+    fn ends_within_tolerances(
+        &self,
+        face: &Face,
+        (first, last): &(Point2, Point2),
+        pcurves: Option<&mut FacePCurves>,
+    ) -> Result<bool, Failure> {
+        let tol3d = std_max(
+            BRepTool::vertex_tolerance(&self.first_vertex)?,
+            BRepTool::vertex_tolerance(&self.end_vertex)?,
+        );
+        let reference = BRepTool::pnt(&self.first_vertex)?;
+        let end = BRepTool::pnt(&self.end_vertex)?;
+        let owned;
+        let surface = match pcurves {
+            Some(cache) => cache.unrestricted_surface(face)?,
+            None => {
+                owned = BRepAdaptorSurface::with_face(face, false)?;
+                &owned
+            }
+        };
+        Ok(is_distance_in_2d_tolerance(surface, first, last, tol3d)?
+            && is_distance_in_3d_tolerance(&reference, &end, tol3d))
     }
 }
 

@@ -112,31 +112,46 @@ impl BRepGPropMeshProps {
         transform: Transform3,
         orientation: Orientation,
     ) -> Result<(), Failure> {
-        let inverse = transform.inverted()?;
-        let loc_save = self.base.loc;
+        let (inverse, loc_save) = (transform.inverted()?, self.base.loc);
         self.base.loc.transform(inverse);
         self.perform(mesh, orientation)?;
+        let h_vec = inverse.matrix();
+        if self.base.dim.abs() < 1.0e-20 {
+            self.rotate_zero_mass(h_vec, loc_save);
+            return Ok(());
+        }
+        self.rotate_nonzero_mass(transform, h_vec, loc_save);
+        Ok(())
+    }
+
+    fn rotate_zero_mass(&mut self, h_vec: Matrix3, loc_save: Point3) {
+        self.base.loc = loc_save;
+        self.base.inertia = (h_vec.transposed() * self.base.inertia) * h_vec;
+        if self.base.residual_moment != Xyz::default() {
+            self.base.residual_moment = h_vec.transposed() * self.base.residual_moment;
+        }
+    }
+
+    fn rotate_nonzero_mass(&mut self, transform: Transform3, h_vec: Matrix3, loc_save: Point3) {
         let g0 = self.base.g;
         self.base.g = Point3::from(self.base.g.xyz() + self.base.loc.xyz());
         let mut inertia0: Matrix3 = self.base.inertia;
         if g0.xyz().modulus() > gp::resolution() {
             inertia0 = self.base.inertia - h_operator(self.base.g, self.base.loc, self.base.dim);
         }
-        let h_vec = inverse.matrix();
         inertia0 = (h_vec.transposed() * inertia0) * h_vec;
         self.base.g.transform(transform);
         let g0 = self.base.g;
         self.base.g = Point3::from(self.base.g.xyz() - loc_save.xyz());
         self.base.loc = loc_save;
         self.base.inertia = inertia0 + h_operator(g0, self.base.loc, self.base.dim);
-        Ok(())
     }
 
     /// `Perform(theMesh, theOri)`: three Gauss points per triangle (the second and third
     /// nodes swapped for a REVERSED mesh), about the location; nothing for a null or
-    /// empty mesh; the centre is the static moments themselves when the mass is below
-    /// 1e-20; Standard_OutOfRange for a triangle or node index outside the mesh;
-    /// `props.perform(&mesh, Orientation::Forward)?`.
+    /// empty mesh; the static moments are retained in `residual_moment` (with `g` at the
+    /// origin) when the mass is below 1e-20 (#731); Standard_OutOfRange for a triangle or
+    /// node index outside the mesh; `props.perform(&mesh, Orientation::Forward)?`.
     pub fn perform(
         &mut self,
         mesh: &Handle<Triangulation>,
@@ -171,15 +186,18 @@ impl BRepGPropMeshProps {
         Ok(())
     }
 
-    /// The mass, centre and inertia matrix of the ten sums.
+    /// The mass, centre (or residual static moment below 1e-20) and inertia matrix of
+    /// the ten sums.
     fn store(&mut self, sums: &GPropsSums) {
         self.base.dim = sums[0];
         let dim = self.base.dim;
-        self.base.g = if dim.abs() >= 1.0e-20 {
-            Point3::new(sums[1] / dim, sums[2] / dim, sums[3] / dim)
+        if dim.abs() >= 1.0e-20 {
+            self.base.g = Point3::new(sums[1] / dim, sums[2] / dim, sums[3] / dim);
+            self.base.residual_moment = Xyz::default();
         } else {
-            Point3::new(sums[1], sums[2], sums[3])
-        };
+            self.base.g = Point3::default();
+            self.base.residual_moment = Xyz::new(sums[1], sums[2], sums[3]);
+        }
         self.base.inertia = Matrix3::from_columns(
             Xyz::new(sums[4], -sums[7], -sums[8]),
             Xyz::new(-sums[7], sums[5], -sums[9]),

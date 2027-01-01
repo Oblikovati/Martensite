@@ -126,23 +126,16 @@ impl SelGProps {
     ) -> Result<(), Failure> {
         let frame: Frame = placement_frame(surface.position());
         let r: f64 = surface.radius();
-        let base: &mut GProps = &mut self.base;
-        base.dim = r * (z2 - z1) * (alpha2 - alpha1);
-        let (sa2, sa1, ca2, ca1) = trig(alpha1, alpha2);
-        let ix: f64 = r * (sa2 - sa1) / (alpha2 - alpha1);
-        let iy: f64 = r * (ca1 - ca2) / (alpha2 - alpha1);
-        base.g = local_point(surface.location(), frame, [ix, iy, (z2 + z1) / 2.0]);
-        let icn2: f64 = r * r * (alpha2 - alpha1 + sa2 * ca2 - sa1 * ca1) / 2.0;
-        let isn2: f64 = r * r * (alpha2 - alpha1 - sa2 * ca2 + sa1 * ca1) / 2.0;
-        let iz2: f64 = (alpha2 - alpha1) * (z2 * z2 + z2 * z1 + z1 * z1) / 3.0;
-        let icnsn: f64 = r * r * (sa2 * sa2 - sa1 * sa1) / 2.0;
-        let icnz: f64 = (z2 + z1) * (sa2 - sa1) / 2.0;
-        let isnz: f64 = (z2 + z1) * (ca1 - ca2) / 2.0;
-        let dm = local_inertia(
-            [isn2 + iz2, icn2 + iz2, alpha2 - alpha1],
-            [-icnsn, -icnz, -isnz],
+        let angles = trig(alpha1, alpha2);
+        set_cylinder_centre(
+            &mut self.base,
+            surface,
+            frame,
+            [alpha1, alpha2, z1, z2],
+            angles,
         );
-        assemble_inertia(base, dm, frame, r * (z2 - z1))
+        let dm = cylinder_dm(r, [alpha1, alpha2, z1, z2], angles);
+        assemble_inertia(&mut self.base, dm, frame, r * (z2 - z1))
     }
 
     /// `Perform(S, Alpha1, Alpha2, Z1, Z2)` on a cone patch (Z along the
@@ -158,40 +151,10 @@ impl SelGProps {
         z2: f64,
     ) -> Result<(), Failure> {
         let frame: Frame = placement_frame(surface.position());
-        let t: f64 = surface.semi_angle();
-        let (cnt, snt): (f64, f64) = (martensite_cmath::cos(t), martensite_cmath::sin(t));
-        let r: f64 = surface.ref_radius();
-        let (sn2, sn1, cn2, cn1) = trig(alpha1, alpha2);
-        let auxi1: f64 = r + (z2 + z1) * snt / 2.0;
-        let auxi2: f64 = (z2 * z2 + z1 * z2 + z1 * z1) / 3.0;
-        let base: &mut GProps = &mut self.base;
-        base.dim = (alpha2 - alpha1) * cnt * (z2 - z1) * auxi1;
-        let mut ix: f64 = (r * r + r * (z2 + z1) * snt + snt * auxi2) / auxi1;
-        let iy: f64 = ix * (cn1 - cn2) / (alpha2 - alpha1);
-        ix = ix * (sn2 - sn1) / (alpha2 - alpha1);
-        let iz: f64 = cnt * (r * (z2 + z1) / 2.0 + snt * auxi2) / auxi1;
-        base.g = local_point(surface.location(), frame, [ix, iy, iz]);
-        let r1: f64 = r + z1 * snt;
-        let r2: f64 = r + z2 * snt;
-        let zz: f64 = (z2 - z1) * cnt;
-        let ir2: f64 = zz * snt * (r1 * r1 * r1 + r1 * r1 * r2 + r1 * r2 * r2 + r2 * r2 * r2) / 4.0;
-        let icn2: f64 = ir2 * (alpha2 - alpha1 + cn2 * sn2 - cn1 * sn1) / 2.0;
-        let isn2: f64 = ir2 * (alpha2 - alpha1 + cn2 * sn2 - cn1 * sn1) / 2.0;
-        let iz2: f64 = zz
-            * cnt
-            * cnt
-            * (z2 - z1)
-            * (alpha2 - alpha1)
-            * (r * auxi2 + snt * (z2 * z2 * z2 + z2 * z2 * z1 + z2 * z1 * z1 + z1 * z1 * z1))
-            / 4.0;
-        let icnsn: f64 = ir2 * (cn2 * cn2 - cn1 * cn1);
-        let icnz: f64 = cnt * snt * zz * (r * (z1 + z2) / 2.0 + auxi2) * (sn2 - sn1);
-        let isnz: f64 = cnt * snt * zz * (r * (z1 + z2) / 2.0 + auxi2) * (cn1 - cn2);
-        let dm = local_inertia(
-            [isn2 + iz2, icn2 + iz2, ir2 * (alpha2 - alpha1)],
-            [-icnsn, -icnz, -isnz],
-        );
-        assemble_inertia(base, dm, frame, 1.0)
+        let bounds = [alpha1, alpha2, z1, z2];
+        set_cone_centre(&mut self.base, surface, frame, bounds);
+        let dm = cone_dm(surface, bounds);
+        assemble_inertia(&mut self.base, dm, frame, 1.0)
     }
 
     /// `Perform(S, Teta1, Teta2, Alpha1, Alpha2)` on a sphere patch (longitude
@@ -206,29 +169,10 @@ impl SelGProps {
     ) -> Result<(), Failure> {
         let frame: Frame = placement_frame(surface.position());
         let r: f64 = surface.radius();
-        let (snt2, snt1, cnt2, cnt1) = trig(teta1, teta2);
-        let (snf2, snf1, cnf2, cnf1) = trig(alpha1, alpha2);
-        let base: &mut GProps = &mut self.base;
-        base.dim = r * r * (teta2 - teta1) * (snf2 - snf1);
-        let lat: f64 = alpha2 - alpha1 + snf2 * cnf2 - snf1 * cnf1;
-        let ix: f64 = r * (snt2 - snt1) / (teta2 - teta1) * lat / (snf2 - snf1) / 2.0;
-        let iy: f64 = r * (cnt1 - cnt2) / (teta2 - teta1) * lat / (snf2 - snf1) / 2.0;
-        let iz: f64 = r * (snf2 + snf1) / 2.0;
-        base.g = local_point(surface.location(), frame, [ix, iy, iz]);
-        let ir2: f64 =
-            (cnf2 * snf2 * (cnf2 + 1.0) - cnf1 * snf1 * (cnf1 + 1.0) + alpha2 - alpha1) / 3.0;
-        let icn2: f64 = (teta2 - teta1 + cnt2 * snt2 - cnt1 * snt1) * ir2 / 2.0;
-        let isn2: f64 = (teta2 - teta1 - cnt2 * snt2 + cnt1 * snt1) * ir2 / 2.0;
-        let icnsn: f64 = (snt2 * snt2 - snt1 * snt1) * ir2 / 2.0;
-        let iz2: f64 = (teta2 - teta1) * (snf2 * snf2 * snf2 - snf1 * snf1 * snf1) / 3.0;
-        let cube: f64 = cnf1 * cnf1 * cnf1 - cnf2 * cnf2 * cnf2;
-        let icnz: f64 = (snt2 - snt1) * cube / 3.0;
-        let isnz: f64 = (cnt1 - cnt2) * cube / 3.0;
-        let dm = local_inertia(
-            [isn2 + iz2, icn2 + iz2, ir2 * (teta2 - teta1)],
-            [-icnsn, -icnz, -isnz],
-        );
-        assemble_inertia(base, dm, frame, r * r * r * r)
+        let bounds = [teta1, teta2, alpha1, alpha2];
+        set_sphere_centre(&mut self.base, surface, frame, bounds);
+        let dm = sphere_dm(bounds);
+        assemble_inertia(&mut self.base, dm, frame, r * r * r * r)
     }
 
     /// `Perform(S, Teta1, Teta2, Alpha1, Alpha2)` on a torus patch;
@@ -247,21 +191,139 @@ impl SelGProps {
             surface.axis().direction(),
         ];
         let (rmax, rmin): (f64, f64) = (surface.major_radius(), surface.minor_radius());
-        let (snt2, snt1, cnt2, cnt1) = trig(teta1, teta2);
-        let (snf2, snf1, cnf2, cnf1) = trig(alpha1, alpha2);
-        let base: &mut GProps = &mut self.base;
-        base.dim = rmax * rmin * (teta2 - teta1) * (alpha2 - alpha1);
-        let ring: f64 = rmin * (snf2 - snf1) / (alpha2 - alpha1) + rmax;
-        let ix: f64 = (snt2 - snt1) / (teta2 - teta1) * ring;
-        let iy: f64 = (cnt1 - cnt2) / (teta2 - teta1) * ring;
-        let iz: f64 = rmin * (cnf1 - cnf2) / (alpha2 - alpha1);
-        base.g = local_point(surface.location(), frame, [ix, iy, iz]);
-        let ir2: f64 = rmax * rmax
-            + 2.0 * rmax * rmin * (snf2 - snf1)
-            + rmin * rmin / 2.0 * (snf2 * cnf2 - snf1 * cnf1);
-        let dm = torus_inertia(ir2, [rmax, rmin], [teta1, teta2, alpha1, alpha2]);
-        assemble_inertia(base, dm, frame, rmax * rmin)
+        let bounds = [teta1, teta2, alpha1, alpha2];
+        let ir2: f64 = set_torus_centre(&mut self.base, surface, frame, bounds);
+        let dm = torus_inertia(ir2, [rmax, rmin], bounds);
+        assemble_inertia(&mut self.base, dm, frame, rmax * rmin)
     }
+}
+
+fn set_cylinder_centre(
+    base: &mut GProps,
+    surface: Cylinder3,
+    frame: Frame,
+    [alpha1, alpha2, z1, z2]: [f64; 4],
+    (sa2, sa1, ca2, ca1): (f64, f64, f64, f64),
+) {
+    let r: f64 = surface.radius();
+    base.residual_moment = Xyz::default();
+    base.dim = r * (z2 - z1) * (alpha2 - alpha1);
+    let ix: f64 = r * (sa2 - sa1) / (alpha2 - alpha1);
+    let iy: f64 = r * (ca1 - ca2) / (alpha2 - alpha1);
+    base.g = local_point(surface.location(), frame, [ix, iy, (z2 + z1) / 2.0]);
+}
+
+fn cylinder_dm(
+    r: f64,
+    [alpha1, alpha2, z1, z2]: [f64; 4],
+    (sa2, sa1, ca2, ca1): (f64, f64, f64, f64),
+) -> [[f64; 3]; 3] {
+    let icn2: f64 = r * r * (alpha2 - alpha1 + sa2 * ca2 - sa1 * ca1) / 2.0;
+    let isn2: f64 = r * r * (alpha2 - alpha1 - sa2 * ca2 + sa1 * ca1) / 2.0;
+    let iz2: f64 = (alpha2 - alpha1) * (z2 * z2 + z2 * z1 + z1 * z1) / 3.0;
+    let icnsn: f64 = r * r * (sa2 * sa2 - sa1 * sa1) / 2.0;
+    let icnz: f64 = (z2 + z1) * (sa2 - sa1) / 2.0;
+    let isnz: f64 = (z2 + z1) * (ca1 - ca2) / 2.0;
+    local_inertia(
+        [isn2 + iz2, icn2 + iz2, alpha2 - alpha1],
+        [-icnsn, -icnz, -isnz],
+    )
+}
+
+fn set_cone_centre(
+    base: &mut GProps,
+    surface: Cone3,
+    frame: Frame,
+    [alpha1, alpha2, z1, z2]: [f64; 4],
+) {
+    let t: f64 = surface.semi_angle();
+    let (cnt, snt): (f64, f64) = (martensite_cmath::cos(t), martensite_cmath::sin(t));
+    let r: f64 = surface.ref_radius();
+    let (sn2, sn1, cn2, cn1) = trig(alpha1, alpha2);
+    let auxi1: f64 = r + (z2 + z1) * snt / 2.0;
+    let auxi2: f64 = (z2 * z2 + z1 * z2 + z1 * z1) / 3.0;
+    base.residual_moment = Xyz::default();
+    base.dim = (alpha2 - alpha1) * cnt * (z2 - z1) * auxi1;
+    let mut ix: f64 = (r * r + r * (z2 + z1) * snt + snt * auxi2) / auxi1;
+    let iy: f64 = ix * (cn1 - cn2) / (alpha2 - alpha1);
+    ix = ix * (sn2 - sn1) / (alpha2 - alpha1);
+    let iz: f64 = cnt * (r * (z2 + z1) / 2.0 + snt * auxi2) / auxi1;
+    base.g = local_point(surface.location(), frame, [ix, iy, iz]);
+}
+
+fn cone_dm(surface: Cone3, [alpha1, alpha2, z1, z2]: [f64; 4]) -> [[f64; 3]; 3] {
+    let (t, r) = (surface.semi_angle(), surface.ref_radius());
+    let (cnt, snt) = (martensite_cmath::cos(t), martensite_cmath::sin(t));
+    let ((sn2, sn1, cn2, cn1), auxi2) = (trig(alpha1, alpha2), (z2 * z2 + z1 * z2 + z1 * z1) / 3.0);
+    let (r1, r2, zz) = (r + z1 * snt, r + z2 * snt, (z2 - z1) * cnt);
+    let ir2 = zz * snt * (r1 * r1 * r1 + r1 * r1 * r2 + r1 * r2 * r2 + r2 * r2 * r2) / 4.0;
+    let icn2 = ir2 * (alpha2 - alpha1 + cn2 * sn2 - cn1 * sn1) / 2.0;
+    let z_quart = z2 * z2 * z2 + z2 * z2 * z1 + z2 * z1 * z1 + z1 * z1 * z1;
+    let iz2 = zz * cnt * cnt * (z2 - z1) * (alpha2 - alpha1) * (r * auxi2 + snt * z_quart) / 4.0;
+    let arm = cnt * snt * zz * (r * (z1 + z2) / 2.0 + auxi2);
+    let off = [
+        -ir2 * (cn2 * cn2 - cn1 * cn1),
+        -(arm * (sn2 - sn1)),
+        -(arm * (cn1 - cn2)),
+    ];
+    local_inertia([icn2 + iz2, icn2 + iz2, ir2 * (alpha2 - alpha1)], off)
+}
+
+fn set_sphere_centre(
+    base: &mut GProps,
+    surface: Sphere3,
+    frame: Frame,
+    [teta1, teta2, alpha1, alpha2]: [f64; 4],
+) {
+    let r: f64 = surface.radius();
+    let (snt2, snt1, cnt2, cnt1) = trig(teta1, teta2);
+    let (snf2, snf1, cnf2, cnf1) = trig(alpha1, alpha2);
+    base.residual_moment = Xyz::default();
+    base.dim = r * r * (teta2 - teta1) * (snf2 - snf1);
+    let lat: f64 = alpha2 - alpha1 + snf2 * cnf2 - snf1 * cnf1;
+    let ix: f64 = r * (snt2 - snt1) / (teta2 - teta1) * lat / (snf2 - snf1) / 2.0;
+    let iy: f64 = r * (cnt1 - cnt2) / (teta2 - teta1) * lat / (snf2 - snf1) / 2.0;
+    let iz: f64 = r * (snf2 + snf1) / 2.0;
+    base.g = local_point(surface.location(), frame, [ix, iy, iz]);
+}
+
+fn sphere_dm([teta1, teta2, alpha1, alpha2]: [f64; 4]) -> [[f64; 3]; 3] {
+    let (snt2, snt1, cnt2, cnt1) = trig(teta1, teta2);
+    let (snf2, snf1, cnf2, cnf1) = trig(alpha1, alpha2);
+    let ir2: f64 =
+        (cnf2 * snf2 * (cnf2 + 1.0) - cnf1 * snf1 * (cnf1 + 1.0) + alpha2 - alpha1) / 3.0;
+    let icn2: f64 = (teta2 - teta1 + cnt2 * snt2 - cnt1 * snt1) * ir2 / 2.0;
+    let isn2: f64 = (teta2 - teta1 - cnt2 * snt2 + cnt1 * snt1) * ir2 / 2.0;
+    let icnsn: f64 = (snt2 * snt2 - snt1 * snt1) * ir2 / 2.0;
+    let iz2: f64 = (teta2 - teta1) * (snf2 * snf2 * snf2 - snf1 * snf1 * snf1) / 3.0;
+    let cube: f64 = cnf1 * cnf1 * cnf1 - cnf2 * cnf2 * cnf2;
+    let icnz: f64 = (snt2 - snt1) * cube / 3.0;
+    let isnz: f64 = (cnt1 - cnt2) * cube / 3.0;
+    local_inertia(
+        [isn2 + iz2, icn2 + iz2, ir2 * (teta2 - teta1)],
+        [-icnsn, -icnz, -isnz],
+    )
+}
+
+fn set_torus_centre(
+    base: &mut GProps,
+    surface: Torus3,
+    frame: Frame,
+    [teta1, teta2, alpha1, alpha2]: [f64; 4],
+) -> f64 {
+    let (rmax, rmin): (f64, f64) = (surface.major_radius(), surface.minor_radius());
+    let (snt2, snt1, cnt2, cnt1) = trig(teta1, teta2);
+    let (snf2, snf1, cnf2, cnf1) = trig(alpha1, alpha2);
+    base.residual_moment = Xyz::default();
+    base.dim = rmax * rmin * (teta2 - teta1) * (alpha2 - alpha1);
+    let ring: f64 = rmin * (snf2 - snf1) / (alpha2 - alpha1) + rmax;
+    let ix: f64 = (snt2 - snt1) / (teta2 - teta1) * ring;
+    let iy: f64 = (cnt1 - cnt2) / (teta2 - teta1) * ring;
+    let iz: f64 = rmin * (cnf1 - cnf2) / (alpha2 - alpha1);
+    base.g = local_point(surface.location(), frame, [ix, iy, iz]);
+    rmax * rmax
+        + 2.0 * rmax * rmin * (snf2 - snf1)
+        + rmin * rmin / 2.0 * (snf2 * cnf2 - snf1 * cnf1)
 }
 
 /// The local inertia `Dm` shared by the torus surface and solid: the angular

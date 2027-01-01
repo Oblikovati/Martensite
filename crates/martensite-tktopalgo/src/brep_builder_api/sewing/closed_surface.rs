@@ -8,7 +8,9 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::Geom2dCurve;
 use martensite_tkg2d::geom2d::native::{std_max, std_min};
 use martensite_tkg2d::geom2d_adaptor::Geom2dAdaptorCurve;
-use martensite_tkg3d::geom::{GeomOffsetSurface, GeomRectangularTrimmedSurface, GeomSurface};
+use martensite_tkg3d::geom::{
+    GeomOffsetSurface, GeomPlane, GeomRectangularTrimmedSurface, GeomSurface,
+};
 use martensite_tkgeombase::bnd_lib::Add2dCurve;
 use martensite_tkmath::bnd::BoundingBox2;
 use martensite_tkmath::gp::{Point2, Point3};
@@ -148,6 +150,32 @@ impl BRepBuilderAPISewing {
     }
 }
 
+fn is_direction_closed(s: &dyn GeomSurface, direction: ClosedDirection) -> Result<bool, Failure> {
+    match direction {
+        ClosedDirection::U => s.is_u_closed(),
+        ClosedDirection::V => s.is_v_closed(),
+    }
+}
+
+fn closed_by_edge_isos(
+    surf: &Handle<dyn GeomSurface>,
+    s: &dyn GeomSurface,
+    edge: &Shape,
+    location: &Location,
+    direction: ClosedDirection,
+) -> Result<bool, Failure> {
+    let found = BRepTool::curve_on_surface(&topods::edge(edge)?, surf, location)?;
+    let Some(c) = found.pcurve.get() else {
+        return Ok(false);
+    };
+    is_closed_by_isos(
+        s,
+        c,
+        (found.first, found.last),
+        direction == ClosedDirection::V,
+    )
+}
+
 /// The recursion of `IsUClosedSurface` and `IsVClosedSurface`.
 fn closed_surface(
     surf: &Handle<dyn GeomSurface>,
@@ -161,23 +189,13 @@ fn closed_surface(
     let s = surf
         .get()
         .ok_or_else(|| super::failures::null_object("IsUClosedSurface: null surface"))?;
-    let closed = match direction {
-        ClosedDirection::U => s.is_u_closed()?,
-        ClosedDirection::V => s.is_v_closed()?,
-    };
-    if closed {
+    if surf.downcast_ref::<GeomPlane>().is_some() {
+        return Ok(false);
+    }
+    if is_direction_closed(s, direction)? {
         return Ok(true);
     }
-    let found = BRepTool::curve_on_surface(&topods::edge(edge)?, surf, location)?;
-    let Some(c) = found.pcurve.get() else {
-        return Ok(false);
-    };
-    is_closed_by_isos(
-        s,
-        c,
-        (found.first, found.last),
-        direction == ClosedDirection::V,
-    )
+    closed_by_edge_isos(surf, s, edge, location, direction)
 }
 
 /// The 2d box of a p-curve and which of its sides is the longer.
