@@ -22,7 +22,7 @@ martensite-tksolve = { path = "../martensite-tksolve", version = "0.2.0", featur
 
 [dev-dependencies]
 martensite-tkbo = { path = "../martensite-tkbo", version = "0.10.0" }
-martensite-tkgeombase = { path = "../martensite-tkgeombase", version = "0.5.0" }
+martensite-tkgeombase = { path = "../martensite-tkgeombase", version = "0.6.0" }
 martensite-tkoffset = { path = "../martensite-tkoffset" }
 martensite-tkprim = { path = "../martensite-tkprim", version = "0.5.0" }
 martensite-tktopalgo = { path = "../martensite-tktopalgo", version = "0.6.0" }
