@@ -35,12 +35,7 @@ impl BRepMeshDataStructureOfDelaun {
     }
     /// Append before registering adjacent pairs, retaining partial changes on failure; `mesh.add_element(&triangle)?`.
     pub fn add_element(&self, element: &BRepMeshTriangle) -> Result<i32, Failure> {
-        let mut state = self.connectivity.write();
-        state.elements.append(*element);
-        let index = state.elements.length();
-        state.element_domain.add(index);
-        state.attach_element(index, element)?;
-        Ok(index)
+        self.connectivity.write().append_and_attach_element(element)
     }
     /// Replace a triangle at its zero-based backing offset; `mesh.substitute_element(1,&triangle)?`.
     pub fn substitute_element(
@@ -133,7 +128,11 @@ impl DelaunConnectivity {
             .map_err(|e| e.into_failure("BRepMesh_DataStructureOfDelaun replacement"))? = element;
         Ok(())
     }
-    fn attach_element(&mut self, index: i32, element: &BRepMeshTriangle) -> Result<(), Failure> {
+    pub(super) fn attach_element(
+        &mut self,
+        index: i32,
+        element: &BRepMeshTriangle,
+    ) -> Result<(), Failure> {
         for edge in element.edges {
             self.links.change_from_index(edge as usize)?.append(index)?;
         }

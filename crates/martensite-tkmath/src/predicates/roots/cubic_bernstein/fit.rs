@@ -276,7 +276,7 @@ fn affine_displacement(
     weights
         .iter()
         .zip(&stations[1..])
-        .fold(DyadicBound::new(0.into(), 0), |sum, (weight, station)| {
+        .fold(DyadicBound::new(0, 0), |sum, (weight, station)| {
             sum.sum(&weight.product(&station[axis].difference(origin)))
         })
 }
@@ -319,7 +319,7 @@ fn exact_weights(values: &[ExactRows; 3], order: usize) -> [ExactRatio; 4] {
 }
 
 fn complete_weights(weights: [ExactRatio; 3], order: usize) -> [ExactRatio; 4] {
-    let basis_sum = DyadicBound::new(u8::from(order == 0).into(), 0);
+    let basis_sum = DyadicBound::new(u8::from(order == 0), 0);
     // A finite coefficient and every stored cubic evaluation have power-of-two denominators.
     // Align their grids directly to avoid general rational reduction of the same weights.
     let first = weights.iter().fold(basis_sum, |sum, weight| {

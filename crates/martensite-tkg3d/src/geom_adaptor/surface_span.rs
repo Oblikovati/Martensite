@@ -37,8 +37,24 @@ impl Snapped {
 /// The snapping at the head of EvalD1..EvalDN: `|U - UFirst| <= TolU` first, then
 /// `|U - ULast| <= TolU`, likewise in V; `snap(&state, u, v)`.
 pub(super) fn snap(state: &SurfaceState, u: f64, v: f64) -> Snapped {
-    let (u_side, snapped_u) = side(u, (state.u_first, state.u_last), state.tol_u);
-    let (v_side, snapped_v) = side(v, (state.v_first, state.v_last), state.tol_v);
+    snap_bounds(
+        u,
+        v,
+        (state.u_first, state.u_last, state.v_first, state.v_last),
+        (state.tol_u, state.tol_v),
+    )
+}
+
+/// Snaps `(u, v)` against explicit adaptor bounds and tolerances.
+#[inline]
+pub(super) fn snap_bounds(
+    u: f64,
+    v: f64,
+    (u_first, u_last, v_first, v_last): (f64, f64, f64, f64),
+    (tol_u, tol_v): (f64, f64),
+) -> Snapped {
+    let (u_side, snapped_u) = side(u, (u_first, u_last), tol_u);
+    let (v_side, snapped_v) = side(v, (v_first, v_last), tol_v);
     Snapped {
         u: snapped_u,
         v: snapped_v,

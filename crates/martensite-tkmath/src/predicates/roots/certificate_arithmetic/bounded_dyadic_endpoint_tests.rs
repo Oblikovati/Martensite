@@ -8,14 +8,11 @@ fn original_divide(
 ) -> Checked<Interval> {
     arithmetic.charge()?;
     arithmetic.positive_denominator(&b.lower)?;
-    let pairs = [
-        (&a.lower, &b.lower),
-        (&a.lower, &b.upper),
-        (&a.upper, &b.lower),
-        (&a.upper, &b.upper),
-    ];
-    let [a, b, c, d] =
-        pairs.map(|(a, b)| arithmetic.rounded(&(a * &arithmetic.unit), &(a * &arithmetic.unit), b));
+    let shift = usize::from(arithmetic.fractional_bits());
+    let [al, au] = [a.lower.to_bigint() << shift, a.upper.to_bigint() << shift];
+    let [bl, bu] = [b.lower.to_bigint(), b.upper.to_bigint()];
+    let pairs = [(&al, &bl), (&al, &bu), (&au, &bl), (&au, &bu)];
+    let [a, b, c, d] = pairs.map(|(num, den)| arithmetic.rounded_big(num, num, den));
     let bounds = [a?, b?, c?, d?];
     let lower = bounds
         .iter()
@@ -32,7 +29,7 @@ fn original_divide(
     checked(lower, upper)
 }
 
-fn interval(lower: impl Into<BigInt>, upper: impl Into<BigInt>) -> Interval {
+fn interval(lower: impl Into<DyadicInt>, upper: impl Into<DyadicInt>) -> Interval {
     Interval {
         lower: lower.into(),
         upper: upper.into(),
@@ -50,8 +47,8 @@ fn endpoint_division_matches_four_corner_results_and_refusal_order() {
         let mut new_cancel = || false;
         let mut old = Arithmetic::new(options, &mut old_cancel);
         let mut new = Arithmetic::new(options, &mut new_cancel);
-        let smaller = BigInt::from(1) << 16_383usize;
-        let larger = BigInt::from(1) << 16_390usize;
+        let smaller = DyadicInt::from(1) << 16_383usize;
+        let larger = DyadicInt::from(1) << 16_390usize;
         for a in [
             interval(-7, -2),
             interval(-2, 7),
@@ -122,7 +119,7 @@ fn endpoint_products_match_all_four_corners_across_signs() {
             let upper = BigInt::from(*products.iter().max().unwrap());
             assert_eq!(
                 arithmetic.multiply(&interval(alo, ahi), &interval(blo, bhi)),
-                rounded_shift(&lower, &upper, usize::from(options.fractional_bits)),
+                rounded_shift_big(&lower, &upper, usize::from(options.fractional_bits)),
             );
         }
     }

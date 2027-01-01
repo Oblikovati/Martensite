@@ -31,10 +31,10 @@ use martensite_tkmath::predicates::roots::metric_bounds::{
     CertifiedCylindricalProfile, CertifiedCylindricalStorage, CertifiedCylindricalTrim,
     CylindricalDepthFailure, CylindricalFluxError, CylindricalFluxOptions, CylindricalFluxQuery,
     CylindricalFluxSpan, CylindricalLiftError, CylindricalProfileError, CylindricalProfileInterval,
-    CylindricalProfileQuery, CylindricalStorageError, CylindricalStorageLimits,
-    CylindricalStorageQuery, CylindricalTrimError, CylindricalTrimQuery, CylindricalTrimWorkspace,
+    CylindricalProfileQuery, CylindricalSpanWorkspace, CylindricalStorageError,
+    CylindricalStorageLimits, CylindricalStorageQuery, CylindricalTrimError, CylindricalTrimQuery,
     MetricBezier, certify_cylindrical_boundary_flux, certify_cylindrical_depths,
-    certify_cylindrical_lift, certify_cylindrical_profile, certify_cylindrical_storage,
+    certify_cylindrical_lift,
 };
 use std::collections::BTreeMap;
 
@@ -183,11 +183,19 @@ pub(super) fn certify_with_cancel(
     let indexed = index(bindings)?;
     capture::caps(request, &indexed)?;
     let authored = authored_index(original)?;
-    request
-        .loops
-        .iter()
-        .flatten()
-        .map(|piece| certify_span(request, piece, &indexed, &authored, &mut cancelled))
+    let mut workspace = CylindricalSpanWorkspace::default();
+    let pieces = request.loops.iter().flatten();
+    pieces
+        .map(|p| {
+            certify_span(
+                request,
+                p,
+                &indexed,
+                &authored,
+                &mut workspace,
+                &mut cancelled,
+            )
+        })
         .collect()
 }
 
@@ -208,13 +216,14 @@ fn certify_span(
     piece: &AuthoredPiece,
     bindings: &Bindings<'_>,
     authored: &BTreeMap<SurfaceCurveId, &[[f64; 2]]>,
+    ws: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<StoredProof, StorageFailure> {
     let curves = captured_span(piece, bindings)?;
     let borrowed = [&curves[0], &curves[1]];
-    let reference = reference_proofs(request, piece.span, borrowed, authored, &mut *cancelled)?;
-    let trims = trims::certify(request, piece, borrowed, bindings, cancelled)?;
-    let cap_profile = cap_profile::certify(request, piece, borrowed[0], &mut *cancelled)?;
+    let reference = reference_proofs(request, piece.span, borrowed, authored, ws, &mut *cancelled)?;
+    let trims = trims::certify(request, piece, borrowed, bindings, ws, cancelled)?;
+    let cap_profile = cap_profile::certify(request, piece, borrowed[0], ws, &mut *cancelled)?;
     let cap_lift = prove_cap_lift(piece.span, [&reference.profile, &cap_profile], cancelled)?;
     Ok(reference.finish(piece.span, trims, cap_profile, cap_lift))
 }
@@ -228,13 +237,14 @@ fn reference_proofs(
     span: CurveSpan,
     curves: [&OwnedCurve; 2],
     authored: &BTreeMap<SurfaceCurveId, &[[f64; 2]]>,
+    workspace: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<StoredReference, StorageFailure> {
     let first_key = key(span, HistoryRole::FirstDepthEdge);
-    let certificate = prove_captured(request, first_key, curves, &mut *cancelled)?;
+    let certificate = prove_captured(request, first_key, curves, workspace, &mut *cancelled)?;
     let depths = prove_depths(request, first_key, &certificate)?;
     let source = source_for_span(authored, span)?;
-    let profile = prove_profile(request, span, curves[0], source, cancelled)?;
+    let profile = prove_profile(request, span, curves[0], source, workspace, cancelled)?;
     Ok(StoredReference {
         certificate,
         depths,
@@ -302,6 +312,7 @@ fn prove_captured(
     request: &Request,
     key: BindingKey,
     curves: [&OwnedCurve; 2],
+    workspace: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<CertifiedCylindricalStorage, StorageFailure> {
     let query = CylindricalStorageQuery {
@@ -310,10 +321,12 @@ fn prove_captured(
         limits: CylindricalStorageLimits::uniform(storage_share(request.tolerance)),
         options: Default::default(),
     };
-    certify_cylindrical_storage(query, cancelled).map_err(|cause| StorageFailure {
-        key,
-        cause: StorageCause::Certificate(Box::new(cause)),
-    })
+    workspace
+        .certify_storage(query, cancelled)
+        .map_err(|cause| StorageFailure {
+            key,
+            cause: StorageCause::Certificate(Box::new(cause)),
+        })
 }
 
 pub(in crate::surface_sketch::wrapped_profile) fn key(

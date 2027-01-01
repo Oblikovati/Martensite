@@ -3,11 +3,11 @@ use super::{BRepMeshVertex, DegreeOfFreedom};
 use crate::brep_mesh_data::MeshAllocator;
 use martensite_tkernel::{
     impl_transient,
-    ncollection::{BaseAllocator, CellFilter, Shared},
+    ncollection::{BaseAllocator, CellFilter, DynamicArray, Shared},
     standard::{Failure, Handle, SharedState, StandardTransient},
 };
 use martensite_tkmath::gp::Xy;
-mod inspector;
+pub(crate) mod inspector;
 mod operations;
 mod slot_reference;
 pub use inspector::{
@@ -39,31 +39,30 @@ impl BRepMeshVertexTool {
     fn from_selector(allocator: &MeshAllocator, mut selector: BRepMeshVertexInspector) -> Self {
         let tolerance = martensite_tkernel::precision::confusion();
         selector.set_tolerances(tolerance, tolerance);
-        let vertices = selector.change_vertices();
+        let vertices = selector.shared_vertices_slot();
+        let filter = CellFilter::with_allocator(tolerance + 0.05 * tolerance, arena_opt(allocator));
         Self {
             allocator: allocator.clone(),
             vertices,
             state: SharedState::new(VertexToolState {
-                filter: CellFilter::with_allocator(
-                    tolerance + 0.05 * tolerance,
-                    allocator
-                        .get()
-                        .map(|_| BaseAllocator::from_handle(allocator)),
-                ),
+                filter,
                 selector,
                 tolerance: [tolerance; 2],
             }),
         }
     }
+    #[inline]
+    pub(crate) fn with_vertices_read<R>(
+        &self,
+        f: impl FnOnce(&DynamicArray<BRepMeshVertex>) -> R,
+    ) -> R {
+        let collection = self.vertices.read();
+        f(&collection.read())
+    }
     /// Reset uniform cells before clearing vertices; `tool.set_cell_size(0.1)?`.
     pub fn set_cell_size(&self, size: f64) -> Result<(), Failure> {
         let mut state = self.state.write();
-        state.filter.reset(
-            size,
-            self.allocator
-                .get()
-                .map(|_| BaseAllocator::from_handle(&self.allocator)),
-        )?;
+        state.filter.reset(size, arena_opt(&self.allocator))?;
         state.selector.clear();
         Ok(())
     }
@@ -73,12 +72,7 @@ impl BRepMeshVertexTool {
             .map_err(|e| e.into_failure("BRepMesh_VertexTool"))?;
         sizes.as_mut_slice().copy_from_slice(&[first, second]);
         let mut state = self.state.write();
-        state.filter.reset_sizes(
-            &sizes,
-            self.allocator
-                .get()
-                .map(|_| BaseAllocator::from_handle(&self.allocator)),
-        );
+        state.filter.reset_sizes(&sizes, arena_opt(&self.allocator));
         state.selector.clear();
         Ok(())
     }
@@ -110,24 +104,18 @@ impl BRepMeshVertexTool {
     /// Read a one-based stored vertex; `tool.find_key(1)?`.
     #[inline]
     pub fn find_key(&self, index: i32) -> Result<BRepMeshVertex, Failure> {
-        let collection = self.vertices.read();
-        inspector::read_initialized_vertex(&collection, index)
+        self.with_vertices_read(|arr| inspector::read_vertex_from_array(arr, index))
     }
     /// Read three one-based stored vertices under a single lock acquisition.
     #[inline]
     pub(crate) fn find_keys_3(&self, indices: [i32; 3]) -> Result<[BRepMeshVertex; 3], Failure> {
-        let collection = self.vertices.read();
-        let guard = collection.read();
-        let v0 = *guard
-            .value(indices[0].wrapping_sub(1))
-            .map_err(inspector::vertex_array_failure)?;
-        let v1 = *guard
-            .value(indices[1].wrapping_sub(1))
-            .map_err(inspector::vertex_array_failure)?;
-        let v2 = *guard
-            .value(indices[2].wrapping_sub(1))
-            .map_err(inspector::vertex_array_failure)?;
-        Ok([v0, v1, v2])
+        self.with_vertices_read(|arr| {
+            Ok([
+                inspector::read_vertex_from_array(arr, indices[0])?,
+                inspector::read_vertex_from_array(arr, indices[1])?,
+                inspector::read_vertex_from_array(arr, indices[2])?,
+            ])
+        })
     }
     /// Retain a const reference to the current collection slot; `tool.find_key_reference(1)?`.
     pub fn find_key_reference(&self, index: i32) -> Result<VertexSlotRead, Failure> {
@@ -135,7 +123,7 @@ impl BRepMeshVertexTool {
     }
     /// Return allocated slots, including deleted vertices; `tool.extent()`.
     pub fn extent(&self) -> i32 {
-        self.vertices.read().read().length()
+        self.with_vertices_read(DynamicArray::length)
     }
     /// Test the native storage extent; `tool.is_empty()`.
     pub fn is_empty(&self) -> bool {
@@ -151,26 +139,32 @@ impl BRepMeshVertexTool {
     }
     pub(crate) fn reset_for_reuse(&self) {
         let tolerance = martensite_tkernel::precision::confusion();
-        let arena = self
-            .allocator
-            .get()
-            .map(|_| BaseAllocator::from_handle(&self.allocator));
+        let arena = arena_opt(&self.allocator);
         let cell = tolerance + 0.05 * tolerance;
         let mut state = self.state.write();
-        if state.filter.reset(cell, arena.clone()).is_err()
-            && let Ok(mut sizes) = martensite_tkernel::ncollection::Array1::with_bounds(0, 1)
-        {
-            sizes.as_mut_slice().fill(cell);
-            state.filter.reset_sizes(&sizes, arena);
-        }
+        reset_filter_cell(&mut state.filter, cell, arena);
         state.selector.reset_for_reuse();
         state.selector.set_tolerances(tolerance, tolerance);
         state.tolerance = [tolerance; 2];
     }
 }
-fn allocator_resource(allocator: &MeshAllocator) -> BaseAllocator {
+fn reset_filter_cell(
+    filter: &mut CellFilter<BRepMeshVertexInspector>,
+    cell: f64,
+    arena: Option<BaseAllocator>,
+) {
+    if filter.reset(cell, arena.clone()).is_err()
+        && let Ok(mut sizes) = martensite_tkernel::ncollection::Array1::with_bounds(0, 1)
+    {
+        sizes.as_mut_slice().fill(cell);
+        filter.reset_sizes(&sizes, arena);
+    }
+}
+fn arena_opt(allocator: &MeshAllocator) -> Option<BaseAllocator> {
     allocator
         .get()
         .map(|_| BaseAllocator::from_handle(allocator))
-        .unwrap_or_else(BaseAllocator::common)
+}
+fn allocator_resource(allocator: &MeshAllocator) -> BaseAllocator {
+    arena_opt(allocator).unwrap_or_else(BaseAllocator::common)
 }

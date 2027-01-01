@@ -157,11 +157,7 @@ fn minimum_x(
         .flat_map(|span| span.iter().map(|point| point[0]))
     {
         let value = arithmetic.scalar(x)?;
-        minimum = Some(
-            minimum.map_or(value.lower.clone(), |old: num_bigint::BigInt| {
-                old.min(value.lower)
-            }),
-        );
+        minimum = Some(minimum.map_or(value.lower.clone(), |old: DyadicInt| old.min(value.lower)));
     }
     let lower = minimum.ok_or_else(|| binding_failure("nonempty original filled material"))?;
     Ok(Interval {

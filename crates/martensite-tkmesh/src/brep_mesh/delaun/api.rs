@@ -31,6 +31,7 @@ impl BRepMeshDelaun {
             initialized_circles: false,
             scratch_loop: super::triangle_build::loop_edges(),
             scratch_candidates: Vec::with_capacity(8),
+            scratch_cavity: super::cavity::CavityScratch::default(),
         }
     }
 
@@ -85,6 +86,7 @@ impl BRepMeshDelaun {
         self.initialized_circles = false;
         self.scratch_loop.clear(false);
         self.scratch_candidates.clear();
+        self.scratch_cavity.reset_for_reuse();
         self.perform(indices, cells)
     }
 
@@ -96,6 +98,7 @@ impl BRepMeshDelaun {
         self.initialized_circles = false;
         self.scratch_loop.clear(false);
         self.scratch_candidates.clear();
+        self.scratch_cavity.reset_for_reuse();
     }
 
     /// `Init(theVertices)`: adds the vertices to the structure, then triangulates them;
@@ -135,16 +138,36 @@ impl BRepMeshDelaun {
         forward: bool,
         boundary: &mut super::triangle_build::LoopEdges,
     ) -> Result<Sequence<i32>, Failure> {
-        let mut steps = boundary.extent() as i32;
+        let steps = boundary.extent() as i32;
+        let (first, pivot, mut polygon) = self.seed_walk_loop(first_edge, forward, boundary)?;
+        self.advance_walk_loop((first, pivot, first_edge), steps, boundary, &mut polygon)?;
+        Ok(polygon)
+    }
+
+    fn seed_walk_loop(
+        &self,
+        first_edge: i32,
+        forward: bool,
+        boundary: &mut super::triangle_build::LoopEdges,
+    ) -> Result<(i32, i32, Sequence<i32>), Failure> {
         let edge = self.get_edge(first_edge)?;
         let (mut first, mut pivot) = (edge.first_node(), edge.last_node());
-        let mut polygon = Sequence::default();
         if !forward {
             std::mem::swap(&mut first, &mut pivot);
         }
+        let mut polygon = Sequence::default();
         polygon.append(if forward { first_edge } else { -first_edge });
         boundary.unbind(&first_edge);
-        let mut edge_id = first_edge;
+        Ok((first, pivot, polygon))
+    }
+
+    fn advance_walk_loop(
+        &self,
+        (first, mut pivot, mut edge_id): (i32, i32, i32),
+        mut steps: i32,
+        boundary: &mut super::triangle_build::LoopEdges,
+        polygon: &mut Sequence<i32>,
+    ) -> Result<(), Failure> {
         while pivot != first {
             if let Some((next, link)) = self.next_loop_link(pivot, edge_id, boundary)? {
                 polygon.append(link);
@@ -156,7 +179,7 @@ impl BRepMeshDelaun {
             }
             steps -= 1;
         }
-        Ok(polygon)
+        Ok(())
     }
 
     /// The first link around `pivot`, other than `edge_id`, still in the boundary, with

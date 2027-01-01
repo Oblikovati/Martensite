@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Storage bounds in the support's local cylinder chart; no topology or angular claim (#418).
-mod admission;
+pub(in crate::predicates::roots::metric_bounds) mod admission;
 mod contact_prefix;
 mod error;
-mod proof;
+pub(in crate::predicates::roots::metric_bounds) mod proof;
 mod radial_slice;
 mod radial_sweep;
 #[cfg(test)]
 mod tests;
-mod types;
+pub(in crate::predicates::roots::metric_bounds) mod types;
 
 use super::MetricBezier;
 use crate::predicates::roots::certificate_arithmetic::{
@@ -67,7 +67,7 @@ fn execute(
     ))
 }
 
-fn capture(
+pub(in crate::predicates::roots::metric_bounds) fn capture(
     source: MetricBezier<'_, 3>,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Result<[Vec<Interval>; 4], BoundedArithmeticFailure> {
@@ -84,7 +84,9 @@ fn capture(
     Ok(result)
 }
 
-fn arithmetic_policy(options: CylindricalStorageOptions) -> ArithmeticPolicy {
+pub(in crate::predicates::roots::metric_bounds) fn arithmetic_policy(
+    options: CylindricalStorageOptions,
+) -> ArithmeticPolicy {
     ArithmeticPolicy {
         fractional_bits: options.fractional_bits,
         max_operations: options.max_operations,

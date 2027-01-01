@@ -62,6 +62,7 @@ pub use update::{
     update, update_comp_solid, update_compound, update_edge, update_face, update_face_uv_points,
     update_shell, update_solid, update_vertex, update_wire,
 };
+pub(crate) use uv_bounds::uv_bounds_on_surface;
 pub use uv_bounds::{
     UVBounds, add_uv_bounds, add_uv_bounds_of_edge, add_uv_bounds_of_wire, uv_bounds,
     uv_bounds_of_edge, uv_bounds_of_wire,

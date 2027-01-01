@@ -1,5 +1,5 @@
 //! The vertex-vertex step of `BRepExtrema_DistShapeShape`.
-use super::BRepExtremaDistShapeShape;
+use super::DistOutput;
 use super::tasks::{TaskSolution, index_bands, lock, run_tasks, task_ranges};
 use crate::brep_extrema::solution_elem::on_vertex;
 use martensite_tkbrep::brep::BRepTool;
@@ -58,16 +58,18 @@ impl VertexTask<'_> {
     }
 }
 
-impl BRepExtremaDistShapeShape {
+impl DistOutput {
     /// `DistanceVertVert(theMap1, theMap2, theRange)`: the vertex pairs of both shapes in
     /// bands of the first map (at least 10 vertices a band), one task per band; then the
     /// task results in order lower the reference (an equal one within the deflection is
     /// appended and replaces the reference). False when the progress is stopped.
     pub(super) fn distance_vert_vert(
         &mut self,
+        (map1, map2): (&IndexedMapOfShape, &IndexedMapOfShape),
+        (eps, is_multi_thread): (f64, bool),
         range: &ProgressRange<'_>,
     ) -> Result<bool, Failure> {
-        let bands: Vec<(i32, i32)> = index_bands(self.maps1.vertices.extent() as i32, 10);
+        let bands: Vec<(i32, i32)> = index_bands(map1.extent() as i32, 10);
         let dist_scope = ProgressScope::unnamed(range, 1.0, false);
         let functor_range = dist_scope.next(1.0);
         let scope = ProgressScope::with_literal(
@@ -79,12 +81,12 @@ impl BRepExtremaDistShapeShape {
         let ranges = task_ranges(&scope, bands.len());
         let solutions: Vec<Mutex<TaskSolution>> = bands.iter().map(|_| Mutex::default()).collect();
         let task = VertexTask {
-            map1: &self.maps1.vertices,
-            map2: &self.maps2.vertices,
-            eps: self.my_eps,
-            start_dist: self.my_dist_ref,
+            map1,
+            map2,
+            eps,
+            start_dist: self.dist_ref,
         };
-        run_tasks(bands.len() as i32, self.my_is_multi_thread, |index| {
+        run_tasks(bands.len() as i32, is_multi_thread, |index| {
             let i = index as usize;
             task.run(bands[i], &lock(&ranges[i]), &mut lock(&solutions[i]))
         })?;
@@ -96,8 +98,7 @@ impl BRepExtremaDistShapeShape {
         }
         for slot in solutions {
             let solution: TaskSolution = slot.into_inner().unwrap_or_else(|p| p.into_inner());
-            // An equal task distance replaces the reference here (map-to-map only lowers it).
-            self.merge_task_solution(solution, true);
+            self.merge_task_solution(solution, eps, true);
         }
         Ok(true)
     }

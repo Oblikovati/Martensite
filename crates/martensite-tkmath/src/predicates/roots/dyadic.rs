@@ -2,6 +2,7 @@
 use super::super::{NonFiniteCoordinate, binary64_parts};
 use super::certificate_arithmetic::{
     ExactRatio,
+    dyadic_int::DyadicInt,
     rounding::{nearest_binary64, outward_binary64},
 };
 use num_bigint::BigInt;
@@ -74,7 +75,8 @@ impl DyadicBound {
         ))
     }
 
-    pub(super) fn new(significand: BigInt, exponent: i32) -> Self {
+    pub(super) fn new(significand: impl DyadicSignificand, exponent: i32) -> Self {
+        let significand = significand.into_significand();
         // Binary64 bounds plus at most u16::MAX subdivisions fit i32 exponents
         // and 32-bit shift counts, including a difference across opposite signs.
         let Some(zeros) = significand.trailing_zeros() else {
@@ -145,6 +147,35 @@ impl PartialOrd for DyadicBound {
 impl fmt::Display for DyadicBound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} * 2^{}", self.significand, self.exponent)
+    }
+}
+
+pub(super) trait DyadicSignificand {
+    fn into_significand(self) -> BigInt;
+}
+impl DyadicSignificand for BigInt {
+    fn into_significand(self) -> BigInt {
+        self
+    }
+}
+impl DyadicSignificand for DyadicInt {
+    fn into_significand(self) -> BigInt {
+        self.into_bigint()
+    }
+}
+impl DyadicSignificand for i32 {
+    fn into_significand(self) -> BigInt {
+        BigInt::from(self)
+    }
+}
+impl DyadicSignificand for i64 {
+    fn into_significand(self) -> BigInt {
+        BigInt::from(self)
+    }
+}
+impl DyadicSignificand for u8 {
+    fn into_significand(self) -> BigInt {
+        BigInt::from(self)
     }
 }
 

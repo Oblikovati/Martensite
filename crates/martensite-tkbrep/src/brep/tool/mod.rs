@@ -8,7 +8,9 @@
 mod closed;
 mod continuity;
 mod curve_on_plane;
+pub(crate) use curve_on_plane::{plane_of, project_parallel_lin_on_plane};
 mod curves;
+mod direct_edge;
 mod edge;
 mod face;
 mod polygons;

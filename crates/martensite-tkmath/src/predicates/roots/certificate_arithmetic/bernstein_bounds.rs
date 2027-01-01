@@ -2,6 +2,7 @@
 use super::{
     bounded_dyadic::{Arithmetic, Interval, MAX_BERNSTEIN_PRODUCT_DEGREE},
     bounded_failure::{BoundedArithmeticFailure, Checked},
+    dyadic_int::DyadicInt,
 };
 
 pub(in crate::predicates::roots) fn product(
@@ -30,6 +31,9 @@ fn accumulate(
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<()> {
     let (m, i, left) = left;
+    if left.is_zero() && b.iter().all(Interval::is_inline_pair) {
+        return charge_zero_row(b.len(), arithmetic);
+    }
     let n = b.len() - 1;
     for (j, right) in b.iter().enumerate() {
         let numerator = arithmetic.binomial(m, i) * arithmetic.binomial(n, j);
@@ -37,6 +41,13 @@ fn accumulate(
         let term = arithmetic.multiply(left, right)?;
         let term = arithmetic.fraction(&term, numerator, denominator)?;
         result[i + j] = arithmetic.add(&result[i + j], &term)?;
+    }
+    Ok(())
+}
+
+fn charge_zero_row(len: usize, arithmetic: &mut Arithmetic<'_>) -> Checked<()> {
+    for _ in 0..(3 * len) {
+        arithmetic.certificate_step()?;
     }
     Ok(())
 }
@@ -94,13 +105,15 @@ fn common_degree(a: &[Interval], b: &[Interval]) -> Checked<()> {
     Ok(())
 }
 
-pub(in crate::predicates::roots) fn magnitude(coefficients: &[Interval]) -> num_bigint::BigInt {
-    coefficients.iter().fold(0.into(), |bound, coefficient| {
-        bound.max(coefficient.magnitude())
-    })
+pub(in crate::predicates::roots) fn magnitude(coefficients: &[Interval]) -> DyadicInt {
+    coefficients
+        .iter()
+        .fold(DyadicInt::ZERO, |bound, coefficient| {
+            bound.max(coefficient.magnitude())
+        })
 }
 
-pub(in crate::predicates::roots) fn lower(coefficients: &[Interval]) -> num_bigint::BigInt {
+pub(in crate::predicates::roots) fn lower(coefficients: &[Interval]) -> DyadicInt {
     coefficients
         .iter()
         .fold(coefficients[0].lower.clone(), |bound, coefficient| {

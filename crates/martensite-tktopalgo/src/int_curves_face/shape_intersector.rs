@@ -46,6 +46,10 @@ impl IntCurvesFaceShapeIntersector {
     /// `intersector.load(&shape, 1e-7)?`.
     pub fn load(&mut self, shape: &Shape, tol: f64) -> Result<(), Failure> {
         self.my_nb_faces = 0;
+        if shape.shape_type() == Ok(ShapeEnum::Face) {
+            self.load_single_face(shape, tol)?;
+            return Ok(());
+        }
         let mut faces = Explorer::new(shape, ShapeEnum::Face, ShapeEnum::Shape)?;
         while faces.more() {
             self.my_nb_faces += 1;
@@ -54,6 +58,17 @@ impl IntCurvesFaceShapeIntersector {
                 .push(IntCurvesFaceIntersector::new(&face, tol, true, true)?);
             faces.next()?;
         }
+        Ok(())
+    }
+
+    fn load_single_face(&mut self, shape: &Shape, tol: f64) -> Result<(), Failure> {
+        self.my_nb_faces = 1;
+        if self.my_intersector.capacity() == 0 {
+            self.my_intersector.reserve_exact(1);
+        }
+        let face: Face = topods::face(shape)?;
+        self.my_intersector
+            .push(IntCurvesFaceIntersector::new(&face, tol, true, true)?);
         Ok(())
     }
 

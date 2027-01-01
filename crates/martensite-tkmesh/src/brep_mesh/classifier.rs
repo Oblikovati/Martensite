@@ -9,6 +9,7 @@ use martensite_tkg3d::top_abs::State;
 use martensite_tkmath::cslib::{Class2d, Class2dResult};
 use martensite_tkmath::gp::{Point2, Vector2};
 use std::f64::consts::PI;
+use std::sync::RwLockReadGuard;
 
 struct PendingWire {
     points: Vec<Point2>,
@@ -24,6 +25,17 @@ struct ClassifierWires {
     tab_class: Vec<Class2d>,
     tab_orient: Vec<bool>,
     pending: Vec<PendingWire>,
+}
+
+pub(crate) struct BatchWireClassifier<'a> {
+    wires: RwLockReadGuard<'a, ClassifierWires>,
+}
+
+impl BatchWireClassifier<'_> {
+    #[inline]
+    pub(crate) fn perform(&self, point: Point2) -> State {
+        classify_wires(&self.wires, point)
+    }
 }
 
 /// `BRepMeshClassifier`: a point is IN when no registered wire rejects it; a point ON
@@ -58,33 +70,34 @@ impl BRepMeshClassifier {
         wires.pending.clear();
     }
 
-    fn flush_pending(&self) {
-        if self.wires.read().pending.is_empty() {
-            return;
-        }
+    fn flush_pending_slow(&self) {
         let mut wires = self.wires.write();
         for item in std::mem::take(&mut wires.pending) {
             append_pending_wire(&mut wires, item);
         }
     }
 
+    pub(crate) fn with_batch<R>(&self, f: impl FnOnce(&BatchWireClassifier<'_>) -> R) -> R {
+        if !self.wires.read().pending.is_empty() {
+            self.flush_pending_slow();
+        }
+        let guard = BatchWireClassifier {
+            wires: self.wires.read(),
+        };
+        f(&guard)
+    }
+
     /// `Perform(thePoint)`: OUT as soon as one wire classifies the point outside (or on
     /// it), IN otherwise; `classifier.perform(point)`.
     pub fn perform(&self, point: Point2) -> State {
-        self.flush_pending();
-        let wires = self.wires.read();
-        for (class, orient) in wires.tab_class.iter().zip(&wires.tab_orient) {
-            let current = class.si_dans(point);
-            let is_out = match current {
-                Class2dResult::Uncertain => true,
-                _ if *orient => current == Class2dResult::Outside,
-                _ => current == Class2dResult::Inside,
-            };
-            if is_out {
-                return State::Out;
+        {
+            let wires = self.wires.read();
+            if wires.pending.is_empty() {
+                return classify_wires(&wires, point);
             }
         }
-        State::In
+        self.flush_pending_slow();
+        classify_wires(&self.wires.read(), point)
     }
 
     /// `RegisterWire(theWire, theTolUV, theRangeU, theRangeV)`: a wire of fewer than two
@@ -123,6 +136,22 @@ impl BRepMeshClassifier {
     }
 }
 
+#[inline]
+fn classify_wires(wires: &ClassifierWires, point: Point2) -> State {
+    for (class, orient) in wires.tab_class.iter().zip(&wires.tab_orient) {
+        let current = class.si_dans(point);
+        let is_out = match current {
+            Class2dResult::Uncertain => true,
+            _ if *orient => current == Class2dResult::Outside,
+            _ => current == Class2dResult::Inside,
+        };
+        if is_out {
+            return State::Out;
+        }
+    }
+    State::In
+}
+
 fn append_pending_wire(wires: &mut ClassifierWires, item: PendingWire) {
     let Ok((angle, points)) = accumulate_angle(&item.points) else {
         return;
@@ -156,6 +185,17 @@ fn accumulate_angle(wire: &[Point2]) -> Result<(f64, Array1<'static, Point2>), F
         })?;
     points[1] = wire[0];
     points[2] = wire[1];
+    let angle = sum_wire_turns(wire, &mut points)?;
+    let clamped = if angle.abs() < precision::angular() {
+        0.0
+    } else {
+        angle
+    };
+    Ok((clamped, points))
+}
+
+fn sum_wire_turns(wire: &[Point2], points: &mut Array1<'static, Point2>) -> Result<f64, Failure> {
+    let count = wire.len();
     let (mut p1, mut p2) = (wire[0], wire[1]);
     let mut angle = 0.0;
     for i in 1..=count {
@@ -172,10 +212,7 @@ fn accumulate_angle(wire: &[Point2]) -> Result<(f64, Array1<'static, Point2>), F
         }
         p2 = p3;
     }
-    if angle.abs() < precision::angular() {
-        angle = 0.0;
-    }
-    Ok((angle, points))
+    Ok(angle)
 }
 
 /// The signed angle from `p1 -> p2` to `p2 -> p3` when both segments are longer than

@@ -34,7 +34,6 @@ fn evaluate(
         false => anchor_with_sine(&request, &mut arithmetic),
     };
     let work = arithmetic.operations();
-    drop(arithmetic);
     (result, work, polls)
 }
 #[test]

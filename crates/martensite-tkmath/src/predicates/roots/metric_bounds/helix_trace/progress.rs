@@ -10,7 +10,7 @@ use num_bigint::Sign;
 pub(super) enum Progress {
     Advancing,
     Ramp,
-    Flat([Interval; 3]),
+    Flat(Box<[Interval; 3]>),
 }
 
 impl Progress {
@@ -26,9 +26,11 @@ impl Progress {
                 ramp(spline, law.z_axis(), arithmetic)?;
                 Ok(Self::Ramp)
             }
-            HelixSpanProgress::Flat => {
-                Ok(Self::Flat(flat(spline.poles, law.z_axis(), arithmetic)?))
-            }
+            HelixSpanProgress::Flat => Ok(Self::Flat(Box::new(flat(
+                spline.poles,
+                law.z_axis(),
+                arithmetic,
+            )?))),
         }
     }
 

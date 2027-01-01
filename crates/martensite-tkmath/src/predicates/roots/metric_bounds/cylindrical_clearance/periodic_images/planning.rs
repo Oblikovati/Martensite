@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
-use num_bigint::BigInt;
+use crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt;
 
 pub(super) struct PeriodicPlan {
     pub images: Vec<CylindricalPeriodicTranslation>,
@@ -91,15 +91,15 @@ fn image_count(
     bounded_count(count, maximum)
 }
 
-fn bounded_count(count: BigInt, maximum: u32) -> Checked<u32> {
-    if count > BigInt::from(maximum) {
+fn bounded_count(count: DyadicInt, maximum: u32) -> Checked<u32> {
+    if count > DyadicInt::from(maximum) {
         return Err(CylindricalClearanceFailure::PeriodicImageLimit {
-            required: count,
+            required: count.into_bigint(),
             maximum,
         });
     }
     u32::try_from(count.clone()).map_err(|_| CylindricalClearanceFailure::PeriodicImageLimit {
-        required: count,
+        required: count.into_bigint(),
         maximum,
     })
 }

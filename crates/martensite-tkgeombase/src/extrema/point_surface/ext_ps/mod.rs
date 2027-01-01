@@ -18,10 +18,20 @@ use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
 use martensite_tkg3d::geom_adaptor::{
     GeomAdaptorSurfaceOfLinearExtrusion, GeomAdaptorSurfaceOfRevolution,
+    adaptor_bspline_surface_revision,
 };
 use martensite_tkmath::elclib;
 use martensite_tkmath::geom_abs::SurfaceType;
 use martensite_tkmath::gp::Point3;
+
+#[derive(Clone, Copy, Default)]
+struct CachedPeriodicity {
+    u_periodic: bool,
+    v_periodic: bool,
+    u_period: Option<f64>,
+    v_period: Option<f64>,
+    revision: Option<u64>,
+}
 
 /// `ExtPS`; `ExtPS::with_surface(point, &surface, 1e-9, 1e-9, ExtFlag::MinMax,
 /// ExtAlgo::Grad)?.nb_ext()?`.
@@ -40,6 +50,7 @@ pub struct ExtPS<'a> {
     trimmed: ([f64; 4], [Point3; 4]),
     sq_dist: Vec<f64>,
     surface_type: SurfaceType,
+    periodicity: CachedPeriodicity,
     ext_p_ext_s: Option<ExtPExtS>,
     ext_p_rev_s: Option<ExtPRevS>,
 }
@@ -61,6 +72,7 @@ impl Default for ExtPS<'_> {
             trimmed: ([0.0; 4], [Point3::default(); 4]),
             sq_dist: Vec::new(),
             surface_type: SurfaceType::OtherSurface,
+            periodicity: CachedPeriodicity::default(),
             ext_p_ext_s: None,
             ext_p_rev_s: None,
         }
@@ -164,6 +176,7 @@ impl<'a> ExtPS<'a> {
         }
         (self.tolu, self.tolv) = (tol_u, tol_v);
         self.surface_type = surface.get_type()?;
+        self.refresh_periodicity(surface)?;
         let is_b: bool = matches!(
             self.surface_type,
             SurfaceType::BSplineSurface | SurfaceType::BezierSurface
@@ -203,12 +216,25 @@ impl<'a> ExtPS<'a> {
             .clone()
             .ok_or_else(|| null_object("Extrema_ExtPS::Perform()"))
     }
+    fn refresh_periodicity(&mut self, surface: &dyn Adaptor3dSurface) -> Result<(), Failure> {
+        self.periodicity = CachedPeriodicity {
+            u_periodic: surface.is_u_periodic()?,
+            v_periodic: surface.is_v_periodic()?,
+            u_period: None,
+            v_period: None,
+            revision: adaptor_bspline_surface_revision(surface),
+        };
+        Ok(())
+    }
     /// `Perform(P)`; `extrema.perform(point)?`.
     pub fn perform(&mut self, point: Point3) -> Result<(), Failure> {
         self.points.clear();
         self.sq_dist.clear();
         let surface_ref: SurfaceRef<'a> = self.surface()?;
         let surface: &dyn Adaptor3dSurface = surface_ref.get();
+        if adaptor_bspline_surface_revision(surface) != self.periodicity.revision {
+            self.refresh_periodicity(surface)?;
+        }
         let conf: f64 = precision::confusion();
         match self.surface_type {
             SurfaceType::Cylinder => {
@@ -359,27 +385,12 @@ impl<'a> ExtPS<'a> {
     // `TreatSolution(PS, Val)`: the parameters brought into the period (and back by
     // one period across a trimmed bound), kept within the bounds and tolerances.
     fn treat_solution(&mut self, ps: &POnSurf, val: f64) -> Result<(), Failure> {
-        let surface_ref: SurfaceRef<'a> = self.surface()?;
-        let surface: &dyn Adaptor3dSurface = surface_ref.get();
         let (mut u, mut v) = ps.parameter();
-        if surface.is_u_periodic()? {
-            u = elclib::in_period(u, self.uinf, self.uinf + surface.u_period()?);
-            // Handle trimmed surfaces.
-            if u > self.usup + self.tolu {
-                u -= surface.u_period()?;
-            }
-            if u < self.uinf - self.tolu {
-                u += surface.u_period()?;
-            }
+        if self.periodicity.u_periodic {
+            u = adjust_periodic(u, (self.uinf, self.usup), self.tolu, self.u_period_val()?);
         }
-        if surface.is_v_periodic()? {
-            v = elclib::in_period(v, self.vinf, self.vinf + surface.v_period()?);
-            if v > self.vsup + self.tolv {
-                v -= surface.v_period()?;
-            }
-            if v < self.vinf - self.tolv {
-                v += surface.v_period()?;
-            }
+        if self.periodicity.v_periodic {
+            v = adjust_periodic(v, (self.vinf, self.vsup), self.tolv, self.v_period_val()?);
         }
         if (self.uinf - u) <= self.tolu
             && (u - self.usup) <= self.tolu
@@ -390,6 +401,22 @@ impl<'a> ExtPS<'a> {
             self.sq_dist.push(val);
         }
         Ok(())
+    }
+    fn u_period_val(&mut self) -> Result<f64, Failure> {
+        if let Some(period) = self.periodicity.u_period {
+            return Ok(period);
+        }
+        let period = self.surface()?.get().u_period()?;
+        self.periodicity.u_period = Some(period);
+        Ok(period)
+    }
+    fn v_period_val(&mut self) -> Result<f64, Failure> {
+        if let Some(period) = self.periodicity.v_period {
+            return Ok(period);
+        }
+        let period = self.surface()?.get().v_period()?;
+        self.periodicity.v_period = Some(period);
+        Ok(period)
     }
     /// `IsDone()`; `extrema.is_done()`.
     pub fn is_done(&self) -> bool {
@@ -427,4 +454,15 @@ impl<'a> ExtPS<'a> {
     pub fn set_algo(&mut self, algo: ExtAlgo) {
         self.ext_ps.set_algo(algo);
     }
+}
+
+fn adjust_periodic(param: f64, (inf, sup): (f64, f64), tol: f64, period: f64) -> f64 {
+    let mut adjusted = elclib::in_period(param, inf, inf + period);
+    if adjusted > sup + tol {
+        adjusted -= period;
+    }
+    if adjusted < inf - tol {
+        adjusted += period;
+    }
+    adjusted
 }

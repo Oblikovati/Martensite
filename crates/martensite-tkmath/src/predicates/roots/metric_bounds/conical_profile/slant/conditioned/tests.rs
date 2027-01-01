@@ -16,13 +16,13 @@ fn capture(values: &[f64], arithmetic: &mut Arithmetic<'_>) -> Vec<Interval> {
 }
 fn check_oracle(residual: &[Interval]) {
     let degree = residual.len() - 1;
-    let denominator = num_bigint::BigInt::from(degree * (degree - 1));
-    let grid: num_bigint::BigInt = num_bigint::BigInt::from(1) << 128;
+    let denominator = DyadicInt::from(degree * (degree - 1));
+    let grid = DyadicInt::from(1) << 128;
     for (k, value) in residual.iter().enumerate() {
         let numerator = -3 * (degree * (degree - 1)) as i64
             + 6 * (k * (degree - 1)) as i64
             + 9 * (k * k.saturating_sub(1)) as i64;
-        let exact = num_bigint::BigInt::from(numerator) * &grid;
+        let exact = DyadicInt::from(numerator) * &grid;
         assert!(&value.lower * &denominator <= exact);
         assert!(&value.upper * &denominator >= exact);
     }

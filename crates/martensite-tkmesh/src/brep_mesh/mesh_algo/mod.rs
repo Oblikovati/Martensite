@@ -16,6 +16,7 @@ mod factory;
 mod generator;
 mod node_insertion;
 mod single_triangle;
+mod surface_eval;
 
 pub use algo_object::{
     BRepMeshDelaunayBaseMeshAlgo, BaseMeshAlgo, ConstrainedBaseMeshAlgo, CustomBaseMeshAlgo,

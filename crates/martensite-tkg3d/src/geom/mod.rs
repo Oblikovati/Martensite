@@ -89,6 +89,7 @@ mod bezier_curve;
 pub use bezier_curve::GeomBezierCurve;
 mod bspline_curve;
 mod spline_kind;
+mod tracked_state;
 pub use bspline_curve::{
     GeomBSplineCurve, SplineInputLease, StoredOpenExtrusionFailure, StoredOpenExtrusionInput,
     StoredSplineInput,

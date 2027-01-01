@@ -11,24 +11,28 @@ pub(super) fn certify(
     piece: &AuthoredPiece,
     curves: [&OwnedCurve; 2],
     bindings: &Bindings<'_>,
+    ws: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<CapEvidence, StorageFailure> {
     let caps = cap_bindings(request, piece);
     let radii = request.depths.map(|depth| request.radius + depth);
-    let maximum = request.tolerance / 2.;
-    let mut workspace = CylindricalTrimWorkspace::default();
-    let mut certify_at = |side: usize| {
-        certify_cap(
-            &caps[side],
-            curves[side],
-            radii[side],
-            maximum,
-            bindings,
-            &mut workspace,
-            &mut *cancelled,
-        )
-    };
-    let [a, b] = [certify_at(0)?, certify_at(1)?];
+    let max = request.tolerance / 2.;
+    let a = certify_cap(
+        &caps[0],
+        curves[0],
+        (radii[0], max),
+        bindings,
+        ws,
+        &mut *cancelled,
+    )?;
+    let b = certify_cap(
+        &caps[1],
+        curves[1],
+        (radii[1], max),
+        bindings,
+        ws,
+        &mut *cancelled,
+    )?;
     Ok(CapEvidence {
         maximum_tolerance: a.1.max(b.1),
         proofs: [a.0, b.0],
@@ -38,10 +42,9 @@ pub(super) fn certify(
 fn certify_cap(
     binding: &TrimBinding,
     curve: &OwnedCurve,
-    radius: f64,
-    maximum: f64,
+    (radius, maximum): (f64, f64),
     bindings: &Bindings<'_>,
-    workspace: &mut CylindricalTrimWorkspace,
+    workspace: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<(CertifiedCylindricalTrim, f64), StorageFailure> {
     let (edge, face, poles) = binding;
@@ -50,7 +53,7 @@ fn certify_cap(
     // The preceding bit comparison establishes these controls equal the decoded pcurve.
     let query = trace_query(curve, poles, radius, limit);
     let proof = workspace
-        .certify(query, cancelled)
+        .certify_trim(query, cancelled)
         .map_err(|cause| trim_failure(*edge, *face, residual_failure(*edge, cause)))?;
     Ok((proof, tolerance))
 }

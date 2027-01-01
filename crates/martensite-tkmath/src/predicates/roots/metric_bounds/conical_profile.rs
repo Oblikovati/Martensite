@@ -5,6 +5,7 @@ type Checked<T> = Result<T, BoundedArithmeticFailure>;
 use crate::predicates::roots::certificate_arithmetic::{
     bernstein_bounds::{lower, product, sum},
     bounded_dyadic::{Arithmetic, Interval},
+    dyadic_int::DyadicInt,
 };
 use crate::predicates::roots::certificate_arithmetic::{
     bernstein_curve::capture_planar, bounded_dyadic::ArithmeticPolicy,
@@ -73,7 +74,7 @@ enum DistanceOutcome {
 type DistanceCell = ([Vec<Interval>; 2], u64, u8);
 struct DistanceSearch {
     pending: Vec<DistanceCell>,
-    minimum: Option<num_bigint::BigInt>,
+    minimum: Option<DyadicInt>,
     leaves: usize,
 }
 fn proves_positive(
@@ -129,7 +130,7 @@ impl DistanceSearch {
     }
 }
 fn finish_distance_proof(
-    minimum: Option<num_bigint::BigInt>,
+    minimum: Option<DyadicInt>,
     leaves: usize,
     arithmetic: &Arithmetic<'_>,
 ) -> DistanceOutcome {

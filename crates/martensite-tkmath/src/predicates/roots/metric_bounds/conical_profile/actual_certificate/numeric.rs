@@ -8,12 +8,12 @@ pub(super) fn import(value: &DyadicBound, arithmetic: &mut Arithmetic<'_>) -> Ch
     let d = d << bits;
     arithmetic.divide(
         &Interval {
-            lower: n.clone(),
-            upper: n,
+            lower: n.clone().into(),
+            upper: n.into(),
         },
         &Interval {
-            lower: d.clone(),
-            upper: d,
+            lower: d.clone().into(),
+            upper: d.into(),
         },
     )
 }

@@ -119,7 +119,6 @@ fn first_depth_failure_precedes_any_second_depth_cancellation() {
             cause: Failure::Nonfinite { .. }
         }
     ));
-    drop(arithmetic);
     assert_eq!(polls, 0);
 }
 #[test]
@@ -169,7 +168,6 @@ fn poll_pair(stop: usize) -> (Result<[Interval; 2], CombinedFailure>, usize) {
     };
     let mut arithmetic = Arithmetic::new(sector_api::policy(options()), &mut callback);
     let result = pair(&query, &domain, &mut arithmetic);
-    drop(arithmetic);
     (result, polls)
 }
 

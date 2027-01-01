@@ -60,46 +60,86 @@ impl BRepExtremaDistShapeShape {
     /// deflection are removed, skipping the solution after each removed one, as
     /// natively. `dist.perform(&ProgressRange::default())?`.
     pub fn perform(&mut self, range: &ProgressRange<'_>) -> Result<bool, Failure> {
-        self.my_is_done = false;
-        self.my_inner_sol = false;
-        self.my_solutions_shape1.clear();
-        self.my_solutions_shape2.clear();
+        self.reset_output();
         if self.my_shape1.is_null() || self.my_shape2.is_null() {
             return Ok(false);
         }
-        let is_solid1: bool = is_solid(&self.my_shape1)?;
-        let is_solid2: bool = is_solid(&self.my_shape2)?;
-        // One step per DistanceMapMap call, plus one per solid treatment.
-        let root_steps: i32 = 9 + i32::from(is_solid1) + i32::from(is_solid2);
+        let solids = (is_solid(&self.my_shape1)?, is_solid(&self.my_shape2)?);
+        let root_steps: i32 = 9 + i32::from(solids.0) + i32::from(solids.1);
         let root_scope = ProgressScope::with_literal(
             range,
             "calculating distance",
             f64::from(root_steps),
             false,
         );
-        if is_solid1 {
-            let shape = self.my_shape1.clone();
-            let vertices = self.maps2.vertices.clone();
-            if !self.solid_treatment(&shape, &vertices, &root_scope.next(1.0))? {
-                return Ok(false);
-            }
+        if !self.run_solid_checks(solids, &root_scope)? {
+            return Ok(false);
         }
-        if is_solid2 && !self.my_inner_sol {
-            let shape = self.my_shape2.clone();
-            let vertices = self.maps1.vertices.clone();
-            if !self.solid_treatment(&shape, &vertices, &root_scope.next(1.0))? {
-                return Ok(false);
-            }
-        }
-        if !self.my_inner_sol {
+        if !self.out.inner_sol {
             self.search_distance(&root_scope)?;
         }
-        Ok(self.my_is_done)
+        Ok(self.out.is_done)
+    }
+
+    fn reset_output(&mut self) {
+        self.out.is_done = false;
+        self.out.inner_sol = false;
+        self.out.shape1.clear();
+        self.out.shape2.clear();
+    }
+
+    fn run_solid_checks(
+        &mut self,
+        (is_solid1, is_solid2): (bool, bool),
+        root_scope: &ProgressScope<'_>,
+    ) -> Result<bool, Failure> {
+        let multi = self.my_is_multi_thread;
+        if is_solid1
+            && !self.out.solid_treatment(
+                &self.my_shape1,
+                &self.maps2.vertices,
+                multi,
+                &root_scope.next(1.0),
+            )?
+        {
+            return Ok(false);
+        }
+        if is_solid2
+            && !self.out.inner_sol
+            && !self.out.solid_treatment(
+                &self.my_shape2,
+                &self.maps1.vertices,
+                multi,
+                &root_scope.next(1.0),
+            )?
+        {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// The part of `Perform` without an inner solution: boxes, reference distance, the
     /// map-to-map steps and the final filter; false (not done) when stopped.
     fn search_distance(&mut self, root_scope: &ProgressScope<'_>) -> Result<(), Failure> {
+        self.ensure_boxes_initialized()?;
+        self.out.dist_ref = self.initial_distance()?;
+        let opts = (self.my_eps, self.my_is_multi_thread);
+        let verts = (&self.maps1.vertices, &self.maps2.vertices);
+        if !self
+            .out
+            .distance_vert_vert(verts, opts, &root_scope.next(1.0))?
+        {
+            return Ok(());
+        }
+        if !Self::run_map_steps(&mut self.out, (&self.maps1, &self.maps2), opts, root_scope)? {
+            return Ok(());
+        }
+        self.remove_far_solutions();
+        self.out.is_done = !self.out.shape1.is_empty();
+        Ok(())
+    }
+
+    fn ensure_boxes_initialized(&mut self) -> Result<(), Failure> {
         if !self.my_is_init_s1 {
             self.maps1.rebuild_boxes()?;
             self.my_is_init_s1 = true;
@@ -108,34 +148,28 @@ impl BRepExtremaDistShapeShape {
             self.maps2.rebuild_boxes()?;
             self.my_is_init_s2 = true;
         }
-        self.my_dist_ref = self.initial_distance()?;
-        if !self.distance_vert_vert(&root_scope.next(1.0))? {
-            return Ok(());
-        }
-        let (maps1, maps2) = (self.maps1.clone(), self.maps2.clone());
-        let steps: [MapPair<'_>; 7] = [
-            MapPair::vertices_edges(&maps1, &maps2),
-            MapPair::edges_vertices(&maps1, &maps2),
-            MapPair::vertices_faces(&maps1, &maps2),
-            MapPair::faces_vertices(&maps1, &maps2),
-            MapPair::edges_edges(&maps1, &maps2),
-            MapPair::edges_faces(&maps1, &maps2),
-            MapPair::faces_edges(&maps1, &maps2),
-        ];
-        for step in &steps {
-            if !self.distance_map_map(step, &root_scope.next(1.0))? {
-                return Ok(());
-            }
-        }
-        if self.my_dist_ref.abs() > self.my_eps {
-            let faces = MapPair::faces_faces(&maps1, &maps2);
-            if !self.distance_map_map(&faces, &root_scope.next(1.0))? {
-                return Ok(());
-            }
-        }
-        self.remove_far_solutions();
-        self.my_is_done = !self.my_solutions_shape1.is_empty();
         Ok(())
+    }
+
+    fn run_map_steps(
+        out: &mut super::DistOutput,
+        (maps1, maps2): (&ShapeMaps, &ShapeMaps),
+        opts: (f64, bool),
+        root_scope: &ProgressScope<'_>,
+    ) -> Result<bool, Failure> {
+        for step in primary_map_pairs(maps1, maps2) {
+            if !out.distance_map_map(&step, opts, &root_scope.next(1.0))? {
+                return Ok(false);
+            }
+        }
+        if out.dist_ref.abs() <= opts.0 {
+            return Ok(true);
+        }
+        out.distance_map_map(
+            &MapPair::faces_faces(maps1, maps2),
+            opts,
+            &root_scope.next(1.0),
+        )
     }
 
     /// `DistanceInitiale` of the first vertices of both shapes, or 1e30 when a shape
@@ -155,12 +189,24 @@ impl BRepExtremaDistShapeShape {
     /// checked (native quirk).
     fn remove_far_solutions(&mut self) {
         let mut i: usize = 0;
-        while i < self.my_solutions_shape1.len() {
-            if self.my_solutions_shape1[i].dist() > self.my_dist_ref + self.my_eps {
-                self.my_solutions_shape1.remove(i);
-                self.my_solutions_shape2.remove(i);
+        while i < self.out.shape1.len() {
+            if self.out.shape1[i].dist() > self.out.dist_ref + self.my_eps {
+                self.out.shape1.remove(i);
+                self.out.shape2.remove(i);
             }
             i += 1;
         }
     }
+}
+
+fn primary_map_pairs<'a>(maps1: &'a ShapeMaps, maps2: &'a ShapeMaps) -> [MapPair<'a>; 7] {
+    [
+        MapPair::vertices_edges(maps1, maps2),
+        MapPair::edges_vertices(maps1, maps2),
+        MapPair::vertices_faces(maps1, maps2),
+        MapPair::faces_vertices(maps1, maps2),
+        MapPair::edges_edges(maps1, maps2),
+        MapPair::edges_faces(maps1, maps2),
+        MapPair::faces_edges(maps1, maps2),
+    ]
 }

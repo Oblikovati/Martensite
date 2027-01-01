@@ -147,7 +147,7 @@ pub(super) fn shift_branch(
         return Ok(angle);
     }
     let pi = circular_constants::pi(arithmetic)?;
-    let twice_turns = num_bigint::BigInt::from(turns) * 2;
+    let twice_turns = DyadicInt::from(turns) * 2;
     let offset = arithmetic.integer_scale(&pi, &twice_turns)?;
     Ok(arithmetic.add(&angle, &offset)?)
 }

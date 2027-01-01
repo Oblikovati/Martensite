@@ -330,7 +330,7 @@ fn world_separation(
 }
 
 fn strict_gap(
-    lower: num_bigint::BigInt,
+    lower: DyadicInt,
     arithmetic: &Arithmetic<'_>,
 ) -> Result<DyadicBound, ConicalReferenceFailure> {
     let positive = lower.sign() == num_bigint::Sign::Plus;

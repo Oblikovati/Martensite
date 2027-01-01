@@ -136,7 +136,7 @@ impl CertifiedCylindricalStorage {
         };
         super::admission::admit(&input).is_ok() && self.source_bits == source_bits(curves, radii)
     }
-    pub(super) fn assemble(
+    pub(in crate::predicates::roots::metric_bounds) fn assemble(
         query: CylindricalStorageQuery<'_>,
         bounds: [f64; 5],
         operations: u32,

@@ -73,95 +73,77 @@ impl BRepMeshDelaun {
         links: &mut Vec<i32>,
         external: &mut Vec<i32>,
     ) -> Result<(), Failure> {
-        if polygon.extent() <= 16 {
-            let mut stack_entries = [(0_i32, false); 16];
-            for (dst, (&edge, &forward)) in stack_entries.iter_mut().zip(polygon.items()) {
-                *dst = (edge, forward);
-            }
-            for &(edge, forward) in &stack_entries[..polygon.extent()] {
-                self.create_polygon_fan(vertex, edge, forward, links, external)?;
-            }
+        if polygon.is_empty() {
             return Ok(());
+        }
+        let point_coord = *self.get_vertex(vertex)?.coord();
+        if polygon.extent() <= 16 {
+            return self.fan_stack_entries((vertex, point_coord), polygon, links, external);
         }
         let entries: Vec<(i32, bool)> = polygon.items().map(|(e, f)| (*e, *f)).collect();
         for (edge, forward) in entries {
-            self.create_polygon_fan(vertex, edge, forward, links, external)?;
+            self.create_polygon_fan((vertex, point_coord), (edge, forward), links, external)?;
+        }
+        Ok(())
+    }
+
+    fn fan_stack_entries(
+        &mut self,
+        center: (i32, Xy),
+        polygon: &DataMap<i32, bool>,
+        links: &mut Vec<i32>,
+        external: &mut Vec<i32>,
+    ) -> Result<(), Failure> {
+        let mut stack_entries = [(0_i32, false); 16];
+        for (dst, (&edge, &forward)) in stack_entries.iter_mut().zip(polygon.items()) {
+            *dst = (edge, forward);
+        }
+        for &entry in &stack_entries[..polygon.extent()] {
+            self.create_polygon_fan(center, entry, links, external)?;
         }
         Ok(())
     }
 
     fn create_polygon_fan(
         &mut self,
-        vertex: i32,
-        edge_id: i32,
-        forward: bool,
+        (v, pt): (i32, Xy),
+        (eid, fwd): (i32, bool),
         links: &mut Vec<i32>,
-        external: &mut Vec<i32>,
+        ext: &mut Vec<i32>,
     ) -> Result<(), Failure> {
-        let (nodes, orientation) = self.oriented_fan_nodes(edge_id, forward)?;
-        let metrics = self.fan_side_metrics(vertex, nodes)?;
-        let tolerance = martensite_tkernel::precision::p_confusion();
-        if metrics.edge_length < tolerance
-            || metrics.first_side.abs() < tolerance
-            || metrics.last_side.abs() < tolerance
-        {
+        let (nodes, coords) = self.mesh_ref()?.fan_edge_coords(eid, fwd)?;
+        let m = compute_fan_metrics(pt, coords);
+        if m.is_degenerate() {
             return Ok(());
         }
-        let fan_edges = self.add_fan_links(vertex, nodes, edge_id, orientation)?;
-        if metrics.first_side > 0. && metrics.last_side > 0. {
-            self.add_signed_triangle(fan_edges, [nodes[0], vertex, nodes[1]])?;
-        } else {
-            links.push(if orientation { edge_id } else { -edge_id });
-            external.push(if metrics.first_link_sq > metrics.last_link_sq {
-                fan_edges[0].abs()
-            } else {
-                fan_edges[2].abs()
-            });
+        let vis = m.first_side > 0. && m.last_side > 0.;
+        let (fan, tri) = self.add_fan_links_or_triangle(v, nodes, eid, fwd, vis)?;
+        if vis {
+            return self.bind_fan_circle(tri, [coords[0], pt, coords[1]]);
         }
+        record_external_fan(eid, fwd, fan, &m, links, ext);
         Ok(())
     }
 
-    fn oriented_fan_nodes(&self, edge_id: i32, forward: bool) -> Result<([i32; 2], bool), Failure> {
-        let edge = self.get_edge(edge_id)?;
-        let nodes = if forward {
-            [edge.first_node(), edge.last_node()]
-        } else {
-            [edge.last_node(), edge.first_node()]
-        };
-        Ok((nodes, forward))
-    }
-
-    fn fan_side_metrics(&self, vertex: i32, nodes: [i32; 2]) -> Result<PolygonFanMetrics, Failure> {
-        let [point, first, last] = self.mesh_ref()?.get_nodes_3([vertex, nodes[0], nodes[1]])?;
-        let direction = *last.coord() - *first.coord();
-        let edge_length = direction.modulus();
-        if edge_length < martensite_tkernel::precision::p_confusion() {
-            return Ok(PolygonFanMetrics::degenerate(edge_length));
-        }
-        let unit = direction / edge_length;
-        let first_link = *first.coord() - *point.coord();
-        let last_link = *point.coord() - *last.coord();
-        Ok(PolygonFanMetrics {
-            edge_length,
-            first_side: first_link.crossed(unit),
-            last_side: unit.crossed(last_link),
-            first_link_sq: first_link.square_modulus(),
-            last_link_sq: last_link.square_modulus(),
-        })
-    }
-
-    fn add_fan_links(
+    #[inline]
+    fn add_fan_links_or_triangle(
         &self,
-        vertex: i32,
+        v: i32,
         nodes: [i32; 2],
-        edge_id: i32,
-        forward: bool,
-    ) -> Result<[i32; 3], Failure> {
-        Ok([
-            self.add_free_link(vertex, nodes[0])?,
-            if forward { edge_id } else { -edge_id },
-            self.add_free_link(nodes[1], vertex)?,
-        ])
+        eid: i32,
+        fwd: bool,
+        vis: bool,
+    ) -> Result<([i32; 3], i32), Failure> {
+        self.mesh_ref()?
+            .add_fan_links_and_element(v, nodes, eid, fwd, vis)
+    }
+
+    #[inline]
+    fn bind_fan_circle(&mut self, tri_index: i32, points: [Xy; 3]) -> Result<(), Failure> {
+        if self.initialized_circles && !self.circles.bind_points(tri_index, &points)? {
+            self.mesh_ref()?.remove_element(tri_index)?;
+        }
+        Ok(())
     }
 
     fn remove_external_triangle_fans(
@@ -230,20 +212,8 @@ impl BRepMeshDelaun {
         forward: bool,
         sides: [f64; 2],
     ) -> Result<(), Failure> {
-        if sides
-            .iter()
-            .any(|side| side.abs() < martensite_tkernel::precision::p_confusion())
-        {
+        if !validate_initial_fan_sides(sides)? {
             return Ok(());
-        }
-        if sides.iter().any(|side| *side < 0.) {
-            return Err(Failure::with_type(
-                "Standard_DomainError",
-                &format!(
-                    "Delaun initial fan sides={sides:?}; expected a point inside the supertriangle"
-                ),
-                "",
-            ));
         }
         let first = self.add_free_link(vertex, nodes[0])?;
         let last = self.add_free_link(nodes[1], vertex)?;
@@ -293,6 +263,64 @@ impl PolygonFanMetrics {
             last_link_sq: 0.,
         }
     }
+
+    #[inline]
+    fn is_degenerate(&self) -> bool {
+        let tolerance = martensite_tkernel::precision::p_confusion();
+        self.edge_length < tolerance
+            || self.first_side.abs() < tolerance
+            || self.last_side.abs() < tolerance
+    }
+}
+
+#[inline]
+fn compute_fan_metrics(point: Xy, [first, last]: [Xy; 2]) -> PolygonFanMetrics {
+    let direction = last - first;
+    let edge_length = direction.modulus();
+    if edge_length < martensite_tkernel::precision::p_confusion() {
+        return PolygonFanMetrics::degenerate(edge_length);
+    }
+    let unit = direction / edge_length;
+    let first_link = first - point;
+    let last_link = point - last;
+    PolygonFanMetrics {
+        edge_length,
+        first_side: first_link.crossed(unit),
+        last_side: unit.crossed(last_link),
+        first_link_sq: first_link.square_modulus(),
+        last_link_sq: last_link.square_modulus(),
+    }
+}
+
+#[inline]
+fn record_external_fan(
+    edge_id: i32,
+    forward: bool,
+    fan_edges: [i32; 3],
+    metrics: &PolygonFanMetrics,
+    links: &mut Vec<i32>,
+    external: &mut Vec<i32>,
+) {
+    links.push(if forward { edge_id } else { -edge_id });
+    external.push(if metrics.first_link_sq > metrics.last_link_sq {
+        fan_edges[0].abs()
+    } else {
+        fan_edges[2].abs()
+    });
+}
+
+fn validate_initial_fan_sides(sides: [f64; 2]) -> Result<bool, Failure> {
+    let tol = martensite_tkernel::precision::p_confusion();
+    if sides[0].abs() < tol || sides[1].abs() < tol {
+        return Ok(false);
+    }
+    if sides[0] < 0. || sides[1] < 0. {
+        let msg = format!(
+            "Delaun initial fan sides={sides:?}; expected a point inside the supertriangle"
+        );
+        return Err(Failure::with_type("Standard_DomainError", &msg, ""));
+    }
+    Ok(true)
 }
 
 fn bind_super_edges(edges: [i32; 3], boundary: &mut DataMap<i32, bool>) {

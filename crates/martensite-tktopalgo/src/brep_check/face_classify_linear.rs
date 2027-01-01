@@ -5,8 +5,10 @@ use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::topods::{Edge, Face, Shape};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
-use martensite_tkg2d::geom2d::{Geom2dCurve, Geom2dLine, Geom2dTrimmedCurve};
-use martensite_tkg3d::geom::{GeomPlane, GeomRectangularTrimmedSurface, GeomSurface};
+use martensite_tkg2d::geom2d::{Geom2dBezierCurve, Geom2dCurve, Geom2dLine, Geom2dTrimmedCurve};
+use martensite_tkg3d::geom::{
+    GeomBezierSurface, GeomPlane, GeomRectangularTrimmedSurface, GeomSurface,
+};
 use martensite_tkg3d::top_abs::Orientation;
 use martensite_tkmath::elslib;
 use martensite_tkmath::gp::{Plane3, Point2, Point3, Transform3};
@@ -15,44 +17,80 @@ use martensite_tkmath::toploc::Location;
 struct SurfaceEval<'a> {
     surface: &'a Handle<dyn GeomSurface>,
     plane: Option<Plane3>,
+    bezier_corners: Option<[[Point3; 2]; 2]>,
     transform: Option<Transform3>,
 }
 
 impl<'a> SurfaceEval<'a> {
     fn new(surface: &'a Handle<dyn GeomSurface>, location: &Location) -> Self {
-        let plane = extract_plane(surface);
+        let basis = unwrap_trimmed_surface(surface);
+        let plane = basis.downcast_ref::<GeomPlane>().map(GeomPlane::pln);
+        let bezier_corners = extract_bezier_corners(&basis);
         let transform = (!location.is_identity()).then(|| location.transformation());
         Self {
             surface,
             plane,
+            bezier_corners,
             transform,
         }
     }
 
     fn point_at(&self, uv: Point2) -> Result<Point3, Failure> {
-        let mut pt = match self.plane {
-            Some(ref plane) => elslib::value(uv.x(), uv.y(), plane),
-            None => self
-                .surface
-                .get()
-                .ok_or_else(|| Failure::with_message("Standard_NullObject", "No surface"))?
-                .value(uv.x(), uv.y())?,
-        };
+        let mut pt = self.raw_point_at(uv)?;
         if let Some(ref trsf) = self.transform {
             pt.transform(*trsf);
         }
         Ok(pt)
     }
+
+    fn raw_point_at(&self, uv: Point2) -> Result<Point3, Failure> {
+        if let Some(ref plane) = self.plane {
+            return Ok(elslib::value(uv.x(), uv.y(), plane));
+        }
+        if let (Some(corners), Some((ui, vi))) = (&self.bezier_corners, unit_corner(uv)) {
+            return Ok(corners[ui][vi]);
+        }
+        self.surface
+            .get()
+            .ok_or_else(|| Failure::with_message("Standard_NullObject", "No surface"))?
+            .value(uv.x(), uv.y())
+    }
 }
 
-fn extract_plane(surface: &Handle<dyn GeomSurface>) -> Option<Plane3> {
-    if let Some(trimmed) = surface.downcast_ref::<GeomRectangularTrimmedSurface>() {
-        return trimmed
-            .basis_surface()
-            .downcast_ref::<GeomPlane>()
-            .map(GeomPlane::pln);
+fn unwrap_trimmed_surface(surface: &Handle<dyn GeomSurface>) -> Handle<dyn GeomSurface> {
+    let mut basis = surface.clone();
+    while let Some(trimmed) = basis.downcast_ref::<GeomRectangularTrimmedSurface>() {
+        basis = trimmed.basis_surface();
     }
-    surface.downcast_ref::<GeomPlane>().map(GeomPlane::pln)
+    basis
+}
+
+fn extract_bezier_corners(basis: &Handle<dyn GeomSurface>) -> Option<[[Point3; 2]; 2]> {
+    let bezier = basis.downcast_ref::<GeomBezierSurface>()?;
+    if bezier.has_eval_representation() {
+        return None;
+    }
+    let (nu, nv) = (bezier.nb_u_poles(), bezier.nb_v_poles());
+    Some([
+        [bezier.pole(1, 1).ok()?, bezier.pole(1, nv).ok()?],
+        [bezier.pole(nu, 1).ok()?, bezier.pole(nu, nv).ok()?],
+    ])
+}
+
+#[inline]
+fn unit_bit(coord: f64) -> Option<usize> {
+    if coord == 0.0 {
+        Some(0)
+    } else if coord == 1.0 {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn unit_corner(uv: Point2) -> Option<(usize, usize)> {
+    Some((unit_bit(uv.x())?, unit_bit(uv.y())?))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -146,22 +184,29 @@ fn linear_edge_uv_segment(
         return Ok(None);
     }
     let found = FacePCurves::resolve_on_surface(pcurves, edge, forward, eval.surface, location)?;
-    if !is_geom2d_line(&found.pcurve) || !valid_pcurve_span(found.first, found.last) {
+    if !is_linear_pcurve(&found.pcurve) || !valid_pcurve_span(found.first, found.last) {
         return Ok(None);
     }
-    let Some(pc) = found.pcurve.get() else {
+    let Some(ends) = eval_pcurve_endpoints(&found.pcurve, found.first, found.last)? else {
         return Ok(None);
     };
-    let (pf, pl) = (pc.value(found.first)?, pc.value(found.last)?);
-    let (p_start, p_end) = if edge.orientation() == Orientation::Forward {
+    orient_nondegenerate_segment(edge.orientation(), ends, eval)
+}
+
+fn orient_nondegenerate_segment(
+    orientation: Orientation,
+    (pf, pl): (Point2, Point2),
+    eval: &SurfaceEval<'_>,
+) -> Result<Option<(Point2, Point2)>, Failure> {
+    let (start, end) = if orientation == Orientation::Forward {
         (pf, pl)
     } else {
         (pl, pf)
     };
-    if eval.point_at(p_start)?.distance(&eval.point_at(p_end)?) < precision::confusion() {
+    if eval.point_at(start)?.distance(&eval.point_at(end)?) < precision::confusion() {
         return Ok(None);
     }
-    Ok(Some((p_start, p_end)))
+    Ok(Some((start, end)))
 }
 
 fn valid_pcurve_span(first: f64, last: f64) -> bool {
@@ -172,12 +217,38 @@ fn valid_pcurve_span(first: f64, last: f64) -> bool {
         && last - first >= 1.0e-9
 }
 
-fn is_geom2d_line(curve: &Handle<dyn Geom2dCurve>) -> bool {
+fn eval_pcurve_endpoints(
+    pcurve: &Handle<dyn Geom2dCurve>,
+    first: f64,
+    last: f64,
+) -> Result<Option<(Point2, Point2)>, Failure> {
+    if first == 0.0
+        && last == 1.0
+        && let Some(b) = pcurve.downcast_ref::<Geom2dBezierCurve>()
+        && is_two_pole_linear_bezier(b)
+    {
+        return Ok(Some((b.pole(1)?, b.pole(2)?)));
+    }
+    let Some(pc) = pcurve.get() else {
+        return Ok(None);
+    };
+    Ok(Some((pc.value(first)?, pc.value(last)?)))
+}
+
+fn is_linear_pcurve(curve: &Handle<dyn Geom2dCurve>) -> bool {
     let mut basis = curve.clone();
     while let Some(trimmed) = basis.downcast_ref::<Geom2dTrimmedCurve>() {
         basis = trimmed.basis_curve();
     }
     basis.downcast_ref::<Geom2dLine>().is_some()
+        || basis
+            .downcast_ref::<Geom2dBezierCurve>()
+            .is_some_and(is_two_pole_linear_bezier)
+}
+
+#[inline]
+fn is_two_pole_linear_bezier(bezier: &Geom2dBezierCurve) -> bool {
+    bezier.nb_poles() == 2 && !bezier.is_rational() && !bezier.has_eval_representation()
 }
 
 fn classify_uv_polygon(segments: &[(Point2, Point2)]) -> Option<bool> {

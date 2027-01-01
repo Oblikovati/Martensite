@@ -116,7 +116,6 @@ fn run(stop: usize, limit: u32) -> (Checked<Interval>, u32, usize) {
         &mut arithmetic,
     );
     let operations = arithmetic.operations();
-    drop(arithmetic);
     (result, operations, polls)
 }
 #[test]

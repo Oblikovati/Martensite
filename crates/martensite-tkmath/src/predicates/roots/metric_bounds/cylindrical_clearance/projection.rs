@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Cauchy-Schwarz separation uses squared quantities, with no square-root estimate.
 use super::*;
+use crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt;
 use context::Context;
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 
 pub(super) fn separated(
     context: &mut Context<'_, '_>,
@@ -42,7 +43,11 @@ fn direction(
 }
 
 #[inline(always)]
-fn meets_squared_clearance(context: &mut Context<'_, '_>, n: &Point, gap: BigInt) -> Checked<bool> {
+fn meets_squared_clearance(
+    context: &mut Context<'_, '_>,
+    n: &Point,
+    gap: DyadicInt,
+) -> Checked<bool> {
     let gap = Interval {
         lower: gap.clone(),
         upper: gap,

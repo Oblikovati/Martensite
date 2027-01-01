@@ -1,21 +1,24 @@
 //! `IntCurvesFace_Intersector`: the intersection points of a line or a curve with a
 //! face (IN or ON its boundary), sorted by their parameter on the curve.
+use super::plane_line::PlaneDomain;
 use super::sample_pars::compute_sample_pars;
-use crate::brep_top_adaptor::BRepTopAdaptorTopolTool;
 use crate::brep_top_adaptor::errors::c_int_cast;
+use crate::brep_top_adaptor::{BRepTopAdaptorFClass2d, surface_sample_counts};
+use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
-use martensite_tkbrep::topods::Face;
+use martensite_tkbrep::topods::{self, Face};
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle, Transient};
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
-use martensite_tkg3d::top_abs::State;
+use martensite_tkg3d::top_abs::{Orientation, State};
 use martensite_tkgeomalgo::int_curve_surface::{
     IntersectionPoint, ThePolyhedronOfHInter, TransitionOnCurve,
 };
 use martensite_tkmath::bnd::{BoundSortBox, BoundingBox3};
 use martensite_tkmath::geom_abs::{Shape, SurfaceType};
 use martensite_tkmath::gp::{Point2, Point3};
+use std::sync::OnceLock;
 
 /// `IntCurvesFace_Intersector`: a face, its
 /// surface adaptor and topology tool, and a polyhedron of the surface for the
@@ -30,7 +33,8 @@ use martensite_tkmath::gp::{Point2, Point3};
 /// assert!(intersector.is_err() || !intersector.unwrap().is_done());
 /// ```
 pub struct IntCurvesFaceIntersector {
-    pub(super) my_topol_tool: Handle<BRepTopAdaptorTopolTool>,
+    pub(super) my_classifier: OnceLock<BRepTopAdaptorFClass2d>,
+    pub(super) my_plane: Option<PlaneDomain>,
     pub(super) hsurface: Handle<dyn Adaptor3dSurface>,
     pub(super) tol: f64,
     pub(super) seq_pnt: Vec<IntersectionPoint>,
@@ -64,11 +68,16 @@ impl IntCurvesFaceIntersector {
     /// without extension in a direction leaves the intersector never done;
     /// `IntCurvesFaceIntersector::new(&face, 1e-7, true, true)?`.
     pub fn new(face: &Face, tol: f64, restr: bool, use_b_toler: bool) -> Result<Self, Failure> {
+        if face.is_null() {
+            BRepTool::surface(face)?;
+        }
         let surface = BRepAdaptorSurface::with_face(face, restr)?;
+        let trsf = surface.transformed_surface().trsf();
+        let unit_direct = trsf.scale_factor() == 1.0 && !trsf.is_negative();
         let hsurface: Handle<dyn Adaptor3dSurface> = Handle::new(surface).into_upcast();
-        let topol_tool = BRepTopAdaptorTopolTool::with_surface(&hsurface)?;
         let mut intersector = Self {
-            my_topol_tool: Handle::new(topol_tool),
+            my_classifier: OnceLock::new(),
+            my_plane: None,
             hsurface,
             tol,
             seq_pnt: Vec::new(),
@@ -82,29 +91,30 @@ impl IntCurvesFaceIntersector {
             my_use_bound_tol: use_b_toler,
             my_is_parallel: false,
         };
-        intersector.my_ready = intersector.build_polyhedron()?;
+        intersector.my_ready = intersector.build_polyhedron(unit_direct)?;
         Ok(intersector)
     }
 
     /// The polyhedron of a surface that is not a plane or a quadric; false when the
     /// surface has no extension along a direction (the intersector is not ready).
-    fn build_polyhedron(&mut self) -> Result<bool, Failure> {
-        let kind: SurfaceType = self.hsurface.get_type()?;
+    fn build_polyhedron(&mut self, unit_direct: bool) -> Result<bool, Failure> {
+        let s: &dyn Adaptor3dSurface = &*self.hsurface;
+        let kind: SurfaceType = s.get_type()?;
+        if kind == SurfaceType::Plane {
+            if unit_direct {
+                self.my_plane = Some(PlaneDomain::from_surface(s)?);
+            }
+            return Ok(true);
+        }
         if matches!(
             kind,
-            SurfaceType::Plane
-                | SurfaceType::Cylinder
-                | SurfaceType::Cone
-                | SurfaceType::Sphere
-                | SurfaceType::Torus
+            SurfaceType::Cylinder | SurfaceType::Cone | SurfaceType::Sphere | SurfaceType::Torus
         ) {
             return Ok(true);
         }
-        let s: &dyn Adaptor3dSurface = &*self.hsurface;
         let (u0, u1) = (s.first_u_parameter()?, s.last_u_parameter()?);
         let (v0, v1) = (s.first_v_parameter()?, s.last_v_parameter()?);
-        let tool: &BRepTopAdaptorTopolTool = &self.my_topol_tool;
-        let samples = (tool.nb_samples_u()?, tool.nb_samples_v()?);
+        let samples = surface_sample_counts(s)?;
         let (a_u_res, a_v_res) = (s.u_resolution(1.0)?, s.v_resolution(1.0)?);
         let lengths = ((u1 - u0) / a_u_res, (v1 - v0) / a_v_res);
         let Some((nbsu, nbsv)) = balanced_samples(samples, lengths) else {
@@ -197,7 +207,37 @@ impl IntCurvesFaceIntersector {
     /// classifier keeps the first tolerance it was built with);
     /// `intersector.classify_uv_point(Point2::new(0.5, 0.5))?`.
     pub fn classify_uv_point(&self, point: Point2) -> Result<State, Failure> {
-        self.my_topol_tool.classify(point, 1e-7, true)
+        self.classify_with_tolerance(point, 1e-7)
+    }
+
+    pub(super) fn classify_with_tolerance(
+        &self,
+        point: Point2,
+        tolerance: f64,
+    ) -> Result<State, Failure> {
+        if self.face.is_null() {
+            return Ok(State::Unknown);
+        }
+        if let Some(classifier) = self.my_classifier.get() {
+            return classifier.perform(point, true);
+        }
+        self.init_and_classify(point, tolerance)
+    }
+
+    fn init_and_classify(&self, point: Point2, tolerance: f64) -> Result<State, Failure> {
+        let forward = topods::face(&self.face.oriented(Orientation::Forward))?;
+        let built = BRepTopAdaptorFClass2d::new(&forward, tolerance)?;
+        if let Err(local) = self.my_classifier.set(built) {
+            return self
+                .my_classifier
+                .get()
+                .unwrap_or(&local)
+                .perform(point, true);
+        }
+        let Some(stored) = self.my_classifier.get() else {
+            return Ok(State::Unknown);
+        };
+        stored.perform(point, true)
     }
 
     /// `Bounding()`: the box of the polyhedron, void without one;

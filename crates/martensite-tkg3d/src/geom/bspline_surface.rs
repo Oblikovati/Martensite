@@ -22,11 +22,11 @@ use super::bounded_surface::GeomBoundedSurface;
 use super::errors;
 use super::geometry::GeomGeometry;
 use super::surface::GeomSurface;
+use super::tracked_state::TrackedState;
 use crate::geom_eval::{RepSurfaceDesc, rep_utils};
 pub use eval::LocalKnots;
 use martensite_tkernel::impl_transient;
 use martensite_tkernel::ncollection::{Array1, Array2};
-use martensite_tkernel::standard::SharedState;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::arrays::{one_based, put, rebased};
 use martensite_tkmath::bsplclib;
@@ -37,7 +37,7 @@ use state::{Direction, SurfaceState, cell, check_surface_data, surface_rational,
 /// A B-spline surface;
 /// `Handle::new(GeomBSplineSurface::new(&poles, (&uk, &um), (&vk, &vm), (3, 3), (false, false))?)`.
 pub struct GeomBSplineSurface {
-    state: SharedState<SurfaceState>,
+    state: TrackedState<SurfaceState>,
 }
 impl_transient!(
     GeomBSplineSurface,
@@ -99,8 +99,14 @@ impl GeomBSplineSurface {
     }
     fn from_state(state: SurfaceState) -> Self {
         Self {
-            state: SharedState::new(state),
+            state: TrackedState::new(state),
         }
+    }
+    /// Monotonic revision counter incremented on every mutating edit (#741);
+    /// `let rev = surface.modification_revision();`.
+    #[inline]
+    pub fn modification_revision(&self) -> u64 {
+        self.state.revision()
     }
     // The shared tail of both constructors: one-based copies and `updateUKnots`/`updateVKnots`.
     fn stored(
@@ -387,7 +393,7 @@ impl GeomBSplineSurface {
     /// U and V tolerances for a 3D tolerance, caching the inverse derivative bounds
     /// (`Resolution`); `let (tu, tv) = surface.resolution(1e-7)?;`.
     pub fn resolution(&self, tolerance_3d: f64) -> Result<(f64, f64), Failure> {
-        self.state.write().resolution(tolerance_3d)
+        self.state.write_untracked().resolution(tolerance_3d)
     }
 }
 

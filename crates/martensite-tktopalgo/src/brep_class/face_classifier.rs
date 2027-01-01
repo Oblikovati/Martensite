@@ -96,13 +96,20 @@ impl BRepClassFaceClassifier {
         use_bnd_box: bool,
         gap_check_tol: f64,
     ) -> Result<(), Failure> {
-        let mut explorer = BRepClassFaceExplorer::new(face)?;
-        explorer.set_max_tolerance(gap_check_tol);
-        explorer.set_use_bnd_box(use_bnd_box);
-        explorer.reuse_planar_operation_bounds();
-        // The base Perform overwrites `rejected` before anything can fail.
+        let mut explorer =
+            BRepClassFaceExplorer::for_classification(face, use_bnd_box, gap_check_tol)?;
+        self.perform_with_explorer(&mut explorer, point, tolerance)
+    }
+
+    pub(crate) fn perform_with_explorer(
+        &mut self,
+        explorer: &mut BRepClassFaceExplorer,
+        point: &Point2,
+        tolerance: f64,
+    ) -> Result<(), Failure> {
+        explorer.clear_pending_failure();
         self.rejected_by_projection = false;
-        self.base.perform(&mut explorer, point, tolerance)
+        self.base.perform(explorer, point, tolerance)
     }
 
     /// `Perform(theF, theP, theTol, theUseBndBox, theGapCheckTol)` with a 3d point:

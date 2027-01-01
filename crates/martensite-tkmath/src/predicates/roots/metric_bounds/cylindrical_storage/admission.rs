@@ -2,7 +2,7 @@
 use super::{error::Checked, *};
 use CylindricalStorageFailure as Failure;
 
-pub(super) fn admit(query: &CylindricalStorageQuery<'_>) -> Checked<()> {
+pub(in crate::predicates::roots) fn admit(query: &CylindricalStorageQuery<'_>) -> Checked<()> {
     admit_policy(query.options)?;
     for (depth, curve) in query.curves.iter().enumerate() {
         value(query.radii[depth], "radius", 0, true, Some(depth))?;
@@ -107,7 +107,10 @@ const STORAGE_RESIDUAL_ORDER: [CylindricalStorageResidual; 5] = [
     CylindricalStorageResidual::NormalSweep,
 ];
 
-pub(super) fn accept(bounds: [f64; 5], limits: CylindricalStorageLimits) -> Checked<()> {
+pub(in crate::predicates::roots) fn accept(
+    bounds: [f64; 5],
+    limits: CylindricalStorageLimits,
+) -> Checked<()> {
     let residuals = STORAGE_RESIDUAL_ORDER;
     let limits = [
         limits.radial_distance,

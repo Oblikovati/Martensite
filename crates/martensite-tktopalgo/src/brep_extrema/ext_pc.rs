@@ -5,6 +5,7 @@ use martensite_tkbrep::topods::{Edge, Vertex};
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg3d::adaptor3d::Adaptor3dCurve;
+use martensite_tkg3d::geom_adaptor::adaptor_bspline_curve_revision;
 use martensite_tkgeombase::extrema::ExtPC;
 use martensite_tkmath::gp::Point3;
 
@@ -25,6 +26,8 @@ use martensite_tkmath::gp::Point3;
 pub struct BRepExtremaExtPC {
     my_hc: Handle<BRepAdaptorCurve>,
     my_ext_pc: ExtPC<'static>,
+    init_edge: Option<Edge>,
+    init_bspline_revision: Option<u64>,
 }
 
 impl Default for BRepExtremaExtPC {
@@ -39,6 +42,8 @@ impl BRepExtremaExtPC {
         Self {
             my_hc: Handle::default(),
             my_ext_pc: ExtPC::new(),
+            init_edge: None,
+            init_bspline_revision: None,
         }
     }
 
@@ -59,13 +64,29 @@ impl BRepExtremaExtPC {
         if !BRepTool::is_geometric_edge(edge)? {
             return Ok(());
         }
-        self.my_hc = Handle::new(BRepAdaptorCurve::with_edge(edge)?);
+        let adaptor = BRepAdaptorCurve::with_edge(edge)?;
+        let rev = adaptor_bspline_curve_revision(&adaptor);
+        self.my_hc = Handle::new(adaptor);
+        self.init_edge = Some(edge.clone());
+        self.init_bspline_revision = rev;
         let tol: f64 = BRepTool::edge_tolerance(edge)?.min(precision::confusion());
         let tol: f64 = self.my_hc.resolution(tol)?.max(precision::p_confusion());
         let range: (f64, f64) = BRepTool::range(edge)?;
         let curve: Handle<dyn Adaptor3dCurve> = self.my_hc.clone().cast();
         self.my_ext_pc
             .initialize_shared(&curve, range.0, range.1, tol)
+    }
+
+    pub(super) fn is_current_for(&self, edge: &Edge) -> bool {
+        let same_edge = self.init_edge.as_ref().is_some_and(|e| e.is_equal(edge));
+        if !same_edge {
+            return false;
+        }
+        let current_rev = self
+            .my_hc
+            .get()
+            .and_then(|c| adaptor_bspline_curve_revision(c));
+        current_rev == self.init_bspline_revision
     }
 
     /// `Perform(V)`: the extrema from the vertex point, when an edge was initialized;
@@ -75,7 +96,7 @@ impl BRepExtremaExtPC {
             return Ok(());
         }
         let point: Point3 = BRepTool::pnt(vertex)?;
-        self.my_ext_pc.perform(point)
+        self.my_ext_pc.perform_3d(point)
     }
 
     /// `IsDone()`: true when the distances are found; `ext.is_done()`.

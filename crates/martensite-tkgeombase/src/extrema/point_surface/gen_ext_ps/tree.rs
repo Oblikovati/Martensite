@@ -239,7 +239,7 @@ impl GenExtPS<'_> {
         };
         let u: f64 = param_value(self.u_params.as_deref(), sphere.u())?;
         let v: f64 = param_value(self.v_params.as_deref(), sphere.v())?;
-        let mut params = POnSurfParams::new(u, v, self.surface()?.value(u, v)?);
+        let mut params = POnSurfParams::new(u, v, self.eval_surface_d0(u, v)?);
         params.set_sqr_distance(point.square_distance(params.value()));
         params.set_indices(sphere.u(), sphere.v());
         self.find_solution(&params)

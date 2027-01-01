@@ -28,7 +28,7 @@ mod polygon_on_triangulation;
 pub mod spherical_attachment;
 mod tedge;
 mod tface;
-mod tool;
+pub(crate) mod tool;
 mod tvertex;
 
 pub use builder::BRepBuilder;

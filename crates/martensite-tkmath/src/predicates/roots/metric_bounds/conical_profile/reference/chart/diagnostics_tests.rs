@@ -46,8 +46,8 @@ fn strict_inside_projection_keeps_the_failed_endpoint_and_threshold() {
 }
 #[test]
 fn directed_projection_handles_both_overflow_signs_without_nan_or_zero() {
-    let positive = DyadicBound::new(1.into(), 2048);
-    let negative = DyadicBound::new((-1).into(), 2048);
+    let positive = DyadicBound::new(1, 2048);
+    let negative = DyadicBound::new(-1, 2048);
     assert_eq!(projected_upper(&positive), f64::INFINITY);
     assert_eq!(projected_lower(&positive), f64::MAX);
     assert_eq!(projected_upper(&negative), -f64::MAX);

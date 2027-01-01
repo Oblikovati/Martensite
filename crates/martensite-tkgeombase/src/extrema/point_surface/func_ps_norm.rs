@@ -7,8 +7,10 @@ use crate::failure_capture::FailureCapture;
 use martensite_tkernel::precision;
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom_adaptor::DirectSurfaceEval;
 use martensite_tkmath::gp::{Point3, Vector3};
 use martensite_tkmath::math::{FunctionSet, FunctionSetWithDerivatives, Matrix, Vector};
+use std::sync::Arc;
 
 /// `FuncPSNorm`: the math function set of the point-surface extrema. The
 /// retained members raise TypeMismatch before the point and the surface are
@@ -18,6 +20,7 @@ use martensite_tkmath::math::{FunctionSet, FunctionSetWithDerivatives, Matrix, V
 pub struct FuncPSNorm<'a> {
     p: Point3,
     s: Option<SurfaceRef<'a>>,
+    direct: Option<Arc<DirectSurfaceEval>>,
     u: f64,
     v: f64,
     ps: Point3,
@@ -55,9 +58,13 @@ impl<'a> FuncPSNorm<'a> {
     /// `Initialize(S)` on a borrowed or a shared surface.
     pub(crate) fn initialize_ref(&mut self, surface: SurfaceRef<'a>) {
         self.s = Some(surface);
+        self.direct = None;
         self.s_init = true;
         self.points.clear();
         self.sq_dist.clear();
+    }
+    pub(super) fn set_direct_eval(&mut self, direct: Option<Arc<DirectSurfaceEval>>) {
+        self.direct = direct;
     }
     /// `SetPoint(P)`: sets the point and clears the extrema; `function.set_point(point)`.
     pub fn set_point(&mut self, point: Point3) {
@@ -83,7 +90,11 @@ impl<'a> FuncPSNorm<'a> {
     }
     /// `Value(UV, F)`; `function.value(&uv, &mut f)?`.
     pub fn value(&mut self, uv: &Vector<'_>, f: &mut Vector<'_>) -> Result<bool, Failure> {
-        let d1 = self.surface("Value()")?.d1(uv[1], uv[2])?;
+        let surface = self.surface("Value()")?;
+        let d1 = match &self.direct {
+            Some(direct) => direct.d1(uv[1], uv[2])?,
+            None => surface.d1(uv[1], uv[2])?,
+        };
         self.u = uv[1];
         self.v = uv[2];
         self.ps = d1.point;
@@ -105,18 +116,19 @@ impl<'a> FuncPSNorm<'a> {
         f: &mut Vector<'_>,
         df: &mut Matrix<'_>,
     ) -> Result<bool, Failure> {
-        let d2 = self.surface("Values()")?.d2(uv[1], uv[2])?;
-        self.u = uv[1];
-        self.v = uv[2];
-        self.ps = d2.point;
+        let surface = self.surface("Values()")?;
+        let d2 = match &self.direct {
+            Some(direct) => direct.d2(uv[1], uv[2])?,
+            None => surface.d2(uv[1], uv[2])?,
+        };
+        (self.u, self.v, self.ps) = (uv[1], uv[2], d2.point);
         let pps: Vector3 = Vector3::between(self.p, self.ps);
         let (dus, dvs) = (d2.d1u, d2.d1v);
         df[(1, 1)] = dus.square_magnitude() + pps.dot(d2.d2u);
         df[(1, 2)] = dvs.dot(dus) + pps.dot(d2.d2uv);
         df[(2, 1)] = df[(1, 2)];
         df[(2, 2)] = dvs.square_magnitude() + pps.dot(d2.d2v);
-        f[1] = pps.dot(dus);
-        f[2] = pps.dot(dvs);
+        (f[1], f[2]) = (pps.dot(dus), pps.dot(dvs));
         Ok(true)
     }
     /// `GetStateNumber()`: saves the last point unless a saved one is within

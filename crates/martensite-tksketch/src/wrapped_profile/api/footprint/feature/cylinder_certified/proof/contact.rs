@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Qualify the stock and far-cap contact collars on actual decoded ruled sides.
 use super::*;
+use crate::surface_sketch::WrappedFailureClass;
 use martensite_tkmath::predicates::roots::metric_bounds::{
-    CertifiedCylindricalRadialSweep, CertifiedCylindricalStorage, CertifiedCylindricalTrim,
-    CylindricalContactPrefixQuery, CylindricalRadialSense, CylindricalTrimQuery, MetricBezier,
-    certify_cylindrical_contact_prefix,
+    CertifiedCylindricalContactPrefix, CertifiedCylindricalRadialSweep,
+    CertifiedCylindricalStorage, CertifiedCylindricalTrim, CylindricalContactPrefixQuery,
+    CylindricalRadialSense, CylindricalTrimQuery, MetricBezier,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 mod corner;
+mod dyadic;
 mod interval;
 mod own;
+pub(super) mod slice_range;
 mod windows;
+pub(super) use dyadic::prove_dyadic_sweeps;
+use dyadic::{TubeContext, verify_dyadic_ends};
 use interval::{add, mul, positive};
-use windows::Boundary;
+use windows::{AnchorGaps, Boundary};
+
+pub(super) const SLICE_DEPTH: [f64; 2] = [-1e-5, 1. + 1e-5];
 
 #[derive(Clone, Copy)]
 pub(super) struct Trace<'a> {
@@ -21,14 +28,39 @@ pub(super) struct Trace<'a> {
     pub(super) proof: &'a CertifiedCylindricalTrim,
 }
 
+pub(super) enum SweepAuthority {
+    FastRange {
+        slice_sense: CylindricalRadialSense,
+        chart_radius: f64,
+        allowance: [f64; 2],
+        rate_lower: f64,
+    },
+    Dyadic([CertifiedCylindricalRadialSweep; 2]),
+}
+
 pub(super) struct Tube<'a> {
     /// Actual depth-zero and far-cap traces, regardless of radial ordering.
     pub(super) caps: [Trace<'a>; 2],
     pub(super) storage: &'a CertifiedCylindricalStorage,
-    pub(super) sweeps: [CertifiedCylindricalRadialSweep; 2],
+    pub(super) sweeps: SweepAuthority,
     pub(super) directions: &'a [[f64; 2]],
     /// Lower bounds on the effective distance thresholds at the two cap contacts.
     pub(super) floor: [f64; 2],
+}
+
+impl Tube<'_> {
+    fn is_fast_range(&self) -> bool {
+        matches!(self.sweeps, SweepAuthority::FastRange { .. })
+    }
+}
+
+struct ContactPass<'a> {
+    execution: Execution,
+    support: CylinderSupport,
+    contact_upper: f64,
+    tubes: &'a BTreeMap<WrappedHistoryKey, Tube<'a>>,
+    joins: &'a BTreeMap<[WrappedHistoryKey; 2], [f64; 2]>,
+    force_dyadic: bool,
 }
 
 pub(super) fn certify(
@@ -39,24 +71,72 @@ pub(super) fn certify(
     joins: &BTreeMap<[WrappedHistoryKey; 2], [f64; 2]>,
     cancelled: &mut CancelPoll<'_>,
 ) -> Checked<()> {
-    let attempt = execution.attempt;
-    let first = tubes
+    let pass = ContactPass {
+        execution,
+        support,
+        contact_upper,
+        tubes,
+        joins,
+        force_dyadic: false,
+    };
+    let Err(error) = certify_pass(&pass, cancelled) else {
+        return Ok(());
+    };
+    if error.class() == WrappedFailureClass::Cancelled || !tubes.values().any(Tube::is_fast_range) {
+        return Err(error);
+    }
+    certify_pass(
+        &ContactPass {
+            force_dyadic: true,
+            ..pass
+        },
+        cancelled,
+    )
+}
+
+fn certify_pass(pass: &ContactPass<'_>, cancelled: &mut CancelPoll<'_>) -> Checked<()> {
+    let attempt = pass.execution.attempt;
+    let first = admit_contact_pass(attempt, pass)?;
+    let bounds = collect_tube_bounds(pass, cancelled)?;
+    let boundaries = build_boundaries(attempt, first, pass.contact_upper, pass.tubes, bounds)?;
+    let gaps = AnchorGaps::prewarm(pass.tubes, pass.joins, cancelled);
+    for (cap, boundary) in boundaries.into_iter().enumerate() {
+        boundary.certify(
+            pass.execution,
+            (pass.support.radius, cap),
+            pass.tubes,
+            pass.joins,
+            &gaps,
+            cancelled,
+        )?;
+    }
+    Ok(())
+}
+
+fn admit_contact_pass<'a>(attempt: Attempt, pass: &'a ContactPass<'a>) -> Checked<&'a Tube<'a>> {
+    let first = pass
+        .tubes
         .values()
         .next()
         .ok_or_else(|| missing(attempt, VALIDATION, "retained contact tubes"))?;
     require(
         attempt,
         VALIDATION,
-        positive(contact_upper) && positive(support.radius),
+        positive(pass.contact_upper) && positive(pass.support.radius),
         "finite positive contact and support radius",
     )?;
-    check_join_census(attempt, tubes, joins)?;
-    let mut boundaries = first
-        .caps
-        .map(|cap| Boundary::new(cap.query.radius, contact_upper));
-    let sources: Vec<_> = tubes.iter().collect();
-    let bounds = work::ordered(
-        execution,
+    check_join_census(attempt, pass.tubes, pass.joins)?;
+    Ok(first)
+}
+
+fn collect_tube_bounds(
+    pass: &ContactPass<'_>,
+    cancelled: &mut CancelPoll<'_>,
+) -> Checked<Vec<[EndBounds; 2]>> {
+    let attempt = pass.execution.attempt;
+    let sources: Vec<_> = pass.tubes.iter().collect();
+    work::ordered(
+        pass.execution,
         VALIDATION,
         &sources,
         cancelled,
@@ -64,25 +144,29 @@ pub(super) fn certify(
             verify_tube(
                 attempt,
                 (history_entity(key), tube),
-                support.normal,
-                contact_upper,
+                (pass.support.normal, pass.contact_upper, pass.force_dyadic),
                 poll,
             )
         },
-    )?;
+    )
+}
+
+fn build_boundaries(
+    attempt: Attempt,
+    first: &Tube<'_>,
+    contact_upper: f64,
+    tubes: &BTreeMap<WrappedHistoryKey, Tube<'_>>,
+    bounds: Vec<[EndBounds; 2]>,
+) -> Checked<[Boundary; 2]> {
+    let mut boundaries = first
+        .caps
+        .map(|cap| Boundary::new(cap.query.radius, contact_upper));
     for (tube, ends) in tubes.values().zip(bounds) {
-        for ((boundary, (trace, floor)), bound) in boundaries
-            .iter_mut()
-            .zip(tube.caps.into_iter().zip(tube.floor))
-            .zip(ends)
-        {
-            boundary.include(attempt, trace, floor, bound)?;
+        for cap in 0..2 {
+            boundaries[cap].include(attempt, tube.caps[cap], tube.floor[cap], ends[cap])?;
         }
     }
-    for (cap, boundary) in boundaries.into_iter().enumerate() {
-        boundary.certify(execution, support.radius, cap, tubes, joins, cancelled)?;
-    }
-    Ok(())
+    Ok(boundaries)
 }
 
 fn check_join_census(
@@ -106,12 +190,33 @@ fn check_join_census(
 fn verify_tube(
     attempt: Attempt,
     (source, tube): (HistorySource, &Tube<'_>),
-    normal: NormalSense,
-    contact: f64,
+    (normal, contact, force_dyadic): (NormalSense, f64, bool),
     cancelled: &mut CancelPoll<'_>,
 ) -> Checked<[EndBounds; 2]> {
     let rails = tube.caps.map(|trace| trace.query.curve);
     let inward = normal == NormalSense::Inward;
+    admit_tube_rails(attempt, tube, rails, inward)?;
+    let ctx = TubeContext {
+        attempt,
+        source,
+        tube,
+        inward,
+        motion: ruling_motion(rails),
+        contact,
+    };
+    match (!force_dyadic).then(|| try_fast_ends(&ctx, cancelled)) {
+        Some(Ok(Some(ends))) => Ok(ends),
+        Some(Err(())) => verify_dyadic_ends(ctx, true, cancelled),
+        _ => verify_dyadic_ends(ctx, false, cancelled),
+    }
+}
+
+fn admit_tube_rails(
+    attempt: Attempt,
+    tube: &Tube<'_>,
+    rails: [MetricBezier<'_, 3>; 2],
+    inward: bool,
+) -> Checked<()> {
     let ordered = if inward { [rails[1], rails[0]] } else { rails };
     let matched = tube
         .storage
@@ -121,100 +226,99 @@ fn verify_tube(
         VALIDATION,
         matched && same_height(rails),
         "actual common-height side rails bound to storage proof",
-    )?;
-    let motion = ruling_motion(rails);
-    let sense = |cap| {
-        if inward ^ (cap == 1) {
-            CylindricalRadialSense::Inward
-        } else {
-            CylindricalRadialSense::Outward
-        }
+    )
+}
+
+fn try_fast_ends(
+    ctx: &TubeContext<'_>,
+    cancelled: &mut CancelPoll<'_>,
+) -> Result<Option<[EndBounds; 2]>, ()> {
+    let SweepAuthority::FastRange {
+        slice_sense,
+        rate_lower,
+        ..
+    } = ctx.tube.sweeps
+    else {
+        return Ok(None);
     };
-    Ok([
-        verify_end(
-            attempt,
-            (source, tube),
-            0,
-            sense(0),
-            motion,
-            contact,
-            cancelled,
-        )?,
-        verify_end(
-            attempt,
-            (source, tube),
-            1,
-            sense(1),
-            motion,
-            contact,
-            cancelled,
-        )?,
-    ])
+    if cancelled() {
+        return Err(());
+    }
+    let Some(first) = fast_end_bounds(ctx, 0, (slice_sense, rate_lower)) else {
+        return Ok(None);
+    };
+    if cancelled() {
+        return Err(());
+    }
+    Ok(fast_end_bounds(ctx, 1, (slice_sense, rate_lower)).map(|last| [first, last]))
 }
 
-fn verify_end(
-    attempt: Attempt,
-    (source, tube): (HistorySource, &Tube<'_>),
+fn fast_end_bounds(
+    ctx: &TubeContext<'_>,
     cap: usize,
-    sense: CylindricalRadialSense,
-    motion: f64,
-    contact: f64,
-    cancelled: &mut CancelPoll<'_>,
-) -> Checked<EndBounds> {
-    let trace = tube.caps[cap];
-    let far = tube.caps[1 - cap].query.curve;
+    (slice_sense, rate_lower): (CylindricalRadialSense, f64),
+) -> Option<EndBounds> {
+    let sense = end_sense(ctx.inward, cap);
+    let expected = if cap == 0 {
+        slice_sense
+    } else {
+        flip_sense(slice_sense)
+    };
+    let trace = ctx.tube.caps[cap];
     let error = trace.proof.spatial_residual_bound();
-    let floor = tube.floor[cap];
-    require(
-        attempt,
-        VALIDATION,
-        positive(floor) && floor <= contact && error < floor,
-        "actual seam gap below the retained contact continuation floor",
-    )?;
-    let prefix = radial_prefix(
-        attempt,
-        (source, trace),
-        far,
-        &tube.sweeps[cap],
+    if sense != expected || !valid_seam_floor(ctx.tube.floor[cap], ctx.contact, error) {
+        return None;
+    }
+    let query = prefix_query(
+        trace,
+        ctx.tube.caps[1 - cap].query.curve,
         sense,
-        contact,
-        cancelled,
-    )?;
-    let bounds = EndBounds::new(tube, trace, sense, motion, error, &prefix);
-    require(
-        attempt,
-        VALIDATION,
-        own::qualify(bounds, trace.query, tube.directions, contact).is_some(),
-        "positive contact Hessian on the full chart and the closed own trim",
-    )?;
-    Ok(bounds)
+        ctx.contact,
+    );
+    let upper = slice_range::certify_contact_prefix(query, trace.proof, rate_lower)?;
+    let bounds = EndBounds::from_parts(
+        ctx.tube,
+        trace,
+        sense,
+        (ctx.motion, error),
+        (upper, rate_lower),
+    );
+    own::qualify(bounds, trace.query, ctx.tube.directions, ctx.contact).map(|()| bounds)
 }
 
-fn radial_prefix(
-    attempt: Attempt,
-    (source, trace): (HistorySource, Trace<'_>),
-    far: MetricBezier<'_, 3>,
-    radial: &CertifiedCylindricalRadialSweep,
+fn valid_seam_floor(floor: f64, contact: f64, error: f64) -> bool {
+    positive(floor) && floor <= contact && error < floor
+}
+
+fn end_sense(inward: bool, cap: usize) -> CylindricalRadialSense {
+    if inward ^ (cap == 1) {
+        CylindricalRadialSense::Inward
+    } else {
+        CylindricalRadialSense::Outward
+    }
+}
+
+fn flip_sense(sense: CylindricalRadialSense) -> CylindricalRadialSense {
+    match sense {
+        CylindricalRadialSense::Outward => CylindricalRadialSense::Inward,
+        CylindricalRadialSense::Inward => CylindricalRadialSense::Outward,
+    }
+}
+
+fn prefix_query<'a>(
+    trace: Trace<'a>,
+    far_rail: MetricBezier<'a, 3>,
     sense: CylindricalRadialSense,
-    contact: f64,
-    cancelled: &mut CancelPoll<'_>,
-) -> Checked<martensite_tkmath::predicates::roots::metric_bounds::CertifiedCylindricalContactPrefix>
-{
-    let prefix = CylindricalContactPrefixQuery {
+    contact_allowance: f64,
+) -> CylindricalContactPrefixQuery<'a> {
+    CylindricalContactPrefixQuery {
         seam: trace.query,
-        far_rail: far,
+        far_rail,
         sense,
-        contact_allowance: contact,
+        contact_allowance,
         max_normalized_depth: 1.,
         options: Default::default(),
-    };
-    certify_math(
-        attempt,
-        "stored cylinder radial contact prefix",
-        [source],
-        cancelled,
-        |poll| certify_cylindrical_contact_prefix(prefix, radial, trace.proof, poll),
-    )
+    }
 }
 
 fn certify_math<T, E: refusal::ProofFailure>(
@@ -240,29 +344,49 @@ struct EndBounds {
 }
 
 impl EndBounds {
-    fn new(
+    fn from_prefix(
         tube: &Tube<'_>,
         trace: Trace<'_>,
         sense: CylindricalRadialSense,
         motion: f64,
         error: f64,
-        prefix: &martensite_tkmath::predicates::roots::metric_bounds::CertifiedCylindricalContactPrefix,
+        prefix: &CertifiedCylindricalContactPrefix,
     ) -> Self {
-        let radii = tube.storage.stored_radii();
-        let radial = tube.storage.radial_distance_bounds();
-        let index = usize::from(sense == CylindricalRadialSense::Inward);
+        let pair = (
+            prefix.normalized_depth_upper(),
+            prefix.signed_squared_radius_derivative_lower(),
+        );
+        Self::from_parts(tube, trace, sense, (motion, error), pair)
+    }
+
+    fn from_parts(
+        tube: &Tube<'_>,
+        trace: Trace<'_>,
+        sense: CylindricalRadialSense,
+        (motion, error): (f64, f64),
+        (prefix, rate): (f64, f64),
+    ) -> Self {
+        let (radii, radial) = (
+            tube.storage.stored_radii(),
+            tube.storage.radial_distance_bounds(),
+        );
+        let idx = usize::from(sense == CylindricalRadialSense::Inward);
+        let local_radius_error = add(
+            radial[idx],
+            (trace.query.radius - radii[idx]).abs().next_up(),
+        );
+        let (radius_floor, radius_ceiling) =
+            ((radii[0] - radial[0]).next_down(), add(radii[1], radial[1]));
+        let tangent_error = tube.storage.scaled_ruling_bound();
         Self {
-            prefix: prefix.normalized_depth_upper(),
-            rate: prefix.signed_squared_radius_derivative_lower(),
+            prefix,
+            rate,
             motion,
             error,
-            radius_floor: (radii[0] - radial[0]).next_down(),
-            radius_ceiling: add(radii[1], radial[1]),
-            local_radius_error: add(
-                radial[index],
-                (trace.query.radius - radii[index]).abs().next_up(),
-            ),
-            tangent_error: tube.storage.scaled_ruling_bound(),
+            radius_floor,
+            radius_ceiling,
+            local_radius_error,
+            tangent_error,
         }
     }
 }
@@ -279,16 +403,16 @@ fn ruling_motion([a, b]: [MetricBezier<'_, 3>; 2]) -> f64 {
     a.poles
         .iter()
         .zip(b.poles)
-        .map(|(a, b)| {
-            let difference = |axis: usize| (a[axis] - b[axis]).abs().next_up();
-            add(difference(0), difference(1))
-        })
+        .map(|(a, b)| add((a[0] - b[0]).abs().next_up(), (a[1] - b[1]).abs().next_up()))
         .fold(0., f64::max)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use martensite_tkmath::predicates::roots::metric_bounds::{
+        BoundedArithmeticFailure, CylindricalSliceRefusal,
+    };
 
     #[test]
     fn a_one_shot_cancel_inside_a_numeric_certificate_keeps_its_typed_cause() {
@@ -302,29 +426,31 @@ mod tests {
             polls += 1;
             polls == 1
         };
-        use martensite_tkmath::predicates::roots::metric_bounds::{
-            BoundedArithmeticFailure, CylindricalSliceRefusal,
-        };
-        let error = certify_math(attempt, "corner test", [], &mut cancel, |poll| {
-            assert!(poll());
-            assert!(poll());
-            Err::<(), _>(CylindricalSliceRefusal::Arithmetic(
-                BoundedArithmeticFailure::WorkLimit {
-                    completed: 1,
-                    limit: 1,
-                },
-            ))
-        })
-        .unwrap_err();
-        assert_eq!(polls, 1);
-        assert_eq!(error.stage, VALIDATION);
+        let error =
+            certify_math(attempt, "corner test", [], &mut cancel, fail_after_poll).unwrap_err();
         assert_eq!(
-            error.class(),
-            crate::surface_sketch::WrappedFailureClass::Cancelled
+            (polls, error.stage, error.class()),
+            (1, VALIDATION, WrappedFailureClass::Cancelled)
         );
+        assert_work_limit_source(&error);
+    }
+
+    fn fail_after_poll(poll: &mut CancelPoll<'_>) -> Result<(), CylindricalSliceRefusal> {
+        assert!(poll());
+        assert!(poll());
+        Err(CylindricalSliceRefusal::Arithmetic(
+            BoundedArithmeticFailure::WorkLimit {
+                completed: 1,
+                limit: 1,
+            },
+        ))
+    }
+
+    fn assert_work_limit_source(error: &CylinderFeatureFailure) {
+        let source = std::error::Error::source(error)
+            .and_then(|s| s.downcast_ref::<CylindricalSliceRefusal>());
         assert!(matches!(
-            std::error::Error::source(&error)
-                .and_then(|source| source.downcast_ref::<CylindricalSliceRefusal>()),
+            source,
             Some(CylindricalSliceRefusal::Arithmetic(
                 BoundedArithmeticFailure::WorkLimit {
                     completed: 1,

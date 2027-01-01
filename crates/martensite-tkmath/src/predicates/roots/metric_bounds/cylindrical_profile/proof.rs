@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::{algebra::*, *};
+use crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt;
 use num_bigint::Sign;
 
 type Homogeneous = [Vec<Interval>; 4];
@@ -142,7 +143,7 @@ fn requested_magnitude(
     refined_magnitude(poles, arithmetic)
 }
 
-fn report_bounds(
+pub(super) fn report_bounds(
     radius: f64,
     angular: Interval,
     height: Interval,
@@ -181,7 +182,7 @@ fn derivatives(
     report_bounds(radius, angular, height, arithmetic)
 }
 
-fn rational_derivative(
+pub(super) fn rational_derivative(
     numerator: &[Interval],
     denominator: &[Interval],
     arithmetic: &mut Arithmetic<'_>,
@@ -193,7 +194,7 @@ fn rational_derivative(
     difference(&left, &right, arithmetic)
 }
 
-fn derivative_residual(
+pub(super) fn derivative_residual(
     numerator: &[Interval],
     denominator: &[Interval],
     authored: &[Interval],
@@ -214,11 +215,9 @@ fn refined_magnitude(poles: &[Interval], arithmetic: &mut Arithmetic<'_>) -> Che
             .collect::<Checked<Vec<_>>>()?;
         cells = split.into_iter().flatten().collect();
     }
-    let bound = cells
-        .iter()
-        .fold(0.into(), |bound: num_bigint::BigInt, cell| {
-            bound.max(polynomial::magnitude(cell))
-        });
+    let bound = cells.iter().fold(DyadicInt::ZERO, |bound, cell| {
+        bound.max(polynomial::magnitude(cell))
+    });
     Ok(Interval {
         lower: bound.clone(),
         upper: bound,

@@ -1,11 +1,23 @@
 use super::super::delaun_structure::LocalIndexSet;
 use super::BRepMeshDelaun;
 use martensite_tkernel::{ncollection::DataMap, standard::Failure};
+
 impl BRepMeshDelaun {
     /// Delete triangles attached to auxiliary nodes, then dangling links/nodes; `triangulator.remove_aux_elements()?`.
     pub fn remove_aux_elements(&mut self) -> Result<(), Failure> {
-        let mesh = self.mesh.clone();
-        let mesh_ref = mesh.get().ok_or_else(|| {
+        let elements = self.collect_aux_elements()?;
+        let mut boundary = self.take_scratch_loop();
+        let outcome = self.delete_aux_elements(&elements, &mut boundary);
+        self.recycle_scratch_loop(boundary);
+        outcome?;
+        for index in self.auxiliary.iter() {
+            self.mesh_ref()?.remove_node(*index, false)?;
+        }
+        Ok(())
+    }
+
+    fn collect_aux_elements(&self) -> Result<LocalIndexSet, Failure> {
+        let mesh_ref = self.mesh.get().ok_or_else(|| {
             Failure::with_type(
                 "Standard_NullObject",
                 "BRepMesh selector mesh is null; expected an initialized mesh handle",
@@ -18,20 +30,20 @@ impl BRepMeshDelaun {
                 elements.add(element);
             })?;
         }
-        let mut boundary = self.take_scratch_loop();
-        let outcome = (|| -> Result<(), Failure> {
-            for index in elements.iter() {
-                self.delete_triangle(index, &mut boundary)?;
-            }
-            self.remove_auxiliary_boundary(&boundary)
-        })();
-        self.recycle_scratch_loop(boundary);
-        outcome?;
-        for index in self.auxiliary.iter() {
-            self.mesh_ref()?.remove_node(*index, false)?;
-        }
-        Ok(())
+        Ok(elements)
     }
+
+    fn delete_aux_elements(
+        &mut self,
+        elements: &LocalIndexSet,
+        boundary: &mut DataMap<i32, bool>,
+    ) -> Result<(), Failure> {
+        for index in elements.iter() {
+            self.delete_triangle(index, boundary)?;
+        }
+        self.remove_auxiliary_boundary(boundary)
+    }
+
     pub(super) fn delete_triangle(
         &mut self,
         index: i32,
@@ -40,16 +52,11 @@ impl BRepMeshDelaun {
         if self.initialized_circles {
             self.circles.delete(index)?;
         }
-        let element = self.get_triangle(index)?;
-        self.mesh_ref()?.remove_element(index)?;
-        for i in 0..3 {
-            if !boundary.bind(element.edges[i], element.orientations[i]) {
-                boundary.unbind(&element.edges[i]);
-                self.mesh_ref()?.remove_link(element.edges[i], false)?;
-            }
-        }
-        Ok(())
+        let mut unused = [-1; 3];
+        self.mesh_ref()?
+            .remove_element_with_boundary(index, boundary, &mut unused)
     }
+
     pub(super) fn remove_auxiliary_boundary(
         &self,
         boundary: &DataMap<i32, bool>,

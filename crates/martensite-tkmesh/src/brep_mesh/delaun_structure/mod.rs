@@ -14,9 +14,11 @@ use martensite_tkernel::{
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+mod batch;
 mod compact;
 mod dump;
 mod elements;
+mod frontier_scan;
 mod index_set;
 mod links;
 pub(crate) use index_set::LocalIndexSet;
@@ -75,7 +77,10 @@ impl PartialEq for MeshLinkKey {
 impl HashKey for MeshLinkKey {
     #[inline]
     fn kernel_hash(&self) -> usize {
-        BRepMeshEdge::new(self.first_node, self.last_node, DegreeOfFreedom::Free).kernel_hash()
+        let lo = self.first_node.min(self.last_node) as u32 as u64;
+        let hi = self.first_node.max(self.last_node) as u32 as u64;
+        let mixed = ((lo << 32) | hi).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (mixed ^ (mixed >> 32)) as usize
     }
 }
 struct NodeLinksTable(Vec<Option<List<i32>>>);
@@ -86,6 +91,14 @@ impl NodeLinksTable {
     }
     fn clear_lists(&mut self) {
         self.0.clear();
+    }
+    #[inline]
+    pub(super) fn has_slot(&self, index: i32) -> bool {
+        usize::try_from(index.wrapping_sub(1))
+            .ok()
+            .and_then(|slot| self.0.get(slot))
+            .and_then(Option::as_ref)
+            .is_some()
     }
     fn ensure(&mut self, index: i32, make: impl FnOnce() -> List<i32>) {
         let Ok(slot) = usize::try_from(index.wrapping_sub(1)) else {
@@ -210,6 +223,9 @@ impl BRepMeshDataStructureOfDelaun {
     /// Add a node, initializing connectivity only on its first use; `mesh.add_node(&vertex,false)?`.
     pub fn add_node(&self, vertex: &BRepMeshVertex, force: bool) -> Result<i32, Failure> {
         let index = self.nodes.add(vertex, force)?;
+        if !force && self.connectivity.read().node_links.has_slot(index) {
+            return Ok(index);
+        }
         let mut state = self.connectivity.write();
         state
             .node_links

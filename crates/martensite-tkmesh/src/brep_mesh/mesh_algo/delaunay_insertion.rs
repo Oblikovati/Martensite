@@ -4,6 +4,8 @@ use super::generator::MeshGenerator;
 use super::node_insertion::{
     NodeInsertionData, NodeInsertionHooks, node_insertion_hooks, node_insertion_init_data_structure,
 };
+use super::surface_eval::FastSurfaceEval;
+use crate::brep_mesh::classifier::BatchWireClassifier;
 use crate::brep_mesh::{BRepMeshDelaun, DegreeOfFreedom, GeomTool, RangeSplitter, SurfaceNodes};
 use martensite_tkernel::message::ProgressRange;
 use martensite_tkernel::standard::Failure;
@@ -86,17 +88,42 @@ pub fn insert_nodes<A: DelaunayInsertionHooks + ?Sized>(
     let Some(list) = nodes.get().filter(|list| !list.is_empty()) else {
         return Ok(false);
     };
-    let mut indices = Vec::with_capacity(list.len());
-    for point in list.iter() {
-        if let Some(index) = register_inside(algo, *point)? {
-            indices.push(index);
-        }
-    }
+    let mut indices = collect_inside_indices(algo, list)?;
     mesher.add_vertices(&mut indices, range)?;
     if !range.more() {
         return Ok(false);
     }
     Ok(!indices.is_empty())
+}
+
+fn collect_inside_indices<A: DelaunayInsertionHooks + ?Sized>(
+    algo: &mut A,
+    list: &martensite_tkernel::ncollection::List<Point2>,
+) -> Result<Vec<i32>, Failure> {
+    let eval = FastSurfaceEval::from_face(algo.base_data().get_dface())?;
+    let classifier = algo.insertion().get_classifier().clone();
+    let Some(classifier_ref) = classifier.get() else {
+        return Ok(Vec::new());
+    };
+    let mut indices = Vec::with_capacity(list.len());
+    classifier_ref
+        .with_batch(|batch| push_inside_indices(algo, batch, &eval, list, &mut indices))?;
+    Ok(indices)
+}
+
+fn push_inside_indices<A: DelaunayInsertionHooks + ?Sized>(
+    algo: &mut A,
+    batch: &BatchWireClassifier<'_>,
+    eval: &FastSurfaceEval,
+    list: &martensite_tkernel::ncollection::List<Point2>,
+    indices: &mut Vec<i32>,
+) -> Result<(), Failure> {
+    for point in list.iter() {
+        if let Some(index) = register_inside_fast(algo, batch, eval, *point)? {
+            indices.push(index);
+        }
+    }
+    Ok(())
 }
 
 /// `registerSurfaceNodes`: the nodes classified inside registered as free nodes.
@@ -107,26 +134,32 @@ fn register_surface_nodes<A: DelaunayInsertionHooks + ?Sized>(
     let Some(list) = nodes.get().filter(|list| !list.is_empty()) else {
         return Ok(false);
     };
-    let mut added = false;
-    for point in list.iter() {
-        added |= register_inside(algo, *point)?.is_some();
-    }
-    Ok(added)
+    let eval = FastSurfaceEval::from_face(algo.base_data().get_dface())?;
+    let classifier = algo.insertion().get_classifier().clone();
+    let Some(classifier_ref) = classifier.get() else {
+        return Ok(false);
+    };
+    classifier_ref.with_batch(|batch| {
+        let mut added = false;
+        for point in list.iter() {
+            added |= register_inside_fast(algo, batch, &eval, *point)?.is_some();
+        }
+        Ok(added)
+    })
 }
 
 /// A free node at `point` (and its surface point) when the classifier keeps it.
-fn register_inside<A: DelaunayInsertionHooks + ?Sized>(
+#[inline]
+fn register_inside_fast<A: DelaunayInsertionHooks + ?Sized>(
     algo: &mut A,
+    classifier: &BatchWireClassifier<'_>,
+    eval: &FastSurfaceEval,
     point: Point2,
 ) -> Result<Option<i32>, Failure> {
-    if algo.insertion().get_classifier().perform(point) != State::In {
+    if classifier.perform(point) != State::In {
         return Ok(None);
     }
-    let point_3d = algo
-        .insertion()
-        .get_range_splitter()
-        .range_state()
-        .point(point)?;
+    let point_3d = eval.value(point)?;
     algo.register_node(point_3d, point, DegreeOfFreedom::Free, false)
         .map(Some)
 }

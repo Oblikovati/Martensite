@@ -4,7 +4,6 @@ use super::angle::*;
 use super::angular;
 use super::slant;
 use super::*;
-use num_bigint::BigInt;
 
 pub(super) struct SpatialRequest<'a> {
     pub(super) source: &'a [[f64; 2]],
@@ -229,7 +228,7 @@ fn maximum_slant(
 ) -> Result<Interval, SpatialFailure> {
     let maximum = numerator
         .iter()
-        .fold(BigInt::from(0), |value, coefficient| {
+        .fold(DyadicInt::ZERO, |value, coefficient| {
             value.max(coefficient.upper.clone())
         });
     let numerator = Interval {

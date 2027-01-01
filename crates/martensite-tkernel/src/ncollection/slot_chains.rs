@@ -72,6 +72,17 @@ impl SlotChains {
     pub(super) fn next(&self, slot: usize) -> SlotLink {
         self.links[slot].next
     }
+    /// Smallest occupied bucket `>= min_bucket` and its head slot, scanning active slots only.
+    #[inline]
+    pub(super) fn next_occupied_bucket(&self, min_bucket: usize) -> Option<(usize, usize)> {
+        let mut best = usize::MAX;
+        for link in &self.links {
+            if link.bucket >= min_bucket && link.bucket < best {
+                best = link.bucket;
+            }
+        }
+        (best != usize::MAX).then(|| (best, self.table()[best].unwrap_or(0)))
+    }
     /// The first slot of `bucket`'s chain, head first, that `accept` matches.
     #[inline]
     pub(super) fn find(&self, bucket: usize, mut accept: impl FnMut(usize) -> bool) -> SlotLink {

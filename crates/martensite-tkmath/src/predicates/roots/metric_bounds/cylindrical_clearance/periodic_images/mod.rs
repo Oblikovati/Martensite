@@ -53,6 +53,9 @@ impl CertifiedCylindricalClearance {
     }
 }
 
-fn bound(integer: num_bigint::BigInt, bits: u16) -> DyadicBound {
+fn bound(
+    integer: crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt,
+    bits: u16,
+) -> DyadicBound {
     DyadicBound::new(integer, -i32::from(bits))
 }

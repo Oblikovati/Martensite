@@ -3,7 +3,9 @@
 use super::*;
 use crate::predicates::roots::{
     DyadicBound,
-    certificate_arithmetic::{bounded_failure::BoundedArithmeticFailure, circular_constants},
+    certificate_arithmetic::{
+        bounded_failure::BoundedArithmeticFailure, circular_constants, dyadic_int::DyadicInt,
+    },
 };
 
 /// An enclosing source slab separated from every nonzero multiple of the true circumference.
@@ -105,7 +107,7 @@ pub(super) fn source_width(
     Ok(point(width))
 }
 
-pub(super) fn point(integer: num_bigint::BigInt) -> Interval {
+pub(super) fn point(integer: DyadicInt) -> Interval {
     Interval {
         lower: integer.clone(),
         upper: integer,
@@ -147,7 +149,7 @@ fn require_gap(gap: &Interval, required: &Interval, arithmetic: &Arithmetic<'_>)
     Ok(())
 }
 
-fn bound(integer: num_bigint::BigInt, arithmetic: &Arithmetic<'_>) -> DyadicBound {
+fn bound(integer: DyadicInt, arithmetic: &Arithmetic<'_>) -> DyadicBound {
     DyadicBound::new(integer, -i32::from(arithmetic.fractional_bits()))
 }
 

@@ -8,7 +8,7 @@ fn constant_radius_times_quartic_has_exact_fourth_derivative_twelve() {
         let proof = majorant::bound(&q, &c, arithmetic).unwrap();
         assert_eq!(
             proof.fourth_derivative_upper.upper,
-            BigInt::from(12) << 128usize
+            DyadicInt::from(12) << 128usize
         );
     });
 }

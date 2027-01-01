@@ -12,7 +12,6 @@ fn legacy_metrics(request: &SpatialRequest<'_>) -> (bool, u32, usize) {
     let mut arithmetic = Arithmetic::new(sector_api::policy(options()), &mut callback);
     let same = authored_join(request, request, &mut arithmetic).unwrap();
     let operations = arithmetic.operations();
-    drop(arithmetic);
     (same, operations, polls)
 }
 #[test]
@@ -132,7 +131,6 @@ fn rejects_mixed(chart: &PreparedProjection<'_>, legacy: &PreparedProjection<'_>
         prepared_join_direction(chart, legacy, &mut arithmetic),
         Err(CombinedFailure::JoinMismatch)
     ));
-    drop(arithmetic);
     assert_eq!(polls, 0);
 }
 #[test]

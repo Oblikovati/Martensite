@@ -17,7 +17,7 @@ use std::io;
 #[derive(Clone)]
 pub(crate) struct TFaceFields {
     triangulations: Vec<Handle<Triangulation>>,
-    active: Handle<Triangulation>,
+    pub(crate) active: Handle<Triangulation>,
     pub(crate) surface: Handle<dyn GeomSurface>,
     pub(crate) location: Location,
     pub(crate) tolerance: f64,
@@ -50,6 +50,18 @@ fn mark_active(triangulation: &Handle<Triangulation>, active: bool) {
     } else {
         purpose & !mesh_purpose::ACTIVE
     });
+}
+
+/// The first triangulation in `list` whose purpose shares a bit with `purpose`.
+fn matching_triangulation(
+    list: &[Handle<Triangulation>],
+    purpose: MeshPurpose,
+) -> Option<&Handle<Triangulation>> {
+    list.iter().find(|triangulation| {
+        triangulation
+            .get()
+            .is_some_and(|t| t.mesh_purpose() & purpose != 0)
+    })
 }
 
 impl BRepTFace {
@@ -122,16 +134,11 @@ impl BRepTFace {
     /// one whose purpose shares a bit with `purpose`, else the first one when `purpose`
     /// has `AnyFallback`, else a null handle; `face.triangulation(mesh_purpose::NONE)`.
     pub fn triangulation(&self, purpose: MeshPurpose) -> Handle<Triangulation> {
-        let fields = self.fields.read().clone();
+        let fields = self.fields.read();
         if purpose == mesh_purpose::NONE {
-            return fields.active;
+            return fields.active.clone();
         }
-        let matching = fields.triangulations.iter().find(|triangulation| {
-            triangulation
-                .get()
-                .is_some_and(|t| t.mesh_purpose() & purpose != 0)
-        });
-        if let Some(found) = matching {
+        if let Some(found) = matching_triangulation(&fields.triangulations, purpose) {
             return found.clone();
         }
         if purpose & mesh_purpose::ANY_FALLBACK != 0 && !fields.triangulations.is_empty() {

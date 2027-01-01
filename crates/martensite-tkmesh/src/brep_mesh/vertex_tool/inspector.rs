@@ -38,17 +38,30 @@ impl BRepMeshVertexInspector {
         allocator: &MeshAllocator,
         collection: DynamicArray<BRepMeshVertex>,
     ) -> Self {
-        let vertices = Handle::new(Shared::new(SharedState::new(collection)));
+        let initial = Handle::new(Shared::new(SharedState::new(collection)));
+        let vertices = Handle::new(Shared::new(SharedState::new(initial)));
+        let deleted_list = List::with_allocator(allocator_resource(allocator));
         Self {
             index: 0,
             minimum_squared: f64::MAX,
             tolerance_squared: [martensite_tkernel::precision::square_confusion(), 0.0],
-            vertices: Handle::new(Shared::new(SharedState::new(vertices))),
-            deleted: Handle::new(Shared::new(SharedState::new(List::with_allocator(
-                allocator_resource(allocator),
-            )))),
+            vertices,
+            deleted: Handle::new(Shared::new(SharedState::new(deleted_list))),
             point: Xy::default(),
         }
+    }
+    pub(super) fn shared_vertices_slot(&self) -> MeshVertexCollectionSlot {
+        self.vertices.clone()
+    }
+    #[inline]
+    fn with_read<R>(&self, f: impl FnOnce(&DynamicArray<BRepMeshVertex>) -> R) -> R {
+        let collection = self.vertices.read();
+        f(&collection.read())
+    }
+    #[inline]
+    fn with_write<R>(&self, f: impl FnOnce(&mut DynamicArray<BRepMeshVertex>) -> R) -> R {
+        let collection = self.vertices.read();
+        f(&mut collection.write())
     }
     /// Read a zero-based coordinate using native bounds checks; `BRepMeshVertexInspector::coord(0,&point)?`.
     pub fn coord(axis: i32, point: &Xy) -> Result<f64, Failure> {
@@ -70,9 +83,10 @@ impl BRepMeshVertexInspector {
             self.deleted.write().remove_first()?;
             return Ok(index);
         }
-        let vertices = self.vertices();
-        vertices.write().append(*vertex);
-        Ok(vertices.read().length())
+        Ok(self.with_write(|arr| {
+            arr.append(*vertex);
+            arr.length()
+        }))
     }
     /// Set radial squared tolerance and zero second-axis threshold; `inspector.set_tolerance(1e-7)`.
     pub fn set_tolerance(&mut self, tolerance: f64) {
@@ -84,11 +98,11 @@ impl BRepMeshVertexInspector {
     }
     /// Clear collections while retaining query state; `inspector.clear()`.
     pub fn clear(&mut self) {
-        self.vertices().write().clear(false);
+        self.with_write(|arr| arr.clear(false));
         self.deleted.write().clear();
     }
     pub(super) fn reset_for_reuse(&mut self) {
-        self.vertices().write().clear(true);
+        self.with_write(|arr| arr.clear(true));
         self.deleted.write().clear();
         self.index = 0;
         self.minimum_squared = f64::MAX;
@@ -104,13 +118,12 @@ impl BRepMeshVertexInspector {
     }
     /// Count storage including deleted slots; `inspector.nb_vertices()`.
     pub fn nb_vertices(&self) -> i32 {
-        self.vertices.read().read().length()
+        self.with_read(DynamicArray::length)
     }
     /// Read a one-based vertex slot; `inspector.get_vertex(1)?`.
     #[inline]
     pub fn get_vertex(&self, index: i32) -> Result<BRepMeshVertex, Failure> {
-        let collection = self.vertices.read();
-        read_initialized_vertex(&collection, index)
+        self.with_read(|arr| read_vertex_from_array(arr, index))
     }
     /// Retain the mutable stored slot without copying its value; `inspector.get_vertex_reference(1)?`.
     pub fn get_vertex_reference(&self, index: i32) -> Result<super::VertexSlotWrite, Failure> {
@@ -119,8 +132,7 @@ impl BRepMeshVertexInspector {
     /// Write the native mutable vertex slot; `inspector.set_vertex(1,vertex)?`.
     #[inline]
     pub fn set_vertex(&self, index: i32, vertex: BRepMeshVertex) -> Result<(), Failure> {
-        let collection = self.vertices.read();
-        write_initialized_vertex(&collection, index, vertex)
+        self.with_write(|arr| write_vertex_to_array(arr, index, vertex))
     }
     /// Reset query state before candidate inspection; `inspector.set_point(Xy::default())`.
     pub fn set_point(&mut self, point: Xy) {
@@ -178,15 +190,34 @@ impl CellGeometry for BRepMeshVertexInspector {
         Self::is_equal(*first, *second)
     }
 }
+#[inline]
+pub(crate) fn read_vertex_from_array(
+    array: &DynamicArray<BRepMeshVertex>,
+    index: i32,
+) -> Result<BRepMeshVertex, Failure> {
+    array
+        .value(index.wrapping_sub(1))
+        .copied()
+        .map_err(vertex_array_failure)
+}
+
+#[inline]
+pub(super) fn write_vertex_to_array(
+    array: &mut DynamicArray<BRepMeshVertex>,
+    index: i32,
+    vertex: BRepMeshVertex,
+) -> Result<(), Failure> {
+    *array
+        .change_value(index.wrapping_sub(1))
+        .map_err(vertex_array_failure)? = vertex;
+    Ok(())
+}
+
 pub(super) fn read_initialized_vertex(
     collection: &MeshVertexCollection,
     index: i32,
 ) -> Result<BRepMeshVertex, Failure> {
-    collection
-        .read()
-        .value(index.wrapping_sub(1))
-        .copied()
-        .map_err(vertex_array_failure)
+    read_vertex_from_array(&collection.read(), index)
 }
 
 pub(super) fn write_initialized_vertex(
@@ -194,11 +225,7 @@ pub(super) fn write_initialized_vertex(
     index: i32,
     vertex: BRepMeshVertex,
 ) -> Result<(), Failure> {
-    *collection
-        .write()
-        .change_value(index.wrapping_sub(1))
-        .map_err(vertex_array_failure)? = vertex;
-    Ok(())
+    write_vertex_to_array(&mut collection.write(), index, vertex)
 }
 
 pub(super) fn vertex_array_failure(error: martensite_tkernel::ncollection::ArrayError) -> Failure {

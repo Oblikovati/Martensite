@@ -17,10 +17,11 @@ pub struct Cache {
     state: Mutex<CacheState>,
 }
 
+#[derive(Clone)]
 pub(super) struct CacheState {
     is_rational: bool,
-    params_u: CacheParams,
-    params_v: CacheParams,
+    pub(super) params_u: CacheParams,
+    pub(super) params_v: CacheParams,
     poles_weights: Array2<'static, f64>,
 }
 martensite_tkernel::impl_transient!(Cache, "BSplSLib_Cache", dyn Transient);
@@ -53,11 +54,13 @@ impl CacheState {
 
     /// Tests whether (U, V) lies in the cached patch (`IsCacheValid`);
     /// `cache.is_cache_valid(0.5, 0.5)`.
+    #[inline]
     pub fn is_cache_valid(&self, parameter_u: f64, parameter_v: f64) -> bool {
         self.params_u.is_cache_valid(parameter_u) && self.params_v.is_cache_valid(parameter_v)
     }
 
     // Span middle and half length, the surface-spline library convention.
+    #[inline]
     fn half_span(params: &CacheParams) -> (f64, f64) {
         let length: f64 = 0.5 * params.span_length;
         (params.span_start + length, length)
@@ -97,11 +100,21 @@ impl CacheState {
         build_cache_matrix(&source, poles, weights, &mut self.poles_weights)
     }
 
+    #[inline]
     fn u_is_max(&self) -> bool {
         self.params_u.degree > self.params_v.degree
     }
 
+    #[inline]
+    fn is_bicubic(&self) -> bool {
+        !self.is_rational
+            && self.params_u.degree == 3
+            && self.params_v.degree == 3
+            && self.poles_weights.as_slice().len() == 48
+    }
+
     /// Point at (U, V) (`D0`); `cache.d0(0.5, 0.5)?`.
+    #[inline]
     pub fn d0(&self, u: f64, v: f64) -> Result<Point3, Failure> {
         let (start_u, length_u) = Self::half_span(&self.params_u);
         let (start_v, length_v) = Self::half_span(&self.params_v);
@@ -111,7 +124,19 @@ impl CacheState {
     }
 
     /// Point at normalized patch parameters (`D0Local`); `cache.d0_local(0.0, 0.0)?`.
+    #[inline]
     pub fn d0_local(&self, local_u: f64, local_v: f64) -> Result<Point3, Failure> {
+        if self.is_bicubic() {
+            return Ok(bicubic::d0_bicubic(
+                self.poles_weights.as_slice(),
+                local_u,
+                local_v,
+            ));
+        }
+        self.d0_local_general(local_u, local_v)
+    }
+
+    fn d0_local_general(&self, local_u: f64, local_v: f64) -> Result<Point3, Failure> {
         let cols: i32 = self.poles_weights.nb_columns() as i32;
         let (min_param, max_param) = if self.u_is_max() {
             (local_v, local_u)
@@ -180,6 +205,7 @@ impl CacheState {
     }
 
     // Local parameters and inverse half spans, reused for the derivative scaling.
+    #[inline]
     fn local_with_inverses(&self, u: f64, v: f64) -> ([f64; 2], [f64; 2]) {
         let (start_u, length_u) = Self::half_span(&self.params_u);
         let (start_v, length_v) = Self::half_span(&self.params_v);
@@ -190,6 +216,7 @@ impl CacheState {
     }
 
     /// Point and tangents at (U, V) (`D1`); `cache.d1(0.5, 0.5)?`.
+    #[inline]
     pub fn d1(&self, u: f64, v: f64) -> Result<(Point3, Vector3, Vector3), Failure> {
         let ([local_u, local_v], [inverse_u, inverse_v]) = self.local_with_inverses(u, v);
         let (p, du, dv) = self.first_order(local_u, local_v)?;
@@ -198,6 +225,7 @@ impl CacheState {
 
     /// Point and tangents at normalized parameters (`D1Local`), divided by the half
     /// spans; `cache.d1_local(0.0, 0.0)?`.
+    #[inline]
     pub fn d1_local(
         &self,
         local_u: f64,
@@ -211,7 +239,23 @@ impl CacheState {
         Ok((p, divided(du, length_u), divided(dv, length_v)))
     }
 
+    #[inline]
     fn first_order(
+        &self,
+        local_u: f64,
+        local_v: f64,
+    ) -> Result<(Point3, Vector3, Vector3), Failure> {
+        if self.is_bicubic() {
+            return Ok(bicubic::d1_bicubic(
+                self.poles_weights.as_slice(),
+                local_u,
+                local_v,
+            ));
+        }
+        self.first_order_general(local_u, local_v)
+    }
+
+    fn first_order_general(
         &self,
         local_u: f64,
         local_v: f64,
@@ -228,6 +272,7 @@ impl CacheState {
     }
 
     /// Point, tangents and second derivatives at (U, V) (`D2`); `cache.d2(0.5, 0.5)?`.
+    #[inline]
     pub fn d2(&self, u: f64, v: f64) -> Result<SurfaceD2, Failure> {
         let ([local_u, local_v], [iu, iv]) = self.local_with_inverses(u, v);
         let d = self.second_order(local_u, local_v)?;
@@ -243,6 +288,7 @@ impl CacheState {
 
     /// Second-order evaluation at normalized parameters (`D2Local`), divided by the
     /// half spans and their products; `cache.d2_local(0.0, 0.0)?`.
+    #[inline]
     pub fn d2_local(&self, local_u: f64, local_v: f64) -> Result<SurfaceD2, Failure> {
         let d = self.second_order(local_u, local_v)?;
         let (lu, lv) = (
@@ -259,30 +305,41 @@ impl CacheState {
         })
     }
 
+    #[inline]
     fn second_order(&self, local_u: f64, local_v: f64) -> Result<SurfaceD2, Failure> {
+        if self.is_bicubic() {
+            return Ok(bicubic::d2_bicubic(
+                self.poles_weights.as_slice(),
+                local_u,
+                local_v,
+            ));
+        }
+        self.second_order_general(local_u, local_v)
+    }
+
+    fn second_order_general(&self, local_u: f64, local_v: f64) -> Result<SurfaceD2, Failure> {
         let mut values: [f64; 36] = [0.0; 36];
         self.evaluate_polynomials(local_u, local_v, [2, 2], &mut values)?;
-        // Rows of the max-degree direction: [P, Dmin, Dminmin], [Dmax, Dmaxmin], [Dmaxmax].
-        let at = |offset: usize| vector(&values[offset..]);
-        let (d_min, d_min_min, d_max, d_mixed, d_max_max) = (at(3), at(6), at(9), at(12), at(18));
-        if self.u_is_max() {
-            return Ok(SurfaceD2 {
-                p: point(&values),
-                vu: d_max,
-                vv: d_min,
-                vuu: d_max_max,
-                vvv: d_min_min,
-                vuv: d_mixed,
-            });
-        }
-        Ok(SurfaceD2 {
-            p: point(&values),
-            vu: d_min,
-            vv: d_max,
-            vuu: d_min_min,
-            vvv: d_max_max,
-            vuv: d_mixed,
-        })
+        Ok(pack_second_order(&values, self.u_is_max()))
+    }
+}
+
+fn pack_second_order(values: &[f64; 36], u_is_max: bool) -> SurfaceD2 {
+    // Rows of the max-degree direction: [P, Dmin, Dminmin], [Dmax, Dmaxmin], [Dmaxmax].
+    let at = |offset: usize| vector(&values[offset..]);
+    let (d_min, d_min_min, d_max, d_mixed, d_max_max) = (at(3), at(6), at(9), at(12), at(18));
+    let (vu, vv, vuu, vvv) = if u_is_max {
+        (d_max, d_min, d_max_max, d_min_min)
+    } else {
+        (d_min, d_max, d_min_min, d_max_max)
+    };
+    SurfaceD2 {
+        p: point(values),
+        vu,
+        vv,
+        vuu,
+        vvv,
+        vuv: d_mixed,
     }
 }
 
@@ -295,6 +352,7 @@ fn divided(vector: Vector3, divisor: f64) -> Vector3 {
     )
 }
 
+mod bicubic;
 mod polynomials;
 
 impl Cache {
@@ -330,3 +388,6 @@ impl Cache {
 }
 
 mod api;
+#[path = "cache/patch.rs"]
+mod patch;
+pub use patch::PatchCache;

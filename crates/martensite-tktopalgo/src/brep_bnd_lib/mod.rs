@@ -3,6 +3,7 @@
 //!
 //! [`BRepBndLib`] holds the static members of BRepBndLib.cxx and `AddOBB` of BRepBndLib_1.cxx (section 14).
 mod add;
+mod add_fast;
 mod add_obb;
 mod add_optimal;
 mod face_box;

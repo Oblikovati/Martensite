@@ -104,7 +104,6 @@ fn run(stop: usize, limit: u32) -> (Result<Interval, AngularSpanFailure>, u32, u
     let mut arithmetic = Arithmetic::new(policy, &mut callback);
     let result = attempt_bound(&residual, &q, &fit, &denominator, &mut arithmetic);
     let work = arithmetic.operations();
-    drop(arithmetic);
     (result, work, polls)
 }
 fn attempt_bound(

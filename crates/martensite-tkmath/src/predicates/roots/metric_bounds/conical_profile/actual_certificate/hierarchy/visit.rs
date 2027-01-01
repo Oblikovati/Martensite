@@ -187,6 +187,6 @@ fn residual(
         expected: "strict complete hull separation for nonincident actual sides",
     }
 }
-fn dyadic_points(points: &[num_bigint::BigInt; 3], exponent: i32) -> [DyadicBound; 3] {
+fn dyadic_points(points: &[DyadicInt; 3], exponent: i32) -> [DyadicBound; 3] {
     std::array::from_fn(|i| DyadicBound::new(points[i].clone(), exponent))
 }

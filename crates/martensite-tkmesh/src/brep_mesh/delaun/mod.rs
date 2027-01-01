@@ -10,6 +10,7 @@ use martensite_tkernel::{
 };
 mod api;
 mod batch_insertion;
+mod cavity;
 mod check_intersection;
 mod circles;
 mod cleanup;
@@ -36,6 +37,7 @@ pub struct BRepMeshDelaun {
     initialized_circles: bool,
     scratch_loop: triangle_build::LoopEdges,
     scratch_candidates: Vec<i32>,
+    scratch_cavity: cavity::CavityScratch,
 }
 impl BRepMeshDelaun {
     /// Native constructor that does not triangulate; `BRepMeshDelaun::from_mesh(&mesh,8,8,true)?`.
@@ -45,8 +47,15 @@ impl BRepMeshDelaun {
         v: i32,
         fill: bool,
     ) -> Result<Self, Failure> {
+        let mut result = Self::uninitialized(mesh);
+        if fill {
+            result.init_circles_tool(u, v)?;
+        }
+        Ok(result)
+    }
+    fn uninitialized(mesh: &Handle<BRepMeshDataStructureOfDelaun>) -> Self {
         let allocator = api::mesh_or_default_allocator(mesh);
-        let mut result = Self {
+        Self {
             mesh: mesh.clone(),
             circles: BRepMeshCircleTool::new(&allocator),
             auxiliary: DynamicArray::with_increment(3),
@@ -54,11 +63,8 @@ impl BRepMeshDelaun {
             initialized_circles: false,
             scratch_loop: triangle_build::loop_edges(),
             scratch_candidates: Vec::new(),
-        };
-        if fill {
-            result.init_circles_tool(u, v)?;
+            scratch_cavity: cavity::CavityScratch::default(),
         }
-        Ok(result)
     }
     /// Retain live mesh identity; `triangulator.result()`.
     pub fn result(&self) -> &Handle<BRepMeshDataStructureOfDelaun> {

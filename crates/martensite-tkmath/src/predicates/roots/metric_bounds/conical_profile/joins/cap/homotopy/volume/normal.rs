@@ -199,7 +199,7 @@ fn spatial(
 }
 
 fn displacement_upper(
-    upper: num_bigint::BigInt,
+    upper: DyadicInt,
     arithmetic: &mut Arithmetic<'_>,
 ) -> SpatialResult<Interval> {
     use crate::predicates::roots::certificate_arithmetic::bounded_dyadic::PositiveSqrtFailure;

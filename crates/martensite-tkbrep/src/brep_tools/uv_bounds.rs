@@ -1,7 +1,10 @@
 //! The UV bounds of a face, a wire on a face or an edge on a face.
+#[path = "uv_bounds_planar.rs"]
+mod uv_bounds_planar;
 use super::uv_periodicity::{Axis, EdgeBox, is_bspline_periodic};
 use crate::brep::BRepTool;
 use crate::brep::errors::null_object;
+use crate::brep::tool::plane_of;
 use crate::topexp::Explorer;
 use crate::topods::{self, Wire};
 use crate::topods::{EdgeView, FaceView};
@@ -10,6 +13,7 @@ use martensite_tkg3d::geom::{GeomRectangularTrimmedSurface, GeomSurface};
 use martensite_tkg3d::top_abs::{Orientation, ShapeEnum};
 use martensite_tkgeombase::bnd_lib::Add2dCurve;
 use martensite_tkmath::bnd::BoundingBox2;
+use martensite_tkmath::toploc::Location;
 
 /// UV bounds in the `UVBounds` output order `(UMin, UMax, VMin, VMax)`.
 pub type UVBounds = (f64, f64, f64, f64);
@@ -28,6 +32,17 @@ fn bounds_of(bounds: &BoundingBox2) -> Result<UVBounds, Failure> {
 pub fn uv_bounds(face: &FaceView<'_>) -> Result<UVBounds, Failure> {
     let mut bounds = BoundingBox2::default();
     add_uv_bounds(face, &mut bounds)?;
+    bounds_of(&bounds)
+}
+
+/// Computes `UVBounds(F)` when `(surface, location)` of `face` have already been fetched.
+pub(crate) fn uv_bounds_on_surface(
+    face: &FaceView<'_>,
+    surface: &Handle<dyn GeomSurface>,
+    location: &Location,
+) -> Result<UVBounds, Failure> {
+    let mut bounds = BoundingBox2::default();
+    add_uv_bounds_on_surface(face, surface, location, &mut bounds)?;
     bounds_of(&bounds)
 }
 
@@ -96,22 +111,28 @@ impl SurfaceClampContext {
 /// the natural bounds of its surface when the edges add nothing (nothing when the
 /// face has no surface); `add_uv_bounds(&face, &mut bounds)?`.
 pub fn add_uv_bounds(face: &FaceView<'_>, bounds: &mut BoundingBox2) -> Result<(), Failure> {
-    let forward = topods::face(&face.oriented(Orientation::Forward))?;
-    let (surface, location) = BRepTool::surface_with_location(&forward)?;
+    let (surface, location) = BRepTool::surface_with_location(face)?;
+    add_uv_bounds_on_surface(face, &surface, &location, bounds)
+}
+
+fn add_uv_bounds_on_surface(
+    face: &FaceView<'_>,
+    surface: &Handle<dyn GeomSurface>,
+    location: &Location,
+    bounds: &mut BoundingBox2,
+) -> Result<(), Failure> {
     let mut face_box = BoundingBox2::default();
-    let mut clamp_ctx: Option<SurfaceClampContext> = None;
-    let mut explorer = Explorer::new(&forward, ShapeEnum::Edge, ShapeEnum::Shape)?;
-    while explorer.more() {
-        let edge = topods::edge(explorer.current())?;
-        add_uv_bounds_of_edge_on_surface(
-            &edge,
-            &surface,
-            &location,
-            Orientation::Forward,
-            &mut clamp_ctx,
+    let plane = plane_of(surface);
+    if let Some(plane_ref) = plane.get() {
+        uv_bounds_planar::add_planar_face_uv_bounds(
+            face,
+            surface,
+            location,
+            plane_ref,
             &mut face_box,
         )?;
-        explorer.next()?;
+    } else {
+        add_nonplanar_face_uv_bounds(face, surface, location, &mut face_box)?;
     }
     if face_box.is_void() {
         let Some(surface) = surface.get() else {
@@ -121,6 +142,30 @@ pub fn add_uv_bounds(face: &FaceView<'_>, bounds: &mut BoundingBox2) -> Result<(
         face_box.update_bounds([umin, vmin], [umax, vmax]);
     }
     bounds.add_box(&face_box);
+    Ok(())
+}
+
+fn add_nonplanar_face_uv_bounds(
+    face: &FaceView<'_>,
+    surface: &Handle<dyn GeomSurface>,
+    location: &Location,
+    face_box: &mut BoundingBox2,
+) -> Result<(), Failure> {
+    let forward = topods::face(&face.oriented(Orientation::Forward))?;
+    let mut clamp_ctx: Option<SurfaceClampContext> = None;
+    let mut explorer = Explorer::new(&forward, ShapeEnum::Edge, ShapeEnum::Shape)?;
+    while explorer.more() {
+        let edge = topods::edge(explorer.current())?;
+        add_uv_bounds_of_edge_on_surface(
+            &edge,
+            surface,
+            location,
+            Orientation::Forward,
+            &mut clamp_ctx,
+            face_box,
+        )?;
+        explorer.next()?;
+    }
     Ok(())
 }
 
@@ -174,7 +219,7 @@ pub fn add_uv_bounds_of_edge(
 fn add_uv_bounds_of_edge_on_surface(
     edge: &EdgeView<'_>,
     surface: &Handle<dyn GeomSurface>,
-    location: &martensite_tkmath::toploc::Location,
+    location: &Location,
     face_orientation: Orientation,
     clamp_ctx: &mut Option<SurfaceClampContext>,
     bounds: &mut BoundingBox2,

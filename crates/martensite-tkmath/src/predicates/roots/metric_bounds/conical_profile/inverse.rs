@@ -10,6 +10,7 @@ use crate::predicates::roots::certificate_arithmetic::bounded_dyadic::Interval;
 use crate::predicates::roots::certificate_arithmetic::bounded_failure::BoundedArithmeticFailure;
 
 use crate::predicates::roots::certificate_arithmetic::bounded_dyadic::PositiveSqrtFailure;
+use crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt;
 pub(super) type Bounded<T> = Result<T, PositiveSqrtFailure>;
 
 #[derive(Debug)]
@@ -84,8 +85,8 @@ pub(super) fn bound_polynomials(
     })
 }
 pub(super) fn derivative_upper(
-    q_lower: &num_bigint::BigInt,
-    magnitude: &num_bigint::BigInt,
+    q_lower: &DyadicInt,
+    magnitude: &DyadicInt,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Bounded<Interval> {
     let q = Interval {

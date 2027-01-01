@@ -9,6 +9,7 @@ mod trim;
 mod vertex;
 
 use super::BRepExtremaSolutionElem;
+use super::dist_shape_shape::{PairPrepared, PreparedSlot};
 use martensite_tkbrep::topods::{self, Shape};
 use martensite_tkernel::standard::Failure;
 use martensite_tkg3d::top_abs::ShapeEnum;
@@ -104,18 +105,39 @@ impl BRepExtremaDistanceSS {
         deflection: f64,
         (ext_flag, ext_algo): (ExtFlag, ExtAlgo),
     ) -> Result<Self, Failure> {
+        Self::with_prepared(
+            s1,
+            s2,
+            (box1, box2),
+            dst_ref,
+            deflection,
+            (ext_flag, ext_algo),
+            PairPrepared::default(),
+        )
+    }
+
+    pub(in crate::brep_extrema) fn with_prepared(
+        s1: &Shape,
+        s2: &Shape,
+        boxes: (&BoundingBox3, &BoundingBox3),
+        dst_ref: f64,
+        deflection: f64,
+        (flag, algo): (ExtFlag, ExtAlgo),
+        prepared: PairPrepared<'_>,
+    ) -> Result<Self, Failure> {
+        let search = SearchState {
+            dst_ref,
+            modif: false,
+            eps: deflection,
+            flag,
+            algo,
+        };
         let mut distance = Self {
             my_seq_sol_shape1: Vec::new(),
             my_seq_sol_shape2: Vec::new(),
-            search: SearchState {
-                dst_ref,
-                modif: false,
-                eps: deflection,
-                flag: ext_flag,
-                algo: ext_algo,
-            },
+            search,
         };
-        distance.perform(s1, s2, box1, box2)?;
+        distance.perform(s1, s2, boxes, prepared)?;
         Ok(distance)
     }
 
@@ -148,58 +170,61 @@ impl BRepExtremaDistanceSS {
         &mut self,
         s1: &Shape,
         s2: &Shape,
-        box1: &BoundingBox3,
-        box2: &BoundingBox3,
+        (box1, box2): (&BoundingBox3, &BoundingBox3),
+        prepared: PairPrepared<'_>,
     ) -> Result<(), Failure> {
         self.my_seq_sol_shape1.clear();
         self.my_seq_sol_shape2.clear();
         self.search.modif = false;
-        let bb_dist: f64 = box1.distance(box2);
-        if bb_dist - self.search.dst_ref > self.search.eps {
-            // The box distance exceeds the start distance: no better solution.
+        if box1.distance(box2) - self.search.dst_ref > self.search.eps {
             return Ok(());
         }
         match s1.shape_type()? {
-            ShapeEnum::Vertex => self.perform_vertex(s1, s2),
-            ShapeEnum::Edge => self.perform_edge(s1, s2),
-            ShapeEnum::Face => self.perform_face(s1, s2),
+            ShapeEnum::Vertex => self.perform_vertex(s1, s2, prepared.second),
+            ShapeEnum::Edge => self.perform_edge(s1, s2, prepared.first),
+            ShapeEnum::Face => self.perform_face(s1, s2, prepared.first),
             _ => Ok(()),
         }
     }
 
     /// The branch of a first vertex.
-    fn perform_vertex(&mut self, s1: &Shape, s2: &Shape) -> Result<(), Failure> {
+    fn perform_vertex(
+        &mut self,
+        s1: &Shape,
+        s2: &Shape,
+        slot: Option<PreparedSlot<'_>>,
+    ) -> Result<(), Failure> {
         let v1 = topods::vertex(s1)?;
         let (seq1, seq2) = (&mut self.my_seq_sol_shape1, &mut self.my_seq_sol_shape2);
         match s2.shape_type()? {
             ShapeEnum::Vertex => self
                 .search
                 .vertex_vertex(&v1, &topods::vertex(s2)?, seq1, seq2),
-            ShapeEnum::Edge => self.search.vertex_edge(&v1, &topods::edge(s2)?, seq1, seq2),
-            ShapeEnum::Face => self.search.vertex_face(&v1, &topods::face(s2)?, seq1, seq2),
+            ShapeEnum::Edge => self
+                .search
+                .vertex_edge(&v1, &topods::edge(s2)?, slot, seq1, seq2),
+            ShapeEnum::Face => self
+                .search
+                .vertex_face(&v1, &topods::face(s2)?, slot, seq1, seq2),
             _ => Ok(()),
         }
     }
 
     /// The branch of a first edge: an infinite edge or face is trimmed first.
-    fn perform_edge(&mut self, s1: &Shape, s2: &Shape) -> Result<(), Failure> {
-        let mut e1 = topods::edge(s1)?;
+    fn perform_edge(
+        &mut self,
+        s1: &Shape,
+        s2: &Shape,
+        slot: Option<PreparedSlot<'_>>,
+    ) -> Result<(), Failure> {
+        let e1 = topods::edge(s1)?;
         let (seq1, seq2) = (&mut self.my_seq_sol_shape1, &mut self.my_seq_sol_shape2);
         match s2.shape_type()? {
-            ShapeEnum::Vertex => self
-                .search
-                .vertex_edge(&topods::vertex(s2)?, &e1, seq2, seq1),
-            ShapeEnum::Edge => {
-                let mut e2 = topods::edge(s2)?;
-                let trimmed = trim::trim_infinite_edge(&e1, &e2)?;
-                if trimmed.trim1 {
-                    e1 = trimmed.edge.clone();
-                }
-                if trimmed.trim2 {
-                    e2 = trimmed.edge;
-                }
-                self.search.edge_edge(&e1, &e2, seq1, seq2)
+            ShapeEnum::Vertex => {
+                self.search
+                    .vertex_edge(&topods::vertex(s2)?, &e1, slot, seq2, seq1)
             }
+            ShapeEnum::Edge => self.perform_edge_edge(e1, topods::edge(s2)?),
             ShapeEnum::Face => {
                 let f2 = topods::face(s2)?;
                 let f2 = trim::trim_infinite_face(&e1, &f2)?.unwrap_or(f2);
@@ -209,14 +234,40 @@ impl BRepExtremaDistanceSS {
         }
     }
 
+    fn perform_edge_edge(
+        &mut self,
+        mut e1: topods::Edge,
+        mut e2: topods::Edge,
+    ) -> Result<(), Failure> {
+        let trimmed = trim::trim_infinite_edge(&e1, &e2)?;
+        if trimmed.trim1 {
+            e1 = trimmed.edge.clone();
+        }
+        if trimmed.trim2 {
+            e2 = trimmed.edge;
+        }
+        self.search.edge_edge(
+            &e1,
+            &e2,
+            &mut self.my_seq_sol_shape1,
+            &mut self.my_seq_sol_shape2,
+        )
+    }
+
     /// The branch of a first face: an infinite face is trimmed first against an edge.
-    fn perform_face(&mut self, s1: &Shape, s2: &Shape) -> Result<(), Failure> {
+    fn perform_face(
+        &mut self,
+        s1: &Shape,
+        s2: &Shape,
+        slot: Option<PreparedSlot<'_>>,
+    ) -> Result<(), Failure> {
         let f1 = topods::face(s1)?;
         let (seq1, seq2) = (&mut self.my_seq_sol_shape1, &mut self.my_seq_sol_shape2);
         match s2.shape_type()? {
-            ShapeEnum::Vertex => self
-                .search
-                .vertex_face(&topods::vertex(s2)?, &f1, seq2, seq1),
+            ShapeEnum::Vertex => {
+                self.search
+                    .vertex_face(&topods::vertex(s2)?, &f1, slot, seq2, seq1)
+            }
             ShapeEnum::Edge => {
                 let e2 = topods::edge(s2)?;
                 let f1 = trim::trim_infinite_face(&e2, &f1)?.unwrap_or(f1);

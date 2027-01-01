@@ -5,8 +5,7 @@ use super::{
     SphericalBandError as Error, SphericalBandTraceInput, exact_point, exact_vector,
     positive_radius, scalar_trig,
 };
-use crate::predicates::roots::certificate_arithmetic::circular_constants;
-use num_bigint::BigInt;
+use crate::predicates::roots::certificate_arithmetic::{circular_constants, dyadic_int::DyadicInt};
 use std::f64::consts::TAU;
 
 pub(super) fn prove(
@@ -65,8 +64,8 @@ fn rims_and_joins(
     seam: &[EVec; 3],
     place: &ExactPlacement,
     arithmetic: &mut Arithmetic<'_>,
-) -> Checked<BigInt> {
-    let mut worst = BigInt::from(0);
+) -> Checked<DyadicInt> {
+    let mut worst = DyadicInt::ZERO;
     for i in 0..2 {
         let actual = circle(input.rims[i], place, arithmetic)?;
         let ideal = chart_rim(band, input.latitude[i], arithmetic)?;
@@ -163,25 +162,29 @@ fn phase_error(
     [_, x, y]: &[EVec; 3],
     phase: &Interval,
     arithmetic: &mut Arithmetic<'_>,
-) -> Checked<BigInt> {
+) -> Checked<DyadicInt> {
     // Sine and cosine are 1-Lipschitz at the stored phase shifted by one exact turn.
-    let mut bound = BigInt::from(0);
+    let mut bound = DyadicInt::ZERO;
     for axis in x.iter().chain(y) {
         bound += arithmetic.multiply(axis, phase)?.magnitude();
     }
     Ok(bound)
 }
 
-fn circle_error(a: &[EVec; 3], b: &[EVec; 3], arithmetic: &mut Arithmetic<'_>) -> Checked<BigInt> {
-    let mut bound = BigInt::from(0);
+fn circle_error(
+    a: &[EVec; 3],
+    b: &[EVec; 3],
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<DyadicInt> {
+    let mut bound = DyadicInt::ZERO;
     for (a, b) in a.iter().zip(b) {
         bound += vector_error(a, b, arithmetic)?;
     }
     Ok(bound)
 }
 
-fn vector_error(a: &EVec, b: &EVec, arithmetic: &mut Arithmetic<'_>) -> Checked<BigInt> {
-    let mut bound = BigInt::from(0);
+fn vector_error(a: &EVec, b: &EVec, arithmetic: &mut Arithmetic<'_>) -> Checked<DyadicInt> {
+    let mut bound = DyadicInt::ZERO;
     for (a, b) in a.iter().zip(b) {
         bound += arithmetic.subtract(a, b)?.magnitude();
     }

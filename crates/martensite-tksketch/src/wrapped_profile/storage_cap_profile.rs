@@ -5,12 +5,15 @@ pub(super) fn certify(
     request: &Request,
     piece: &AuthoredPiece,
     curve: &OwnedCurve,
+    workspace: &mut CylindricalSpanWorkspace,
     cancelled: &mut CancelPoll<'_>,
 ) -> Result<CertifiedCylindricalProfile, StorageFailure> {
     // Trim admission already checked these exact bits against both decoded cap pcurves.
     let poles: Vec<_> = cap_coordinates::angular_controls(&piece.poles, request.radius);
     let query = query(request, piece.span, &poles, curve)?;
-    certify_cylindrical_profile(query, cancelled).map_err(|cause| failure(piece.span, cause))
+    workspace
+        .certify_profile(query, cancelled)
+        .map_err(|cause| failure(piece.span, cause))
 }
 fn query<'a>(
     request: &Request,
@@ -88,7 +91,8 @@ mod tests {
         let piece = &request.loops[0][0];
         let indexed = index(&bindings).unwrap();
         let curve = capture::curve(key(piece.span, HistoryRole::FirstDepthEdge), &indexed).unwrap();
-        let error = certify(&request, piece, &curve, &mut || true)
+        let mut workspace = CylindricalSpanWorkspace::default();
+        let error = certify(&request, piece, &curve, &mut workspace, &mut || true)
             .err()
             .unwrap();
         let StorageCause::Profile(profile) = error.cause else {

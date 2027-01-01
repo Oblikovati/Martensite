@@ -28,6 +28,11 @@ impl IntCurvesFaceIntersector {
         if !self.start_perform() {
             return Ok(());
         }
+        if self.my_polyhedron.is_none()
+            && let Some(domain) = self.my_plane
+        {
+            return self.perform_plane_line(line, domain, par_min, par_max);
+        }
         let geomline: Handle<dyn GeomCurve> = Handle::new(GeomLine::from_lin(*line)).into_upcast();
         let hll: HCurve = Handle::new(GeomAdaptorCurve::with_curve(&geomline)?).into_upcast();
         let mut hics = HInter::new();

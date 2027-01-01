@@ -62,6 +62,12 @@ fn with_ranges(
     })
 }
 
+pub(in crate::predicates::roots::metric_bounds::cylindrical_profile) fn admit_full(
+    query: CylindricalTrimQuery<'_>,
+) -> Checked<()> {
+    admit(query, 4)
+}
+
 fn admit(query: CylindricalTrimQuery<'_>, maximum_uv_poles: usize) -> Checked<()> {
     admission::policy(query.options)?;
     admission::count("retained UV poles", query.pcurve.len(), maximum_uv_poles)?;

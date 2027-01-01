@@ -204,7 +204,7 @@ pub(super) fn prove_sine(angle: f64, arithmetic: &mut Arithmetic<'_>) -> Result<
 pub(super) fn point_wedge(
     point: [f64; 2],
     arithmetic: &mut Arithmetic<'_>,
-) -> Result<(u8, num_bigint::BigInt), SectorFailure> {
+) -> Result<(u8, DyadicInt), SectorFailure> {
     let x = arithmetic
         .scalar(point[0])
         .map_err(SectorFailure::Arithmetic)?;
@@ -257,7 +257,7 @@ fn interval_sign(value: &Interval) -> i8 {
     0
 }
 
-fn wedge_from_axes(lower: Interval, upper: Interval) -> (u8, num_bigint::BigInt) {
+fn wedge_from_axes(lower: Interval, upper: Interval) -> (u8, DyadicInt) {
     let first = interval_sign(&lower);
     let second = interval_sign(&upper);
     let first_margin = if first > 0 { lower.lower } else { -lower.upper };
@@ -279,9 +279,9 @@ fn wedge_from_axes(lower: Interval, upper: Interval) -> (u8, num_bigint::BigInt)
 pub(super) fn common_wedge(
     spans: &[&[[f64; 2]]],
     arithmetic: &mut Arithmetic<'_>,
-) -> Result<(u8, Option<num_bigint::BigInt>), SectorFailure> {
+) -> Result<(u8, Option<DyadicInt>), SectorFailure> {
     let mut wedge = 0b1111;
-    let mut margin: Option<num_bigint::BigInt> = None;
+    let mut margin: Option<DyadicInt> = None;
     for (span, poles) in spans.iter().enumerate() {
         for (pole, point) in poles.iter().enumerate() {
             let (point_wedge, point_margin) = point_wedge(*point, arithmetic)?;

@@ -4,24 +4,145 @@ use martensite_tkbrep::brep::BRepTool;
 use martensite_tkbrep::brep_adaptor::BRepAdaptorSurface;
 use martensite_tkbrep::topexp::Explorer;
 use martensite_tkbrep::topods::{Edge, Face, Shape};
-use martensite_tkernel::standard::Failure;
+use martensite_tkernel::standard::{Failure, Handle};
 use martensite_tkg2d::geom2d::native::std_max;
 use martensite_tkg3d::adaptor3d::Adaptor3dSurface;
+use martensite_tkg3d::geom_adaptor::DirectSurfaceEval;
 use martensite_tkg3d::top_abs::ShapeEnum;
 use martensite_tkmath::gp::{Point2, Point3, Transform3, Xy, Xyz};
 use martensite_tkmath::poly::{Triangulation, mesh_purpose};
 use martensite_tkmath::toploc::Location;
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
+
+type LinkSet = HashSet<u64, BuildHasherDefault<FastU64Hasher>>;
+
+#[derive(Default)]
+struct FastU64Hasher(u64);
+
+impl Hasher for FastU64Hasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        let mixed = value.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = mixed ^ (mixed >> 32);
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut acc = 0_u64;
+        for &byte in bytes {
+            acc = acc.wrapping_mul(0x0100_0000_01B3) ^ u64::from(byte);
+        }
+        self.0 = acc;
+    }
+}
 
 /// `EvalDeflection`: the square distance of a 3d point to the surface point of its UV.
 struct EvalDeflection {
+    direct: Option<DirectSurfaceEval>,
     surface: BRepAdaptorSurface,
 }
 
 impl EvalDeflection {
+    fn new(surface: BRepAdaptorSurface) -> Self {
+        let direct = DirectSurfaceEval::from_adaptor(&surface);
+        Self { direct, surface }
+    }
+
+    #[inline]
+    fn surface_point(&self, u: f64, v: f64) -> Result<Point3, Failure> {
+        match &self.direct {
+            Some(direct) => direct.d0(u, v),
+            None => self.surface.d0(u, v),
+        }
+    }
+
+    #[inline]
     fn eval(&self, point2d: Point2, point3d: Point3) -> Result<f64, Failure> {
-        let on_surface: Point3 = self.surface.d0(point2d.x(), point2d.y())?;
+        let on_surface = self.surface_point(point2d.x(), point2d.y())?;
         Ok((point3d.xyz() - on_surface.xyz()).square_modulus())
+    }
+}
+
+/// "Collect all nodes of degenerative edges": their elements are skipped because of
+/// the distortions of the passage from UV space to 3D.
+#[derive(Default)]
+struct DegeneratedNodeMask {
+    words: Vec<u64>,
+    overflow: Vec<i32>,
+    has_any: bool,
+}
+
+impl DegeneratedNodeMask {
+    fn from_face(
+        face: &Face,
+        triangulation: &Handle<Triangulation>,
+        location: &Location,
+        nb_nodes: i32,
+    ) -> Result<Self, Failure> {
+        let mut mask = Self::default();
+        let mut explorer = Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)?;
+        while explorer.more() {
+            let edge = Edge::unchecked(explorer.current().clone());
+            explorer.next()?;
+            if BRepTool::degenerated(&edge)? {
+                mask.insert_edge_nodes(&edge, triangulation, location, nb_nodes)?;
+            }
+        }
+        Ok(mask)
+    }
+
+    fn insert_edge_nodes(
+        &mut self,
+        edge: &Edge,
+        triangulation: &Handle<Triangulation>,
+        location: &Location,
+        nb_nodes: i32,
+    ) -> Result<(), Failure> {
+        let polygon = BRepTool::polygon_on_triangulation(edge, triangulation, location)?;
+        let Some(polygon) = polygon.get() else {
+            return Ok(());
+        };
+        if self.words.is_empty() && nb_nodes > 0 {
+            self.words.resize((nb_nodes as usize + 64) / 64, 0);
+        }
+        let array = polygon.nodes();
+        for index in array.lower()..=array.upper() {
+            self.insert(polygon.node(index)?);
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, node: i32) {
+        self.has_any = true;
+        if node > 0 && (node as usize) < self.words.len() * 64 {
+            let idx = node as usize;
+            self.words[idx >> 6] |= 1_u64 << (idx & 63);
+            return;
+        }
+        self.overflow.push(node);
+    }
+
+    #[inline]
+    fn contains_any(&self, nodes: [i32; 3]) -> bool {
+        if !self.has_any {
+            return false;
+        }
+        self.contains(nodes[0]) || self.contains(nodes[1]) || self.contains(nodes[2])
+    }
+
+    #[inline]
+    fn contains(&self, node: i32) -> bool {
+        if node > 0 && (node as usize) < self.words.len() * 64 {
+            let idx = node as usize;
+            return ((self.words[idx >> 6] >> (idx & 63)) & 1) != 0;
+        }
+        self.overflow.contains(&node)
     }
 }
 
@@ -35,57 +156,44 @@ pub fn update_deflection(shape: &Shape) -> Result<(), Failure> {
     while explorer.more() {
         let face = Face::unchecked(explorer.current().clone());
         explorer.next()?;
-        if BRepTool::surface(&face)?.is_null() {
-            continue;
-        }
-        let (triangulation, location) = BRepTool::triangulation(&face, mesh_purpose::NONE)?;
-        let Some(mesh) = triangulation.get() else {
-            continue;
-        };
-        if !mesh.has_uv_nodes() {
-            continue;
-        }
-        let degenerated_nodes: HashSet<i32> = degenerated_nodes(&face, &triangulation, &location)?;
-        let tool = EvalDeflection {
-            surface: BRepAdaptorSurface::with_face(&face, false)?,
-        };
-        let sq_deflection =
-            mesh_deflection(mesh, &tool, &degenerated_nodes, location.transformation())?;
-        mesh.set_deflection(sq_deflection.sqrt());
+        update_face_deflection(&face)?;
     }
     Ok(())
 }
 
-/// "Collect all nodes of degenerative edges": their elements are skipped because of
-/// the distortions of the passage from UV space to 3D.
-fn degenerated_nodes(
-    face: &Face,
-    triangulation: &martensite_tkernel::standard::Handle<Triangulation>,
-    location: &Location,
-) -> Result<HashSet<i32>, Failure> {
-    let mut nodes: HashSet<i32> = HashSet::new();
-    let mut explorer = Explorer::new(face, ShapeEnum::Edge, ShapeEnum::Shape)?;
-    while explorer.more() {
-        let edge = Edge::unchecked(explorer.current().clone());
-        explorer.next()?;
-        if !BRepTool::degenerated(&edge)? {
-            continue;
-        }
-        let polygon = BRepTool::polygon_on_triangulation(&edge, triangulation, location)?;
-        let Some(polygon) = polygon.get() else {
-            continue;
-        };
-        let array = polygon.nodes();
-        for index in array.lower()..=array.upper() {
-            nodes.insert(polygon.node(index)?);
-        }
+fn update_face_deflection(face: &Face) -> Result<(), Failure> {
+    if BRepTool::surface(face)?.is_null() {
+        return Ok(());
     }
-    Ok(nodes)
+    let (triangulation, location) = BRepTool::triangulation(face, mesh_purpose::NONE)?;
+    let Some(mesh) = triangulation.get() else {
+        return Ok(());
+    };
+    if !mesh.has_uv_nodes() {
+        return Ok(());
+    }
+    let degenerated =
+        DegeneratedNodeMask::from_face(face, &triangulation, &location, mesh.nb_nodes())?;
+    let tool = EvalDeflection::new(BRepAdaptorSurface::with_face(face, false)?);
+    let sq_deflection = mesh_deflection(mesh, &tool, &degenerated, &location)?;
+    mesh.set_deflection(sq_deflection.sqrt());
+    Ok(())
 }
 
 /// The point of coordinates `xyz`.
+#[inline]
 fn point_of(xyz: Xyz) -> Point3 {
     Point3::new(xyz.x(), xyz.y(), xyz.z())
+}
+
+#[inline]
+fn packed_link_key(first: i32, second: i32) -> u64 {
+    let (lo, hi) = if first < second {
+        (first as u32, second as u32)
+    } else {
+        (second as u32, first as u32)
+    };
+    (u64::from(lo) << 32) | u64::from(hi)
 }
 
 /// The largest square deviation of the triangle centroids and of the middles of the
@@ -93,41 +201,88 @@ fn point_of(xyz: Xyz) -> Point3 {
 fn mesh_deflection(
     mesh: &Triangulation,
     tool: &EvalDeflection,
-    degenerated_nodes: &HashSet<i32>,
-    trsf: Transform3,
+    degenerated: &DegeneratedNodeMask,
+    location: &Location,
 ) -> Result<f64, Failure> {
-    // `NCollection_Map<Link>`: a link is its unordered node pair.
-    let mut links: HashSet<(i32, i32)> = HashSet::new();
-    let mut sq_deflection: f64 = 0.;
-    for tri_index in 1..=mesh.nb_triangles() {
+    let nb_triangles = mesh.nb_triangles();
+    let mut links = new_link_set(nb_triangles);
+    let trsf = (!location.is_identity()).then(|| location.transformation());
+    let mut sq_deflection = 0.0;
+    for tri_index in 1..=nb_triangles {
         let (n0, n1, n2) = mesh.triangle(tri_index)?.get();
-        let node = [n0, n1, n2];
-        if node.iter().any(|n| degenerated_nodes.contains(n)) {
+        if !degenerated.contains_any([n0, n1, n2]) {
+            let tri_sq = triangle_deflection(mesh, tool, [n0, n1, n2], trsf, &mut links)?;
+            sq_deflection = std_max(sq_deflection, tri_sq);
+        }
+    }
+    Ok(sq_deflection)
+}
+
+fn new_link_set(nb_triangles: i32) -> LinkSet {
+    let capacity = (nb_triangles.max(0) as usize).saturating_mul(2);
+    LinkSet::with_capacity_and_hasher(capacity, BuildHasherDefault::default())
+}
+
+#[inline]
+fn triangle_points_3d(
+    mesh: &Triangulation,
+    nodes: [i32; 3],
+    trsf: Option<Transform3>,
+) -> Result<[Point3; 3], Failure> {
+    let raw = [
+        mesh.node(nodes[0])?,
+        mesh.node(nodes[1])?,
+        mesh.node(nodes[2])?,
+    ];
+    let Some(trsf) = trsf else {
+        return Ok(raw);
+    };
+    Ok([
+        raw[0].transformed(trsf),
+        raw[1].transformed(trsf),
+        raw[2].transformed(trsf),
+    ])
+}
+
+#[inline]
+fn triangle_deflection(
+    mesh: &Triangulation,
+    tool: &EvalDeflection,
+    nodes: [i32; 3],
+    trsf: Option<Transform3>,
+    links: &mut LinkSet,
+) -> Result<f64, Failure> {
+    let p3d = triangle_points_3d(mesh, nodes, trsf)?;
+    let p2d = [
+        mesh.uv_node(nodes[0])?,
+        mesh.uv_node(nodes[1])?,
+        mesh.uv_node(nodes[2])?,
+    ];
+    let mid3d = point_of((p3d[0].xyz() + p3d[1].xyz() + p3d[2].xyz()) / 3.0);
+    let mid2d = Point2::from((p2d[0].xy() + p2d[1].xy() + p2d[2].xy()) / 3.0);
+    let centroid_sq = tool.eval(mid2d, mid3d)?;
+    let links_sq = inner_links_deflection(tool, nodes, &p3d, &p2d, links)?;
+    Ok(std_max(centroid_sq, links_sq))
+}
+
+#[inline]
+fn inner_links_deflection(
+    tool: &EvalDeflection,
+    nodes: [i32; 3],
+    p3d: &[Point3; 3],
+    p2d: &[Point2; 3],
+    links: &mut LinkSet,
+) -> Result<f64, Failure> {
+    let mut sq_deflection = 0.0;
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        if links.insert(packed_link_key(nodes[i], nodes[j])) {
             continue;
         }
-        let p3d: [Point3; 3] = [
-            mesh.node(n0)?.transformed(trsf),
-            mesh.node(n1)?.transformed(trsf),
-            mesh.node(n2)?.transformed(trsf),
-        ];
-        let p2d: [Point2; 3] = [mesh.uv_node(n0)?, mesh.uv_node(n1)?, mesh.uv_node(n2)?];
-        // Check midpoint of triangle.
-        let mid3d = point_of((p3d[0].xyz() + p3d[1].xyz() + p3d[2].xyz()) / 3.);
-        let mid2d = Point2::from((p2d[0].xy() + p2d[1].xy() + p2d[2].xy()) / 3.);
-        sq_deflection = std_max(sq_deflection, tool.eval(mid2d, mid3d)?);
-        for i in 0..3 {
-            let j = (i + 1) % 3;
-            if links.insert((node[i].min(node[j]), node[i].max(node[j]))) {
-                continue;
-            }
-            // Do not estimate boundary links due to high distortions at the edge.
-            let mid3d_l: Xyz = (p3d[i].xyz() + p3d[j].xyz()) / 2.;
-            let mid2d_l: Xy = (p2d[i].xy() + p2d[j].xy()) / 2.;
-            sq_deflection = std_max(
-                sq_deflection,
-                tool.eval(Point2::from(mid2d_l), point_of(mid3d_l))?,
-            );
-        }
+        let mid3d_l: Xyz = (p3d[i].xyz() + p3d[j].xyz()) / 2.0;
+        let mid2d_l: Xy = (p2d[i].xy() + p2d[j].xy()) / 2.0;
+        let dev = tool.eval(Point2::from(mid2d_l), point_of(mid3d_l))?;
+        sq_deflection = std_max(sq_deflection, dev);
     }
     Ok(sq_deflection)
 }

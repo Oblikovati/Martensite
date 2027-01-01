@@ -87,6 +87,8 @@ fn project(
 struct SlicePolynomial {
     first: [Controls; 2],
     offset: [Controls; 2],
+    first_tangent: [Controls; 2],
+    offset_tangent: [Controls; 2],
     weights: Controls,
     weight_square: Controls,
     height_derivative: Controls,
@@ -97,19 +99,22 @@ impl SlicePolynomial {
     fn capture(query: CylindricalSliceQuery<'_>, arithmetic: &mut Arithmetic<'_>) -> Checked<Self> {
         let [x, y, height, weights] = super::capture(query.rails[0], arithmetic)?;
         let [x_far, y_far, _, _] = super::capture(query.rails[1], arithmetic)?;
+        let first = [x, y];
         let offset = [
-            difference(&x_far, &x, arithmetic)?,
-            difference(&y_far, &y, arithmetic)?,
+            difference(&x_far, &first[0], arithmetic)?,
+            difference(&y_far, &first[1], arithmetic)?,
         ];
-        let height_derivative = tangent_numerator(&height, &weights, arithmetic)?;
+        let weight_prime = derivative(&weights, arithmetic)?;
+        let height_derivative = tangent_numerator(&height, &weights, &weight_prime, arithmetic)?;
+        let first_tangent = pair_tangents(&first, &weights, &weight_prime, arithmetic)?;
+        let offset_tangent = pair_tangents(&offset, &weights, &weight_prime, arithmetic)?;
         let weight_square = product(&weights, &weights, arithmetic)?;
-        let sign = arithmetic.scalar(match query.sense {
-            CylindricalRadialSense::Outward => 1.,
-            CylindricalRadialSense::Inward => -1.,
-        })?;
+        let sign = sense_scalar(query.sense, arithmetic)?;
         Ok(Self {
-            first: [x, y],
+            first,
             offset,
+            first_tangent,
+            offset_tangent,
             weights,
             weight_square,
             height_derivative,
@@ -118,33 +123,28 @@ impl SlicePolynomial {
     }
 
     fn at(&self, depth: f64, arithmetic: &mut Arithmetic<'_>) -> Checked<Endpoint> {
-        let xy = patch_xy(&self.first, &self.offset, depth, arithmetic)?;
+        let depth = arithmetic.scalar(depth)?;
+        let xy = linear_pair(&self.first, &self.offset, &depth, arithmetic)?;
         let radial = dot(&xy, &self.offset, arithmetic)?;
-        let angular = self.angular_term(&xy, arithmetic)?;
+        let sign_line = [self.sign.clone(), self.sign.clone()];
+        let angular = self.angular_term(&depth, arithmetic)?;
+        let angular = product(&angular, &sign_line, arithmetic)?;
         let height = product(&self.height_derivative, &radial, arithmetic)?;
-        let sign = [self.sign.clone(), self.sign.clone()];
+        let height = product(&height, &sign_line, arithmetic)?;
         let signed_radial = scale(&radial, &self.sign, arithmetic)?;
         let squared_radius_lower = self.squared_radius_lower(&signed_radial, arithmetic)?;
         let denominator = product(&signed_radial, &self.weight_square, arithmetic)?;
         Ok(Endpoint {
             angular,
             height,
-            sign,
             denominator,
             squared_radius_lower,
         })
     }
 
-    fn angular_term(
-        &self,
-        xy: &[Controls; 2],
-        arithmetic: &mut Arithmetic<'_>,
-    ) -> Checked<Controls> {
+    fn angular_term(&self, depth: &Interval, arithmetic: &mut Arithmetic<'_>) -> Checked<Controls> {
         // R*det(D_xy, P'_xy)/dot(P_xy, D_xy) is the fixed-radius chart derivative.
-        let tangent = [
-            tangent_numerator(&xy[0], &self.weights, arithmetic)?,
-            tangent_numerator(&xy[1], &self.weights, arithmetic)?,
-        ];
+        let tangent = linear_pair(&self.first_tangent, &self.offset_tangent, depth, arithmetic)?;
         let y = product(&self.offset[0], &tangent[1], arithmetic)?;
         let x = product(&self.offset[1], &tangent[0], arithmetic)?;
         let determinant = difference(&y, &x, arithmetic)?;
@@ -164,7 +164,6 @@ impl SlicePolynomial {
 struct Endpoint {
     angular: Controls,
     height: Controls,
-    sign: [Interval; 2],
     denominator: Controls,
     squared_radius_lower: f64,
 }
@@ -174,7 +173,6 @@ impl Endpoint {
         let theta = scale(&self.angular, theta, arithmetic)?;
         let height = scale(&self.height, z, arithmetic)?;
         let numerator = sum(&theta, &height, arithmetic)?;
-        let numerator = product(&numerator, &self.sign, arithmetic)?;
         ratio_lower(&numerator, &self.denominator, arithmetic)
     }
 }
@@ -194,30 +192,52 @@ fn ratio_lower(
     Ok(-arithmetic.upper_f64(-lower(&ratios))?)
 }
 
-fn patch_xy(
-    first: &[Controls; 2],
-    offset: &[Controls; 2],
-    depth: f64,
+fn linear_pair(
+    base: &[Controls; 2],
+    delta: &[Controls; 2],
+    factor: &Interval,
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<[Controls; 2]> {
-    let depth = arithmetic.scalar(depth)?;
-    let x = scale(&offset[0], &depth, arithmetic)?;
-    let y = scale(&offset[1], &depth, arithmetic)?;
+    let x = scale(&delta[0], factor, arithmetic)?;
+    let y = scale(&delta[1], factor, arithmetic)?;
     Ok([
-        sum(&first[0], &x, arithmetic)?,
-        sum(&first[1], &y, arithmetic)?,
+        sum(&base[0], &x, arithmetic)?,
+        sum(&base[1], &y, arithmetic)?,
     ])
+}
+
+fn pair_tangents(
+    pair: &[Controls; 2],
+    weights: &[Interval],
+    weight_prime: &[Interval],
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<[Controls; 2]> {
+    Ok([
+        tangent_numerator(&pair[0], weights, weight_prime, arithmetic)?,
+        tangent_numerator(&pair[1], weights, weight_prime, arithmetic)?,
+    ])
+}
+
+fn sense_scalar(
+    sense: CylindricalRadialSense,
+    arithmetic: &mut Arithmetic<'_>,
+) -> Checked<Interval> {
+    let value = match sense {
+        CylindricalRadialSense::Outward => 1.,
+        CylindricalRadialSense::Inward => -1.,
+    };
+    Ok(arithmetic.scalar(value)?)
 }
 
 fn tangent_numerator(
     position: &[Interval],
     weights: &[Interval],
+    weight_prime: &[Interval],
     arithmetic: &mut Arithmetic<'_>,
 ) -> Checked<Controls> {
     let xyz_prime = derivative(position, arithmetic)?;
-    let weight_prime = derivative(weights, arithmetic)?;
     let numerator = product(&xyz_prime, weights, arithmetic)?;
-    let correction = product(position, &weight_prime, arithmetic)?;
+    let correction = product(position, weight_prime, arithmetic)?;
     Ok(difference(&numerator, &correction, arithmetic)?)
 }
 

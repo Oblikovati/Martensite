@@ -5,23 +5,21 @@ fn original_scalar(arithmetic: &Arithmetic<'_>, value: f64) -> Checked<Interval>
     let integer = crate::predicates::exact_coordinate(value, 0, 0)
         .map_err(|_| Failure::NonFiniteScalar { value })?;
     let numerator = integer << usize::from(arithmetic.fractional_bits());
-    arithmetic.rounded(&numerator, &numerator, &(BigInt::from(1) << 1074))
+    arithmetic.rounded_big(&numerator, &numerator, &(BigInt::from(1) << 1074))
 }
 
 fn original_product(arithmetic: &Arithmetic<'_>, a: &Interval, b: &Interval) -> Checked<Interval> {
-    let products = [
-        &a.lower * &b.lower,
-        &a.lower * &b.upper,
-        &a.upper * &b.lower,
-        &a.upper * &b.upper,
-    ];
+    let [al, au] = [a.lower.to_bigint(), a.upper.to_bigint()];
+    let [bl, bu] = [b.lower.to_bigint(), b.upper.to_bigint()];
+    let products = [&al * &bl, &al * &bu, &au * &bl, &au * &bu];
     let lower = products
         .iter()
-        .fold(products[0].clone(), |a, b| a.min(b.clone()));
+        .fold(products[0].clone(), |acc, v| acc.min(v.clone()));
     let upper = products
         .iter()
-        .fold(products[0].clone(), |a, b| a.max(b.clone()));
-    arithmetic.rounded(&lower, &upper, &arithmetic.unit)
+        .fold(products[0].clone(), |acc, v| acc.max(v.clone()));
+    let unit = BigInt::from(1) << usize::from(arithmetic.fractional_bits());
+    arithmetic.rounded_big(&lower, &upper, &unit)
 }
 
 #[test]
@@ -85,7 +83,7 @@ fn shift_product_matches_original_outward_endpoints_and_pre_rounding_refusals() 
             lower: low.into(),
             upper: high.into(),
         });
-    let factor = BigInt::from(1) << 8191_usize;
+    let factor = DyadicInt::from(1) << 8191_usize;
     let large = [
         Interval {
             lower: -&factor,
@@ -93,7 +91,7 @@ fn shift_product_matches_original_outward_endpoints_and_pre_rounding_refusals() 
         },
         Interval {
             lower: -(&factor << 1_usize),
-            upper: BigInt::from(0),
+            upper: DyadicInt::ZERO,
         },
     ];
     for fractional_bits in [0, 1, 3, 128, 1024, u16::MAX] {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
-use num_bigint::BigInt;
+use crate::predicates::roots::certificate_arithmetic::dyadic_int::DyadicInt;
 #[derive(Clone)]
 pub(super) struct HullBox {
-    pub lower: [BigInt; 2],
-    pub upper: [BigInt; 2],
+    pub lower: [DyadicInt; 2],
+    pub upper: [DyadicInt; 2],
 }
 impl HullBox {
     pub fn of(poles: &[Point]) -> Self {
@@ -32,7 +32,7 @@ impl HullBox {
                 || &other.upper[i] + &shift[i].upper + &delta.upper <= self.lower[i]
         })
     }
-    pub fn width(&self) -> BigInt {
+    pub fn width(&self) -> DyadicInt {
         (&self.upper[0] - &self.lower[0]).max(&self.upper[1] - &self.lower[1])
     }
     pub fn longest_axis(&self) -> usize {

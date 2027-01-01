@@ -60,7 +60,7 @@ impl CubicFitTangent {
     }
 
     fn coefficients(self) -> Result<[DyadicBound; 3], CubicFitNumericError> {
-        let three = DyadicBound::new(3.into(), 0);
+        let three = DyadicBound::new(3, 0);
         let mut coefficients = dyadic_point(self.interior, 0)?.map(|weight| weight.product(&three));
         if self.end == CubicFitEnd::End {
             coefficients[2] = coefficients[2].difference(&three);
